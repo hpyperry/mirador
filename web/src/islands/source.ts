@@ -381,8 +381,16 @@ function showFormatOverlay(source: HTMLElement): HTMLElement | null {
     overlay.style.height = `${Math.max(0, visibleBottom - visibleTop)}px`;
     overlay.style.paddingLeft = `${Math.round(gutterWidth + codePad)}px`;
   };
+  const reposition = (): void => {
+    if (!overlay.isConnected) return;
+    position();
+  };
   position();
-  window.addEventListener('resize', position, { once: true });
+  window.requestAnimationFrame(reposition);
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(reposition) : null;
+  observer?.observe(main);
+  observer?.observe(source);
+  window.addEventListener('resize', reposition, { once: true });
   return overlay;
 }
 

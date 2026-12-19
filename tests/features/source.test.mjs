@@ -36,7 +36,7 @@ export default async function run(check) {
       window.Worker = class {
         constructor(url, options) {
           this.inner = new RealWorker(url, options);
-          this.inner.onmessage = (event) => window.setTimeout(() => { if (this.onmessage) this.onmessage(event); }, 280);
+          this.inner.onmessage = (event) => window.setTimeout(() => { if (this.onmessage) this.onmessage(event); }, 600);
           this.inner.onerror = (event) => { if (this.onerror) this.onerror(event); };
         }
         postMessage(message) { this.inner.postMessage(message); }
@@ -46,6 +46,7 @@ export default async function run(check) {
     await page.evaluate(`document.getElementById('format-toggle').click()`);
     check.eq('slow format hides overlay before threshold', await page.evaluate(`document.querySelector('.source-loading-overlay') === null`), true);
     check.eq('slow format shows skeleton loading overlay after delay', await page.waitFor(`document.querySelector('.source-loading-overlay .source-skeleton-token') !== null`, 1500), true);
+    await new Promise((r) => setTimeout(r, 60));
     const overlayAlignment = await page.evaluate(`(() => {
       const overlay = document.querySelector('.source-loading-overlay')?.getBoundingClientRect();
       const wrap = document.querySelector('.source-wrap')?.getBoundingClientRect();
