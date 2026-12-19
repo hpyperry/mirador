@@ -11,6 +11,11 @@ export default async function run(check) {
     await page.evaluate(`document.querySelector('.dir-row[data-media="image"] a.nm').click()`);
     check.eq('media viewer opens on image click', await page.waitFor(`document.querySelector('dialog.media-viewer')?.open === true`, 3000), true);
     check.eq('media viewer shows image', await page.evaluate(`document.querySelector('dialog.media-viewer img') !== null`), true);
+    check.eq('media viewer playlist counter shows position', await page.evaluate(`document.querySelector('.media-count')?.textContent.replace(/\s+/g, ' ').trim()`), '2 / 4');
+    await page.evaluate(`document.querySelector('button[data-media="next"]').click()`);
+    check.eq('next switches to audio media', await page.waitFor(`document.querySelector('dialog.media-viewer .media-audio') !== null`, 2000), true);
+    await page.evaluate(`document.querySelector('button[data-media="prev"]').click()`);
+    check.eq('prev returns to image media', await page.waitFor(`document.querySelector('dialog.media-viewer img') !== null`, 2000), true);
     const close = await page.evaluate(`(() => { const b = document.querySelector('dialog.media-viewer .media-close, dialog.media-viewer [data-media-close], dialog.media-viewer button[aria-label*="关闭"]'); if (b) b.click(); return Boolean(b); })()`);
     check.eq('media viewer has close button', close, true);
     check.eq('media viewer closes', await page.waitFor(`document.querySelector('dialog.media-viewer')?.open !== true`, 2000), true);

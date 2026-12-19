@@ -1,0 +1,1 @@
+function greet(name,options){const prefix=options&&options.upper?"HELLO":"hello";if(!name){return prefix+" world"}const items=[1,2,3].map(function(item){return item*2});return prefix+" "+name+" "+items.join(",")}

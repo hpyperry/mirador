@@ -18,8 +18,21 @@ fn require_asset(path: &Path) {
 }
 
 fn main() {
+    fn emit_tree(path: &Path) {
+        println!("cargo:rerun-if-changed={}", path.display());
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                let child = entry.path();
+                if child.is_dir() {
+                    emit_tree(&child);
+                } else {
+                    println!("cargo:rerun-if-changed={}", child.display());
+                }
+            }
+        }
+    }
+    emit_tree(Path::new("web/src"));
     for path in [
-        "web/src",
         "web/build.mjs",
         "web/package.json",
         "web/package-lock.json",
@@ -43,6 +56,10 @@ fn main() {
             "app.js",
             "app.css",
             "hlworker.js",
+            "formatworker-core.js",
+            "formatworker-java.js",
+            "web-tree-sitter.wasm",
+            "tree-sitter-java_orchard.wasm",
             "markdown.css",
             "highlight.css",
         ] {
@@ -79,6 +96,10 @@ fn main() {
         "app.js",
         "app.css",
         "hlworker.js",
+        "formatworker-core.js",
+        "formatworker-java.js",
+        "web-tree-sitter.wasm",
+        "tree-sitter-java_orchard.wasm",
         "markdown.css",
         "highlight.css",
     ] {

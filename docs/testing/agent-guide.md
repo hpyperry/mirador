@@ -14,7 +14,7 @@
 
 - **单元/渲染**：`cargo test`，包括 `src/` 单元测试、`tests/render_compat.rs` 和 `tests/golden.rs`（32 条 golden）。适合解析器、URL/协议、缓存、Trust 配置等纯逻辑。
 - **模块 feature 测试**：`tests/features/<module>.test.mjs`，使用真实二进制 + 模块夹具 + headless Chrome。每个模块一个文件，可单独运行，也可通过 `node tests/run-feature.mjs <module>` 运行；覆盖 HTTP 路由、页面渲染、真实点击/滚动/主题/导航等。
-- **静态与发布检查**：`check-css-baseline.mjs`、`check-js-baseline.mjs`、`baseline-probe.mjs`、`perf-source.mjs`、`smoke-artifact.sh`、`trust-tty.sh`；`run-all.sh` 汇总执行。
+- **静态与发布检查**：`check-css-baseline.mjs`、`check-js-baseline.mjs`、`baseline-probe.mjs`、`format-probe.mjs`、`format-stress.mjs`、`perf-source.mjs`、`smoke-artifact.sh`、`trust-tty.sh`；`run-all.sh` 汇总核心阶段，`format-probe.mjs`、`baseline-probe.mjs` 与 `visual-walkthrough.mjs` 按需单独运行。
 - **手工视觉验收**：只在需要人眼判断布局/动画/截图时进行；报告放 `docs/testing/reports/`，截图放 `docs/testing/evidence/<YYYY-MM-DD>/`。纯自动可覆盖的功能改动不需要新建日期报告。
 
 ## 3. 夹具规则
@@ -31,8 +31,11 @@
 node tests/run-feature.mjs markdown
 node tests/run-feature.mjs layout html
 
-# 全部模块
+# 全部模块（默认最多 4 个隔离子进程并行）
 node tests/run-feature.mjs
+
+# 指定并发度（1 = 串行）
+node tests/run-feature.mjs --jobs 1
 
 # 全量验收（含 cargo 测试、静态检查、全部模块、性能与产物冒烟）
 bash tests/run-all.sh

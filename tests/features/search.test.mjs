@@ -20,6 +20,14 @@ export default async function run(check) {
     check.eq('hidden and node_modules skipped', hiddenHtml.includes('secret.md') || hiddenHtml.includes('skip.md'), false);
     const zh = await fetchText(`${server.url}/search?__mirador=search&q=${encodeURIComponent('关键词')}`);
     check.includes('chinese search', zh.text, '关键词.md');
+    const unknown = await fetchText(`${server.url}/search?__mirador=search&q=UnknownExtNeedle`);
+    check.includes('unknown extension text file searched by content', unknown.text, 'notes.foo');
+    check.includes('unknown extension text file links to line', unknown.text, '/notes.foo#L1');
+    const binary = await fetchText(`${server.url}/search?__mirador=search&q=Needle`);
+    check.excludes('binary file skipped for content search', binary.text, 'blob.dat');
+    const scoped = await fetchText(`${server.url}/search?__mirador=search&q=needle&dir=nested`);
+    const scopedHtml = scoped.text;
+    check.eq('current directory results rank before other results', scopedHtml.indexOf('nested/child.md') >= 0 && scopedHtml.indexOf('nested/child.md') < scopedHtml.indexOf('doc.md'), true);
     check.includes('search form uses marker', await page.evaluate(`document.querySelector('form')?.querySelector('input[name="__mirador"]')?.value`), 'search');
     await page.close();
   } finally {

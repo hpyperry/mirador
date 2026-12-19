@@ -1,0 +1,3 @@
+theme: {mode: system, accent: "#5E6E82"}
+navigation: {preloadDepth: 3, lazy: true}
+export: {maxPages: 200, maxDepth: 16}

@@ -1,0 +1,1 @@
+{"name":"mirador","version":"3.4.1","features":["source","search","media","settings"],"limits":{"maxPreview":"20M","exportMaxBytes":"50M","exportMaxPages":200},"enabled":true}

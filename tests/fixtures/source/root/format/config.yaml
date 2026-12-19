@@ -1,0 +1,4 @@
+name: mirador
+server: {host: "127.0.0.1", port: 8000, safe: false}
+limits: {maxPreview: "20M", exportMaxBytes: "50M"}
+items: [source, search, media, settings]

@@ -9,6 +9,7 @@ import { saveReturnTarget } from '../return-position';
 function contentRoot(): HTMLElement | null {
   return (
     document.querySelector<HTMLElement>('.markdown-body')
+    || document.querySelector<HTMLElement>('.source-wrap:not([hidden])')
     || document.querySelector<HTMLElement>('.source-wrap')
   );
 }
@@ -49,6 +50,9 @@ function mountCopy(button: HTMLElement | null): void {
   if (!button) return;
   let timer = 0;
   button.addEventListener('click', () => {
+    if (button.classList.contains('is-busy')) return;
+    button.classList.add('is-busy');
+    button.dataset.tip = '读取中…';
     void (async () => {
       try {
         const res = await fetch(`${location.pathname}?download=1`, {
@@ -64,6 +68,7 @@ function mountCopy(button: HTMLElement | null): void {
         button.dataset.tip = '复制失败';
         showToast('复制失败：请允许剪贴板权限，或使用下载');
       }
+      button.classList.remove('is-busy');
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         button.classList.remove('is-done');
@@ -105,12 +110,13 @@ function foldWithOffsets(text: string): FoldedText {
 }
 
 function mountFind(): void {
-  const root = contentRoot();
+  const initialRoot = contentRoot();
+  const activeRoot = (): HTMLElement | null => contentRoot() || initialRoot;
   const panel = document.getElementById('find-panel');
   const input = document.getElementById('find-input') as HTMLInputElement | null;
   const count = document.getElementById('find-count');
   const openButton = document.getElementById('find-open');
-  if (!root || !panel || !input || !count) return;
+  if (!initialRoot || !panel || !input || !count) return;
 
   let marks: HTMLElement[] = [];
   let active = -1;
@@ -137,7 +143,7 @@ function mountFind(): void {
   }
 
   function run(): void {
-    clearMarks(root!);
+    clearMarks(activeRoot()!);
     marks = [];
     active = -1;
     const query = input!.value.trim();
@@ -147,7 +153,7 @@ function mountFind(): void {
     }
     const needle = foldedNeedle(query);
     const nodes: Text[] = [];
-    const walker = document.createTreeWalker(root!, NodeFilter.SHOW_TEXT);
+    const walker = document.createTreeWalker(activeRoot()!, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       const node = walker.currentNode as Text;
       const value = node.nodeValue || '';
@@ -180,7 +186,7 @@ function mountFind(): void {
       }
       total += allowed;
     }
-    marks = Array.from(root!.querySelectorAll<HTMLElement>('mark.find-hit'));
+    marks = Array.from(activeRoot()!.querySelectorAll<HTMLElement>('mark.find-hit'));
     if (marks.length) activate(0);
     else paintCount();
   }
@@ -195,7 +201,7 @@ function mountFind(): void {
   function close(): void {
     window.clearTimeout(timer);
     panel!.hidden = true;
-    clearMarks(root!);
+    clearMarks(activeRoot()!);
     marks = [];
     active = -1;
     paintCount();
@@ -233,7 +239,7 @@ function mountFind(): void {
 
   // highlight.js replaces the code contents wholesale; any marks from an open
   // find panel are detached. Re-run after the late highlight settles.
-  root.addEventListener('mirador:highlighted', () => {
+  initialRoot.addEventListener('mirador:highlighted', () => {
     if (panel!.hidden || !input!.value.trim()) return;
     window.clearTimeout(timer);
     timer = window.setTimeout(run, 80);

@@ -1,0 +1,1 @@
+export interface User{id:number;name:string;roles:Array<"admin"|"editor"|"viewer">}export type Result<T>={ok:true;value:T}|{ok:false;error:string};export function findUser(users:User[],id:number):Result<User>{const found=users.find((user)=>user.id===id);return found?{ok:true,value:found}:{ok:false,error:"not found"}}

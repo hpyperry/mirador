@@ -5,6 +5,7 @@ type IconName =
   | 'toc'
   | 'chevrons-right'
   | 'chevron-right'
+  | 'chevron-left'
   | 'copy'
   | 'check'
   | 'x'
@@ -25,6 +26,7 @@ const symbols: Record<IconName, string> = {
   toc: 'toc',
   'chevrons-right': 'keyboard_double_arrow_right',
   'chevron-right': 'chevron_right',
+  'chevron-left': 'chevron_left',
   copy: 'content_copy',
   check: 'check',
   x: 'close',

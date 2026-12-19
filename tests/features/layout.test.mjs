@@ -31,6 +31,18 @@ export default async function run(check) {
     await page.evaluate(`document.querySelector('[data-theme-opt="dark"]').click()`);
     check.eq('dark theme persists to localStorage', await page.evaluate(`localStorage.getItem('mirador-theme')`), 'dark');
     check.eq('dark theme applied', await page.evaluate(`document.documentElement.dataset.theme`), 'dark');
+    check.eq('palette options available', await page.evaluate(`document.querySelectorAll('[data-palette-opt]').length`), 6);
+    check.eq('default palette is tide', await page.evaluate(`document.documentElement.dataset.palette`), 'tide');
+    const basePrimary = await page.evaluate(`getComputedStyle(document.documentElement).getPropertyValue('--md-sys-color-primary').trim()`);
+    await page.evaluate(`document.querySelector('[data-palette-opt="moss"]').click()`);
+    check.eq('palette switches data attribute', await page.evaluate(`document.documentElement.dataset.palette`), 'moss');
+    check.eq('palette persists to localStorage', await page.evaluate(`localStorage.getItem('mirador-palette')`), 'moss');
+    const mossPrimary = await page.evaluate(`getComputedStyle(document.documentElement).getPropertyValue('--md-sys-color-primary').trim()`);
+    check.eq('palette changes computed primary token', mossPrimary !== basePrimary && mossPrimary.length > 0, true);
+    await page.goto(`${server.url}/doc.md`);
+    check.eq('palette survives navigation', await page.evaluate(`document.documentElement.dataset.palette`), 'moss');
+    await page.evaluate(`document.getElementById('appearance-toggle').click()`);
+    await page.evaluate(`document.querySelector('[data-palette-opt="tide"]').click()`);
     await page.goto(`${server.url}/long.md`);
     check.eq('long document toc scrolls independently', await page.waitFor(`document.querySelectorAll('#toc-island .toc-link').length >= 60`, 3000), true);
     await page.goto(`${server.url}/no-toc.md`);

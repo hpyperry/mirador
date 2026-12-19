@@ -1,0 +1,1 @@
+export function UserBadge({user,compact}:{user:User;compact?:boolean}){return <span className={compact?"badge compact":"badge"} title={user.name}>{user.roles.map((role)=><em key={role}>{role}</em>)}</span>}

@@ -3,10 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use clap::Parser;
+use clap::{Parser, Subcommand};
 
 /// Single-binary offline read-only directory and workspace browser.
-#[derive(Debug, Parser)]
+#[derive(Debug, Clone, Parser)]
 #[command(
     name = "mirador",
     version,
@@ -29,9 +29,17 @@ pub struct Cli {
     #[arg(long = "html-port")]
     pub html_port: Option<u16>,
 
+    /// 设置页独立 origin 的起始端口；默认实际主端口 + 2，冲突时顺延
+    #[arg(long = "settings-port")]
+    pub settings_port: Option<u16>,
+
     /// 服务根目录；默认当前目录
     #[arg(long)]
     pub root: Option<PathBuf>,
+
+    /// 实例配置选择：名称（配置目录下 instances/<名称>/）或配置目录路径
+    #[arg(long)]
+    pub profile: Option<String>,
 
     /// 只放行 .md/.markdown、图片与 HTML 源码；HTML 只给源码
     #[arg(long)]
@@ -80,6 +88,20 @@ pub struct Cli {
     /// 把每个请求与耗时打到 stderr，用于诊断样式/导航等客户端问题
     #[arg(long)]
     pub verbose: bool,
+
+    #[command(subcommand)]
+    pub command: Option<Commands>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum Commands {
+    /// 生成指定运行实例的一次性设置页访问链接（10 分钟内有效，打开一次后失效）
+    SettingsLink {
+        /// 页面底部显示的实例运行码（也可用 mirador instances 查询）
+        code: String,
+    },
+    /// 列出本机正在运行的 mirador 实例
+    Instances,
 }
 
 impl Cli {
@@ -124,7 +146,7 @@ fn parse_size(raw: &str) -> Result<u64> {
     parse_size_for(raw, "--max-preview")
 }
 
-fn parse_size_for(raw: &str, flag: &str) -> Result<u64> {
+pub fn parse_size_for(raw: &str, flag: &str) -> Result<u64> {
     let text = raw.trim();
     if text.is_empty() {
         bail!("{flag} 不能为空");
@@ -221,6 +243,7 @@ mod tests {
         assert_eq!(cli.export_max_pages, 200);
         assert_eq!(cli.export_max_depth, 16);
         assert!(cli.root.is_none());
+        assert!(cli.profile.is_none());
         assert!(!cli.safe);
         assert!(!cli.no_search);
         assert!(!cli.trust);
@@ -228,6 +251,18 @@ mod tests {
         assert!(cli.security_level.is_none());
         assert!(cli.tls_cert.is_none());
         assert!(cli.tls_key.is_none());
+        assert!(cli.html_port.is_none());
+        assert!(cli.settings_port.is_none());
         assert!(!cli.verbose);
+        assert!(cli.command.is_none());
+        let link = Cli::try_parse_from(["mirador", "settings-link", "abcd2345"]).unwrap();
+        assert_eq!(
+            link.command,
+            Some(Commands::SettingsLink {
+                code: "abcd2345".to_string()
+            })
+        );
+        let instances = Cli::try_parse_from(["mirador", "instances"]).unwrap();
+        assert_eq!(instances.command, Some(Commands::Instances));
     }
 }

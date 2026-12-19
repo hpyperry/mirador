@@ -8,7 +8,6 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::Cli;
@@ -47,7 +46,41 @@ struct RootTrust {
 }
 
 fn config_path() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "mirador").map(|dirs| dirs.config_dir().join("trust.toml"))
+    crate::settings::config_dir().map(|dir| dir.join("trust.toml"))
+}
+
+pub fn config_path_display() -> String {
+    config_path()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| "(配置目录不可用)".to_string())
+}
+
+fn lock_config_dir(dir: &Path) -> Result<std::fs::File> {
+    std::fs::create_dir_all(dir).with_context(|| format!("无法创建配置目录: {}", dir.display()))?;
+    let path = dir.join("trust.lock");
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .with_context(|| format!("无法打开信任配置锁: {}", path.display()))?;
+    file.lock()
+        .with_context(|| format!("无法锁定信任配置: {}", path.display()))?;
+    Ok(file)
+}
+
+fn update_config(update: impl FnOnce(&mut TrustConfig)) -> Result<()> {
+    let Some(path) = config_path() else {
+        return Ok(());
+    };
+    let dir = path.parent().expect("trust.toml has parent");
+    let lock = lock_config_dir(dir)?;
+    let mut config = load_config_from(&path);
+    update(&mut config);
+    let result = save_config_to(&path, &config);
+    let _ = lock.unlock();
+    result
 }
 
 fn load_config_from(path: &Path) -> TrustConfig {
@@ -75,15 +108,24 @@ fn save_config_to(path: &Path, config: &TrustConfig) -> Result<()> {
             .with_context(|| format!("无法创建配置目录: {}", parent.display()))?;
     }
     let text = toml::to_string_pretty(config).context("无法序列化 trust config")?;
-    std::fs::write(path, text).with_context(|| format!("无法写入 {}", path.display()))?;
+    let temp = path.with_extension("toml.tmp");
+    std::fs::write(&temp, text).with_context(|| format!("无法写入 {}", temp.display()))?;
+    if std::fs::rename(&temp, path).is_err() {
+        std::fs::write(path, std::fs::read_to_string(&temp).unwrap_or_default())
+            .with_context(|| format!("无法写入 {}", path.display()))?;
+        let _ = std::fs::remove_file(&temp);
+    }
     Ok(())
 }
 
-fn save_config(config: &TrustConfig) -> Result<()> {
-    match config_path() {
-        Some(path) => save_config_to(&path, config),
-        None => Ok(()),
-    }
+/// Persist explicit trust and security level values for the root (settings page).
+pub fn persist_values(root: &Path, trusted: bool, security_level: u8) -> Result<()> {
+    let key = root.to_string_lossy().to_string();
+    update_config(|config| {
+        let entry = config.roots.entry(key.clone()).or_default();
+        entry.trusted = Some(trusted);
+        entry.security_level = Some(security_level);
+    })
 }
 
 fn read_prompt_answer() -> Option<bool> {
@@ -138,24 +180,34 @@ fn decide_level(cli_level: Option<u8>, stored: Option<u8>) -> (u8, bool) {
 /// persisted. `--security-level` is persisted as a setting for this root.
 pub fn resolve(cli: &Cli, root: &Path) -> Result<TrustState> {
     let key = root.to_string_lossy().to_string();
-    let mut config = load_config();
-    let entry = config.roots.entry(key).or_default();
+    let config = load_config();
+    let stored = config.roots.get(&key);
 
-    let (trusted, persist_trust) =
-        decide_trust(cli.trust, cli.untrusted, entry.trusted, read_prompt_answer);
-    if persist_trust {
-        entry.trusted = Some(trusted);
-    }
+    let (trusted, persist_trust) = decide_trust(
+        cli.trust,
+        cli.untrusted,
+        stored.and_then(|entry| entry.trusted),
+        read_prompt_answer,
+    );
+    let (level, persist_level) = decide_level(
+        cli.security_level,
+        stored.and_then(|entry| entry.security_level),
+    );
 
-    let (level, persist_level) = decide_level(cli.security_level, entry.security_level);
-    if persist_level {
-        entry.security_level = Some(level);
-    }
-
-    if (persist_trust || persist_level)
-        && let Err(err) = save_config(&config)
-    {
-        eprintln!("warning: could not save trust config: {err}");
+    if persist_trust || persist_level {
+        let merge_trust = persist_trust.then_some(trusted);
+        let merge_level = persist_level.then_some(level);
+        if let Err(err) = update_config(|config| {
+            let entry = config.roots.entry(key).or_default();
+            if let Some(value) = merge_trust {
+                entry.trusted = Some(value);
+            }
+            if let Some(value) = merge_level {
+                entry.security_level = Some(value);
+            }
+        }) {
+            eprintln!("warning: could not save trust config: {err}");
+        }
     }
 
     Ok(TrustState::new(trusted, level))

@@ -7,6 +7,20 @@ mirador 的源码是自有代码；交付二进制嵌入了以下第三方资产
 - **highlight.js 11.11.1** — BSD-3-Clause
   - 文件：`assets/highlight.min.js`（完整语言集，经 esbuild 打包压缩）
   - 上游：https://github.com/highlightjs/highlight.js
+- **Prettier 3.10.3（standalone + babel/estree/typescript/postcss/html/markdown/yaml/graphql 插件）** — MIT
+  - 文件：`web/src/format/worker-core.ts` 经 esbuild 打包为 `formatworker-core.js`，嵌入二进制，仅在源码页点击格式化时按需加载
+  - 上游：https://github.com/prettier/prettier
+- **prettier-plugin-svelte 4.2.0**（MIT）与 **svelte**（MIT）— 打包进 `formatworker-core.js`，用于 `.svelte` 格式化
+- **@prettier/plugin-xml 3.4.2**（MIT）— 打包进 `formatworker-core.js`，用于 `.xml` 格式化
+- **prettier-plugin-ini 1.3.0**（MIT）— 打包进 `formatworker-core.js`，用于 `.ini`/`.cfg`/`.conf` 格式化
+- **prettier-plugin-properties 0.4.0**（MIT）与 **dot-properties**（MIT）— 打包进 `formatworker-core.js`，用于 `.properties`/`.env` 格式化
+- **prettier-plugin-java 2.12.0** — Apache-2.0， Copyright © 2017-present JHipster
+  - 文件：`web/src/format/worker-java.ts` 经 esbuild 打包为 `formatworker-java.js`；tree-sitter Java 语法编译为 `tree-sitter-java_orchard.wasm`，与 `web-tree-sitter.wasm` 一并嵌入二进制，用于 `.java` 格式化
+  - 上游：https://github.com/jhipster/prettier-java
+- **web-tree-sitter 0.27.2** — MIT — 打包进 `formatworker-java.js` 与 `web-tree-sitter.wasm`
+  - 上游：https://github.com/tree-sitter/tree-sitter
+- **tree-sitter-java-orchard 0.5.25** — MIT — 编译为 `tree-sitter-java_orchard.wasm` 并嵌入二进制
+  - 上游：https://github.com/tree-sitter/tree-sitter-java
 - **Preact 10.29.8** — MIT
   - 文件：`web/src/islands/*` 经 esbuild 打包进 `app.js`
   - 上游：https://github.com/preactjs/preact

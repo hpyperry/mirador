@@ -1,6 +1,17 @@
 import { readPref, savePref } from '../utils';
 
 type ThemeMode = 'system' | 'light' | 'dark';
+type Palette = 'fog' | 'moss' | 'tide' | 'clay' | 'dusk' | 'rose';
+
+const palettes: Palette[] = ['fog', 'moss', 'tide', 'clay', 'dusk', 'rose'];
+const paletteLabels: Record<Palette, string> = {
+  fog: '雾蓝灰',
+  moss: '苔绿',
+  tide: '潮蓝',
+  clay: '暖陶',
+  dusk: '暮紫',
+  rose: '玫灰',
+};
 
 const modes: ThemeMode[] = ['system', 'light', 'dark'];
 const modeLabels: Record<ThemeMode, string> = {
@@ -12,6 +23,19 @@ const modeLabels: Record<ThemeMode, string> = {
 function readMode(): ThemeMode {
   const value = readPref('mirador-theme', 'system');
   return value === 'light' || value === 'dark' ? value : 'system';
+}
+
+function readPalette(): Palette {
+  const value = readPref('mirador-palette', 'tide') as Palette;
+  return palettes.includes(value) ? value : 'tide';
+}
+
+function applyPalette(palette: Palette, pop: HTMLElement): void {
+  const root = document.documentElement;
+  root.dataset.palette = palette;
+  for (const option of Array.from(pop.querySelectorAll<HTMLElement>('[data-palette-opt]'))) {
+    option.setAttribute('aria-checked', String(option.dataset.paletteOpt === palette));
+  }
 }
 
 function applyMode(mode: ThemeMode, pop: HTMLElement): void {
@@ -40,14 +64,16 @@ export function mountAppearance(): void {
   }
 
   let mode = readMode();
+  let palette = readPalette();
 
   function syncButton(): void {
-    const label = `外观：Material 3，${modeLabels[mode]}`;
+    const label = `外观：Material 3，${paletteLabels[palette]}，${modeLabels[mode]}`;
     button!.setAttribute('aria-label', label);
-    button!.dataset.tip = `Material 3 · ${modeLabels[mode]}`;
+    button!.dataset.tip = `${paletteLabels[palette]} · ${modeLabels[mode]}`;
   }
 
   applyMode(mode, pop);
+  applyPalette(palette, pop);
   syncButton();
 
   function setOpen(open: boolean): void {
@@ -61,6 +87,18 @@ export function mountAppearance(): void {
   });
 
   pop.addEventListener('click', (event) => {
+    const paletteOption = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-palette-opt]');
+    if (paletteOption) {
+      event.stopPropagation();
+      const next = paletteOption.dataset.paletteOpt as Palette;
+      if (!palettes.includes(next)) return;
+      palette = next;
+      savePref('mirador-palette', palette);
+      applyPalette(palette, pop);
+      announce(`色板：${paletteLabels[palette]}`);
+      syncButton();
+      return;
+    }
     const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-theme-opt]');
     if (!target) return;
     event.stopPropagation();

@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mirador 功能划分</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f7fa;
+    --card: #ffffff;
+    --line: #d7dde6;
+    --text: #1c2430;
+    --muted: #5d6b7d;
+    --core: #e3f4ea;
+    --core-bg: #1f7a4a;
+    --plugin: #e5eefb;
+    --plugin-bg: #2a5f9e;
+    --warn: #fff3d6;
+    --warn-bg: #8a5a00;
+    --shadow: 0 10px 30px rgba(31, 45, 61, .08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #11151b;
+      --card: #1a2029;
+      --line: #303a48;
+      --text: #eef2f7;
+      --muted: #a7b3c3;
+      --core: #163324;
+      --core-bg: #7bd6a4;
+      --plugin: #162a44;
+      --plugin-bg: #8ab8f0;
+      --warn: #3a2d10;
+      --warn-bg: #f1c66a;
+      --shadow: 0 10px 30px rgba(0, 0, 0, .35);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 22px 44px;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: .2px; }
+  .lead { margin: 0 0 22px; color: var(--muted); }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 20px; }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 13px; }
+  .dot { width: 12px; height: 12px; border-radius: 4px; display: inline-block; }
+  .dot.core { background: var(--core-bg); }
+  .dot.plugin { background: var(--plugin-bg); }
+  .grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 18px; align-items: start; }
+  .col { display: grid; gap: 14px; }
+  .col-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 2px 4px; }
+  .col-head h2 { margin: 0; font-size: 19px; }
+  .col-head small { color: var(--muted); font-size: 12px; }
+  .group { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; box-shadow: var(--shadow); }
+  .group.core { border-top: 4px solid var(--core-bg); }
+  .group.plugin { border-top: 4px solid var(--plugin-bg); }
+  .group h3 { margin: 0 0 10px; font-size: 15px; display: flex; align-items: center; gap: 7px; }
+  .group h3 .tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; font-weight: 600; }
+  .core .tag { background: var(--core); color: var(--core-bg); }
+  .plugin .tag { background: var(--plugin); color: var(--plugin-bg); }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+  li { display: flex; align-items: flex-start; gap: 8px; }
+  li::before { content: ""; width: 6px; height: 6px; border-radius: 50%; margin-top: 9px; flex: 0 0 auto; background: var(--muted); opacity: .55; }
+  .core li::before { background: var(--core-bg); opacity: .75; }
+  .plugin li::before { background: var(--plugin-bg); opacity: .8; }
+  li b { font-weight: 600; }
+  li span { color: var(--muted); font-size: 13px; }
+  .plugin-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 14px; align-items: start; }
+  .plugin-name { font-weight: 650; }
+  .plugin-id { font-size: 11px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .plugin-desc { color: var(--muted); font-size: 13px; }
+  .dep { margin-top: 3px; font-size: 11px; color: var(--warn-bg); background: var(--warn); border-radius: 999px; padding: 1px 7px; display: inline-block; width: max-content; }
+  .note { margin-top: 18px; padding: 12px 15px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--muted); font-size: 13px; }
+  .note b { color: var(--text); }
+  @media (max-width: 860px) {
+    .grid { grid-template-columns: 1fr; }
+    .plugin-card { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>mirador 功能划分</h1>
+  <p class="lead">哪些是始终可用的基础能力，哪些是设置里可以开关的插件。</p>
+  <div class="legend">
+    <span><i class="dot core"></i>基础功能：永远可用，不可关闭</span>
+    <span><i class="dot plugin"></i>插件：设置里可开关，关闭后按说明回退</span>
+  </div>
+
+  <div class="grid">
+    <div class="col">
+      <div class="col-head"><h2>基础功能</h2><small>核心 / 不可关闭</small></div>
+
+      <div class="group core">
+        <h3>文件浏览与目录 <span class="tag">基础</span></h3>
+        <ul>
+          <li><b>目录列表与排序</b><span>列表、表头吸顶、按名称/大小/时间排序、文件夹优先</span></li>
+          <li><b>文件类型图标</b><span>40 种文件图标、文件夹图标</span></li>
+          <li><b>文件夹打包下载</b><span>信任根下把整个文件夹打成 zip</span></li>
+          <li><b>原文件打开与下载</b><span>任意文件原字节查看与下载</span></li>
+          <li><b>文件识别</b><span>MIME、文本嗅探、编码检测、大小显示</span></li>
+          <li><b>面包屑与错误页</b><span>返回目录、空目录、404/403 等提示</span></li>
+        </ul>
+      </div>
+
+      <div class="group core">
+        <h3>搜索、导航与页面外壳 <span class="tag">基础</span></h3>
+        <ul>
+          <li><b>文件名搜索</b><span>覆盖所有文件，分批加载继续搜索、目录优先排序</span></li>
+          <li><b>全站导航</b><span>树形目录、按需展开、悬浮/抽屉、记忆展开状态</span></li>
+          <li><b>顶栏与主题</b><span>首页、导航、搜索、主题；Material 3、6 套色板、明暗三态</span></li>
+          <li><b>布局与阅读外壳</b><span>固定主岛、响应式、回到顶部、自定义滚动条</span></li>
+          <li><b>基础打印与降级</b><span>打印样式、无 JS 可读、减少动画</span></li>
+        </ul>
+      </div>
+
+      <div class="group core">
+        <h3>安全与设置 <span class="tag">基础</span></h3>
+        <ul>
+          <li><b>安全边界</b><span>Trust 拦截、CSP、路径越界/软链接防护、--safe、SVG 沙箱</span></li>
+          <li><b>HTML 第二 origin</b><span>未信任 HTML 在独立端口隔离运行的宿主</span></li>
+          <li><b>独立设置页</b><span>单独端口、一次性链接、会话隔离、防嵌入</span></li>
+          <li><b>配置与重启</b><span>实例配置目录、全局 plugins/trust、运行码与 instances、TLS 上传、保存并重启</span></li>
+          <li><b>插件开关与诊断</b><span>设置里显示插件状态、依赖、保存开关</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="col-head"><h2>插件</h2><small>设置里可开关</small></div>
+
+      <div class="plugin-card">
+        <div><div class="plugin-name">Markdown 渲染</div><div class="plugin-id">ext-markdown</div></div>
+        <div><div class="plugin-desc">把 .md/.markdown 渲染成页面：标题、表格、TOC、代码条、行定位、多语言格式化入口宿主。</div><div class="dep">关闭后 .md 变回原文件下载</div></div>
+      </div>
+
+      <div class="plugin-card">
+        <div><div class="plugin-name">源码查看</div><div class="plugin-id">ext-source</div></div>
+        <div><div class="plugin-desc">源码页头、行号与行锚点、大文件分块、minimap、页内查找、轻量源码模式、HTML 源码入口。</div><div class="dep">关闭后文本按原始文件返回</div></div>
+      </div>
+
+      <div class="plugin-card">
+        <div><div class="plugin-name">语法高亮</div><div class="plugin-id">ext-highlight</div></div>
+        <div><div class="plugin-desc">highlight.js 语法着色、Worker、高亮样式与语言类。</div><div class="dep">依赖源码查看；关闭后源码仍可读但无颜色</div></div>
+      </div>
+
+      <div class="plugin-card">
+        <div><div class="plugin-name">内容搜索</div><div class="plugin-id">ext-search-content</div></div>
+        <div><div class="plugin-desc">按编码解码扫描文件正文并定位到行。</div><div class="dep">关闭后只搜索文件名</div></div>
+      </div>
+
+      <div class="plugin-card">
+        <div><div class="plugin-name">媒体预览</div><div class="plugin-id">ext-media</div></div>
+        <div><div class="plugin-desc">图片/音频/视频弹窗预览、缩放旋转、全屏、同目录混合播放列表。</div><div class="dep">关闭后去掉目录媒体标记与预览弹窗</div></div>
+      </div>
+
+      <div class="plugin-card">
+        <div><div class="plugin-name">压缩包预览</div><div class="plugin-id">ext-archive</div></div>
+        <div><div class="plugin-desc">直接浏览 ZIP/tar/7z 里的文件，虚拟路径、解压缓存与安全上限。</div><div class="dep">关闭后压缩包按普通文件下载</div></div>
+      </div>
+
+      <div class="plugin-card">
+        <div><div class="plugin-name">HTML 预览</div><div class="plugin-id">ext-html</div></div>
+        <div><div class="plugin-desc">可信根直接打开 HTML；未信任根跳转独立 origin；HTML 子资源 MIME 与源码入口。</div><div class="dep">关闭后 HTML 按附件下载</div></div>
+      </div>
+
+      <div class="plugin-card">
+        <div><div class="plugin-name">导出</div><div class="plugin-id">ext-export</div></div>
+        <div><div class="plugin-desc">PNG 长图、PDF 打印导出、单文件 HTML、链接递归内嵌、图片离线内嵌、离线包。</div><div class="dep">依赖 Markdown 渲染与 HTML 预览</div></div>
+      </div>
+
+      <div class="plugin-card">
+        <div><div class="plugin-name">格式化</div><div class="plugin-id">format-prettier / format-prettier-java / PATH 工具（Biome · clang-format · Tombi · Ruff 等优先）</div></div>
+        <div><div class="plugin-desc">源码页临时格式化：第一层内置 Prettier core 与 Java Worker；第二层本机 PATH 探测优先选择更快的实现（Biome、clang-format、Tombi、Ruff 等），命中即优先于内置 Prettier，否则回落；设置页分组折叠，系统工具插件卡片内可展开配置服务器绝对路径并优先于 PATH；外部失败按候选降级到内置 Prettier，全部失败才保留原文；不随包附带插件目录。</div><div class="dep">不写回文件；失败保留原文；格式化入口按两层支持矩阵显示</div></div>
+      </div>
+
+      <div class="note"><b>说明：</b>目录排序、文件图标、文件夹打包已经归回基础功能，不再是插件；基础功能在设置页里显示“始终启用”且没有开关。</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

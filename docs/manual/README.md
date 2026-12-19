@@ -30,11 +30,14 @@ cargo build --release
 | `--root <dir>` | 站点根，默认当前目录 |
 | `--host <addr>` / `--port <n>` | 监听地址与端口（默认 `127.0.0.1:8000`） |
 | `--port-tries <n>` | 端口占用时最多顺延尝试的次数 |
+| `--html-port <n>` | HTML 第二 origin 起始端口（默认主端口 +1） |
+| `--settings-port <n>` | 设置页独立 origin 端口（默认主端口 +2，可保存到配置） |
 | `--trust` / `--untrusted` | 本次运行强制信任 / 不信任，不写配置 |
 | `--safe` | 只放行 Markdown、图片与 HTML 源码；文本与其他文件 404 |
 | `--max-preview <size>` | 超过后 Markdown 直接显示轻量源码，源码页关闭高亮/缩略图/页内搜索/行锚点；不再强制下载；`0` 表示不限制 |
 | `--no-search` | 关闭搜索页与搜索入口 |
 | `--security-level <0-3>` | CSP 级别：0 严格、1 允许 HTTP、2 关闭、3 允许 localhost HTTP |
+| `--tls-cert` / `--tls-key` | 启用 HTTPS；同端口明文 HTTP 会自动 308 跳转 |
 
 ## 2. 目录页
 
@@ -87,7 +90,15 @@ cargo build --release
 - 主岛功能区提供搜索、复制；Markdown 源码页额外有“预览”；轻量源码模式保留复制与下载；
 - 超过 256 KB 且超过 500 行的文件按 500 行分块，滚动时只高亮附近可见块；
 - 单块超过 256K 字符的代码交给后台 Worker 高亮，3 秒超时后回落纯文本，
-  页面不会因超大压缩文件卡住。
+  页面不会因超大压缩文件卡住；
+- 支持格式化的源码页会出现「格式化/原文」按钮：Prettier 内置覆盖 JSON/JS/TS/CSS/
+  HTML/Vue/Svelte/Markdown/YAML/GraphQL/XML/INI/Properties 以及 Java（独立 Worker）；
+  第二层通过本机 PATH 探测工具，优先使用实测较快的实现：Biome 覆盖 JS/TS/JSON/CSS/
+  Markdown/YAML/GraphQL，clang-format 覆盖 Java/C/C++ 等，另有 rustfmt、gofmt、
+  Ruff、shfmt、fish_indent、StyLua、Tombi；命中时优先于第一层内置 Prettier，未命中
+  或执行失败时按候选顺序继续降级（外部工具 → 内置 Prettier），全部失败才保留原文
+  并提示。Black、Google Java Format、Taplo、ktfmt 因大文件性能较差已移出内置探测
+  列表，用户仍可通过插件目录清单自行接入。
 
 
 ## 6. 全局搜索
@@ -121,8 +132,8 @@ cargo build --release
 当前状态（写入失败也能继续切换）。
 
 
-全站使用 Material 3 低饱和雾蓝灰单一种子色的色板，浅色与深色都来自同一组
-color roles；代码高亮配色随主题协调。
+全站使用 Material 3 色板，默认潮蓝，可在浮层中切换雾蓝灰、苔绿、暖陶、暮紫、玫灰；
+浅色与深色都来自同一组 color roles；代码高亮配色随主题协调。
 
 ## 9. 导出图片 / PDF / HTML
 
@@ -154,8 +165,9 @@ Markdown 文档页的操作区提供“导出图片”“导出 PDF”和“导�
 只能使用一次；`?raw=1` 与 `?download=1` 不经过这个确认页。
 
 
-在 TTY 里启动时会询问是否信任当前根，并保存到用户配置目录的 `trust.toml`；
-非交互环境默认不信任。也可以用 `--trust` / `--untrusted` 临时覆盖。
+在 TTY 里启动时会询问是否信任当前根，并保存到基础配置目录的全局 `trust.toml`
+（按规范化根目录记录）；非交互环境默认不信任。也可以用 `--trust` / `--untrusted`
+临时覆盖。
 
 ## 12. 压缩包与文件夹下载
 
@@ -219,3 +231,38 @@ UTF-32 按二进制下载。需要原始字节时用“下载”。
 
 更完整的边界与决策见 [`../reference/features.md`](../reference/features.md) 与
 [`../architecture/adr/`](../architecture/adr/)。
+
+## 18. 设置页与格式化插件
+
+设置页不提供公开顶栏入口。普通页面底部显示当前实例的短运行码；在服务器上运行
+`mirador settings-link <运行码>` 会打印一次性链接（指向该实例独立设置端口，默认
+主端口 +2，可用 `--settings-port` 固定），10 分钟内有效且只能打开一次；离开设置页
+或服务重启后会话失效，需要重新生成链接。看不到页面时运行 `mirador instances` 查看
+在线实例的运行码、根目录、主地址、设置页地址与配置目录，再用运行码生成链接。
+设置页只显示独立的「设置」页头和表单，不展示全站顶栏；修改后可点「保存」先落盘并
+保持当前会话（重启后生效），或点「保存并重启」立即应用；保存前会校验地址解析、
+端口冲突/占用和 TLS 配置。
+
+每个实例有独立配置目录：默认按规范化根目录哈希放到
+`instances/root-<hash>/`，`--profile <名称>` 使用可读名称，`--profile <目录>` 直接
+指定目录（不存在时首次保存创建，已有 `settings.toml` 直接读取）。设置页顶部横幅
+分别显示当前实例配置目录与全局共享的 `plugins.toml`、`trust.toml`；根目录只读，
+实例配置 `settings.toml`、`tls/` 与设置链接都写在实例目录，插件开关和格式化器
+路径写入全局 `plugins.toml`（保存带版本校验，其他实例修改后会提示刷新）。
+
+格式化分两层：第一层内置 Web Worker 提供者（Prettier core + Java）；第二层本机
+PATH 探测工具，保留实测较快的 Biome、rustfmt、gofmt、Ruff、clang-format、shfmt、
+fish_indent、StyLua、Tombi。未命中或外部执行失败时按候选顺序回落，最后回落内置
+Prettier；全部失败才保留原文并提示。Black、Google Java Format、Taplo、ktfmt 已因
+性能较差移出内置探测。
+设置页“插件与能力”按核心能力/内容与预览/格式化器折叠分组，列出内置插件、系统工具
+与缺失原因，可查看/关闭非核心插件；每个系统工具插件卡片内展开“路径配置”即可手动
+填写服务器绝对路径，或选择本机可执行文件上传到全局配置目录 `tools/`（同时提供时
+上传文件优先），未探测到的工具也显示为不可用卡片并可配置路径。TLS 同样支持手动
+填写证书/私钥的服务器绝对路径，或选择本机 PEM 文件上传到实例配置目录 `tls/`。每个系统工具插件卡片会显示
+“已生效/未生效”：启用但找不到可执行文件时显示“未生效”，命中 PATH 或配置路径时
+显示“已生效”和实际生效的绝对路径及来源（设置路径/PATH 探测）。路径不存在或不可
+执行时自动回退 PATH 中的同名工具，再回落内置 Prettier，内置也不支持该文件类型时
+不显示格式化入口。路径保存在基础配置目录全局共享的 `plugins.toml` 的
+`[formatter_paths]`，对所有实例生效；其他正在运行的实例需要重启后读取新配置，旧实例
+继续使用已加载的路径，上传工具使用内容哈希文件名不会被覆盖。
