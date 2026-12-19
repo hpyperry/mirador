@@ -47,6 +47,8 @@ mirador --root docs --port 8000
 | `--host` | `127.0.0.1` | 监听地址；局域网访问改为 `0.0.0.0` |
 | `--port` | `8000` | 起始端口 |
 | `--port-tries` | `10` | 端口占用时向后尝试次数 |
+| `--html-port` | 主端口 +1 | 未信任 HTML 第二 origin 起始端口；冲突时顺延 |
+| `--settings-port` | 主端口 +2 | 设置页独立 origin 端口；可保存到配置，冲突时顺延 |
 | `--root` | 当前目录 | 服务根目录 |
 | `--safe` | 关 | 只放行 `.md`/`.markdown`、图片与 HTML 源码；文本与压缩包等 404 |
 | `--max-preview` | `20M` | 超过此大小的 Markdown 直接显示源码，源码页切换轻量模式（关闭语法高亮、缩略图、页内搜索和行锚点）；不再强制下载；`0` 不限制 |
@@ -70,16 +72,45 @@ mirador --root docs --port 8000
 - **untrusted**：每个 `.md` 首次打开出现确认页，点“仍要打开”后生成一次性令牌
   （绑定路径、60 秒有效、消费一次）。`?raw=1` 与 `?download=1` 不受拦截。
 
-启动时如果该根目录没有已保存的信任状态，会在 TTY 里问一次并写入配置；
-非交互环境默认 **untrusted**。配置位置（`directories` crate）：
+启动时如果该根目录没有已保存的信任状态，会在 TTY 里问一次并写入全局共享的
+`trust.toml`（按规范化根目录记录）；非交互环境默认 **untrusted**。基础配置目录
+（`directories` crate，可用 `MIRADOR_CONFIG_DIR` 覆盖）：
 
-| 平台 | 路径 |
+| 平台 | 基础配置目录 |
 |------|------|
-| macOS | `~/Library/Application Support/mirador/trust.toml` |
-| Linux | `~/.config/mirador/trust.toml` |
-| Windows | `%APPDATA%\mirador\config\trust.toml` |
+| macOS | `~/Library/Application Support/mirador/` |
+| Linux | `$XDG_CONFIG_HOME/mirador/`（默认 `~/.config/mirador/`） |
+| Windows | `%APPDATA%\mirador\config\` |
 
-`--trust` / `--untrusted` 只影响本次运行，不写配置；`--security-level` 会写入。
+基础目录下 `plugins.toml` 与 `trust.toml` 全局共享；实例配置按规范化根目录哈希放到
+`instances/root-<hash>/settings.toml`，也可用 `--profile <名称>` 使用
+`instances/<名称>/`，或用 `--profile <目录>` 直接指定实例配置目录。实例目录保存该
+实例的 `settings.toml`、`tls/` 与 `settings-link.toml`；没有配置文件时使用代码
+默认值加启动参数，首次在设置页保存才创建，根目录在设置页只读。
+
+`--trust` / `--untrusted` 只影响本次运行，不写配置；`--security-level` 会写入当前
+根目录的全局 Trust 条目。
+
+设置页运行在独立端口 origin，不在顶栏提供入口。普通页面底部显示本次启动的短运行码；
+在服务器运行 `mirador settings-link <运行码>` 会打印 10 分钟内有效的一次性链接，
+无界面时先运行 `mirador instances` 查看在线实例的运行码、根目录、主地址、设置页
+地址与配置目录。同一实例配置目录已有存活进程时拒绝重复启动，异常退出留下的运行
+文件会在下次启动或运维命令扫描时清理。链接只能打开一次，离开页面或服务重启后失效。
+设置表单提供「保存」与「保存并重启」：保存只落盘且不失效会话，保存并重启立即应用；
+保存前会校验监听地址、端口占用与 TLS 配置，配置写入
+当前实例的 `settings.toml`（Trust/安全级别合并写入全局 `trust.toml`，插件开关与
+格式化路径写入经版本校验的全局 `plugins.toml`）。
+
+内置 Prettier 与 Java Worker 不依赖平台二进制，也不随包携带额外插件目录；
+本机 PATH 探测优先寻找可能更快的实现（Biome、clang-format、Tombi、Ruff、
+shfmt、stylua、rustfmt、gofmt、fish_indent 等），命中时优先于内置 Prettier，未命中或
+执行失败再按候选顺序回落，全部失败才保留原文；未安装时不影响单文件二进制运行。
+也可以在设置页“插件与能力 → 格式化器 → 各工具插件卡片 → 路径配置”中手动填写服务器
+绝对路径，或选择本机可执行文件上传到基础配置目录的全局 `tools/`，配置路径优先于
+PATH 探测。TLS 同样支持手动填写证书/私钥的服务器绝对路径或上传 PEM 文件到实例
+配置目录的 `tls/`；推荐证书用 `.crt`、私钥用 `.key`，也可用 `.pem`/`.cer`，内容必须是
+PEM（`BEGIN CERTIFICATE` / `BEGIN PRIVATE KEY` 等），不支持 `.pfx`/`.p12`/`.jks`/二进制 DER
+和带口令私钥。
 
 ## CSP（4 档）
 

@@ -6,8 +6,8 @@
 
 | 项 | 值 |
 |---|---|
-| 日期 | 2026-12-19 |
-| 分支 | `release/3.4.1` |
+| 日期 | 2026-12-20 |
+| 分支 | `feat/format-support` |
 | 平台 | macOS arm64 |
 | Rust / Node | rustc 1.96.0 / Node v22.22.3 |
 | 浏览器 | Google Chrome 159（headless） |
@@ -28,12 +28,15 @@ node tests/perf-source.mjs
 bash tests/smoke-artifact.sh target/release/mirador
 ```
 
-- `cargo test`：140 单元 + 138 渲染兼容 + 32 golden 通过。
-- 模块 feature 测试：13 个模块，179 项断言通过（`markdown` 13、`directory` 22、`search` 11、`source` 16、`encoding` 9、`layout` 15、`navigation` 15、`html` 20、`archives` 19、`media` 9、`export` 10、`security` 17、`baseline` 3）。
+- `cargo test`：157 单元 + 138 渲染兼容 + 32 golden 语料通过。
+- 模块 feature 测试：15 个模块，538 项断言通过（`markdown` 13、`directory` 22、`search` 15、`source` 104、`encoding` 9、`layout` 21、`navigation` 15、`html` 20、`archives` 19、`media` 12、`export` 10、`security` 17、`settings` 149、`plugins` 109、`baseline` 3）。
 - 文档链接、CSS/JS 基线、TTY Trust、源码页性能 4 项预算、artifact 冒烟 7 项通过。
 - 全量命令：`bash tests/run-all.sh` → `ALL LOCAL CHECKS PASSED`。
+- 独立探针复测：`format-probe.mjs` 33 个格式化夹具（含 `Sample.java`）通过；`baseline-probe.mjs --profile=111` 通过；`visual-walkthrough.mjs` 34/34 通过。
+- 格式化压力探针（macOS arm64，固定夹具 `tests/tmp-format-stress/`）：PATH/配置路径中有 Biome/Ruff/shfmt/StyLua/Tombi/clang-format 时 5 MB JSON 约 0.7 s、2 MB JS 约 0.4 s、1 MB Markdown 约 0.2 s、2 MB TOML 约 0.5 s、2 MB Java 约 1.3 s；未安装对应工具或外部执行失败时按候选链降级到内置 Prettier，内置也不支持时才保留原文并提示；实测过慢的 Black（2 MB Python 约 72 s）、Google Java Format（2 MB Java 约 4 s）、Taplo（大 TOML 极慢）与 ktfmt（1 MB 约 5.5 s）已移出内置探测白名单。大格式化结果改用分块视图后不再同步高亮/逐行锚点，2 MB JSON 从约 7.2 s 降到约 0.5 s；分块格式化视图恢复可见块懒高亮，长 Rust 格式化后保持语法着色。
 
 ## 说明
 
+- 多实例配置隔离、实例锁、运行码清理、`instances`/`settings-link <运行码>`、手动 `--profile` 目录、全局插件共享与版本冲突、实例间 Cookie 隔离、配置目录规范化与上传工具内容哈希已由 `settings`/`plugins` 模块测试覆盖，设计见 ADR 0050。
 - 模块级测试的夹具与断言以 `tests/fixtures/README.md` 与各模块 README 为准；旧日期报告和旧合并探针已移除。
-- `visual-walkthrough.mjs` 与 `baseline-probe.mjs --profile=109|105` 属于可选/诊断验证，按需单独运行。
+- `format-probe.mjs`、`visual-walkthrough.mjs` 与 `baseline-probe.mjs --profile=109|105` 属于独立/可选验证，按需单独运行，不包含在 `run-all.sh` 中。

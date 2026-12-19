@@ -1,7 +1,7 @@
 // Shared HTTP + headless Chrome harness for module-level feature tests.
 import { spawn, spawnSync } from 'node:child_process';
-import { cp, mkdtemp, rm } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,31 +87,133 @@ export async function waitHttp(url, timeoutMs = 10000) {
   return false;
 }
 
-export async function startServer({ root, mode = 'trusted', extraArgs = [] } = {}) {
+function parseRuntimeToml(text) {
+  const record = {};
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^([a-z_]+)\s*=\s*(.*)$/.exec(line.trim());
+    if (!match) continue;
+    const raw = match[2].trim();
+    if (raw.startsWith('"') && raw.endsWith('"')) {
+      record[match[1]] = JSON.parse(raw);
+    } else if (raw === 'true' || raw === 'false') {
+      record[match[1]] = raw === 'true';
+    } else if (/^\d+$/.test(raw)) {
+      record[match[1]] = Number(raw);
+    } else {
+      record[match[1]] = raw;
+    }
+  }
+  return record;
+}
+
+export async function readRuntimeRecords(configDir) {
+  const dir = join(configDir, 'run');
+  let names;
+  try {
+    names = await readdir(dir);
+  } catch {
+    return [];
+  }
+  const records = [];
+  for (const name of names) {
+    if (!name.endsWith('.toml')) continue;
+    try {
+      const text = await readFile(join(dir, name), 'utf8');
+      const record = parseRuntimeToml(text);
+      if (record.code) records.push(record);
+    } catch { /* raced with cleanup */ }
+  }
+  return records;
+}
+
+function latestRuntimeRecordSync(server) {
+  const dir = join(server.configDir, 'run');
+  let names = [];
+  try { names = readdirSync(dir).filter((name) => name.endsWith('.toml')); } catch { names = []; }
+  const records = [];
+  for (const name of names) {
+    try {
+      const record = parseRuntimeToml(readFileSync(join(dir, name), 'utf8'));
+      if (record.code && record.config_dir === server.instanceDir) records.push(record);
+    } catch { /* ignore stale */ }
+  }
+  records.sort((left, right) => (right.started_unix || 0) - (left.started_unix || 0));
+  return records[0] || null;
+}
+
+export async function startServer({ root, mode = 'trusted', extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false } = {}) {
   if (!root) throw new Error('startServer requires root');
   const binary = findBinary();
-  const port = await freePort();
-  const flags = ['--root', root, '--host', '127.0.0.1', '--port', String(port), '--port-tries', '0'];
-  if (mode === 'trusted') flags.push('--trust');
-  if (mode === 'untrusted') flags.push('--untrusted');
-  flags.push(...extraArgs);
-  const child = spawn(binary, flags, { stdio: ['ignore', 'ignore', 'pipe'] });
-  let log = '';
-  child.stderr.on('data', (chunk) => { log += chunk.toString(); });
-  const url = `http://127.0.0.1:${port}`;
-  const ok = await waitHttp(`${url}/`);
-  if (!ok) {
-    child.kill();
-    throw new Error(`server failed to start (${binary}):\n${log}`);
-  }
-  const stop = async () => {
-    try { child.kill(); } catch { /* already stopped */ }
-    await new Promise((resolve) => {
-      child.once('exit', resolve);
-      setTimeout(resolve, 1500);
+  let lastError = '';
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const port = await freePort();
+    const flags = ['--host', '127.0.0.1', '--port', String(port), '--port-tries', '0'];
+    if (!omitRoot) flags.push('--root', root);
+    if (mode === 'trusted') flags.push('--trust');
+    if (mode === 'untrusted') flags.push('--untrusted');
+    flags.push(...extraArgs);
+    const configDir = providedConfigDir || await mkdtemp(join(tmpdir(), 'mirador-config-'));
+    if (setupConfig) await setupConfig(configDir);
+    const child = spawn(binary, flags, {
+      stdio: ['ignore', 'ignore', 'pipe'],
+      env: { ...process.env, MIRADOR_CONFIG_DIR: configDir, ...env },
     });
-  };
-  return { url, port, root, binary, stop, log: () => log };
+    let log = '';
+    child.stderr.on('data', (chunk) => { log += chunk.toString(); });
+    let exited = false;
+    child.once('exit', () => { exited = true; });
+    const url = `http://127.0.0.1:${port}`;
+    let runtimeRecord = null;
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+      if (exited) break;
+      try {
+        const response = await fetch(`${url}/`);
+        if (response.status < 500) {
+          const records = await readRuntimeRecords(configDir);
+          runtimeRecord = records.find((record) => record.pid === child.pid) || null;
+          if (runtimeRecord) break;
+        }
+      } catch { /* still starting */ }
+      await sleep(50);
+    }
+    if (runtimeRecord) {
+      const stop = async () => {
+        try { child.kill(); } catch { /* already stopped */ }
+        await new Promise((resolve) => {
+          child.once('exit', resolve);
+          setTimeout(resolve, 1500);
+        });
+        if (!providedConfigDir) await rm(configDir, { recursive: true, force: true }).catch(() => {});
+      };
+      return {
+        url,
+        port,
+        root,
+        binary,
+        configDir,
+        instanceDir: runtimeRecord.config_dir,
+        instanceConfigId: runtimeRecord.config_id,
+        runtimeCode: runtimeRecord.code,
+        settingsPath: runtimeRecord.settings_path,
+        linkPath: join(runtimeRecord.config_dir, 'settings-link.toml'),
+        settingsUrl: runtimeRecord.settings_origin,
+        stop,
+        log: () => log,
+      };
+    }
+    lastError = log || 'server did not write runtime record';
+    try { child.kill(); } catch { /* already exited */ }
+    await new Promise((resolve) => {
+      if (exited) resolve();
+      else {
+        child.once('exit', resolve);
+        setTimeout(resolve, 500);
+      }
+    });
+    if (!providedConfigDir) await rm(configDir, { recursive: true, force: true }).catch(() => {});
+  }
+  throw new Error(`server failed to start (${binary}):\n${lastError}`);
 }
 
 export async function withTempRoot(module, mutate) {
@@ -208,11 +310,24 @@ class BrowserPage {
       try {
         if (await this.evaluate(`Boolean(${expression})`)) return true;
       } catch { /* page may still be loading */ }
-      await sleep(60);
+      await sleep(30);
     }
     return false;
   }
+  async reload() {
+    await this.send('Page.enable');
+    await this.send('Page.reload', { ignoreCache: true });
+    const ok = await this.waitFor('document.readyState === "complete"', 8000);
+    if (!ok) throw new Error('reload timeout');
+    await sleep(120);
+  }
   async html() { return this.evaluate('document.documentElement.outerHTML'); }
+  async screenshot(path) {
+    await this.send('Page.enable');
+    const result = await this.send('Page.captureScreenshot', { format: 'png' });
+    if (path) await writeFile(path, Buffer.from(result.data, 'base64'));
+    return result.data;
+  }
   async setViewport(width, height) {
     await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width <= 480 });
   }
@@ -261,4 +376,37 @@ export async function launchBrowser() {
 
 export function hasCommand(name) {
   return spawnSync('which', [name], { encoding: 'utf8' }).status === 0;
+}
+
+export function newSettingsLink(server) {
+  const current = latestRuntimeRecordSync(server);
+  const code = current?.code || server.runtimeCode;
+  const args = ['settings-link', code];
+  const result = spawnSync(server.binary, args, {
+    env: { ...process.env, MIRADOR_CONFIG_DIR: server.configDir },
+    encoding: 'utf8',
+  });
+  if (result.status !== 0) {
+    throw new Error(`mirador settings-link failed: ${result.stderr || result.stdout}`);
+  }
+  const match = /一次性设置链接：(\S+)/.exec(result.stdout);
+  if (!match) throw new Error(`mirador settings-link output missing link: ${result.stdout}`);
+  return match[1];
+}
+
+export async function openSettingsLink(link) {
+  const response = await fetch(link, { redirect: 'manual' });
+  const setCookie = response.headers.get('set-cookie') || '';
+  return {
+    status: response.status,
+    location: response.headers.get('location'),
+    setCookie,
+    cookie: setCookie.split(';')[0],
+  };
+}
+
+export async function openSettingsSession(server) {
+  const link = newSettingsLink(server);
+  const opened = await openSettingsLink(link);
+  return { link, ...opened };
 }

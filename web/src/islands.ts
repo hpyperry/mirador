@@ -16,6 +16,7 @@ import { mountSource } from './islands/source';
 import { mountMinimap } from './islands/minimap';
 import { mountCardScrollbar } from './islands/cardscroll';
 import { mountExport } from './islands/export';
+import { mountSettings } from './islands/settings';
 
 export const islands: Record<string, IslandDefinition> = {
   appearance: {
@@ -113,6 +114,12 @@ export const islands: Record<string, IslandDefinition> = {
     when: 'immediate',
     root: () => document.querySelector('.content-card'),
     mount: mountCardScrollbar,
+  },
+  settings: {
+    name: 'settings',
+    when: 'immediate',
+    root: () => document.getElementById('settings-page'),
+    mount: mountSettings,
   },
   export: {
     name: 'export',

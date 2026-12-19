@@ -1,0 +1,1 @@
+body{margin:0;font-family:system-ui,sans-serif;color:#1f2933;background:#f8f9fb}.layout{display:grid;grid-template-columns:240px 1fr;gap:24px;padding:24px}@media (max-width:900px){.layout{grid-template-columns:1fr;padding:12px}}

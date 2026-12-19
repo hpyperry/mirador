@@ -1,5 +1,6 @@
 import { build, transform } from 'esbuild';
-import { readFile, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 
 const outdir = process.env.MIRADOR_WEB_OUTDIR || 'dist';
 
@@ -22,6 +23,44 @@ await build({
   define: { 'process.env.NODE_ENV': '"production"' },
   logLevel: 'info',
 });
+
+// Source page formatter workers: each provider owns a separate entry and
+// output file so a language plugin upgrade or failure cannot affect other
+// formatters. Module workers keep import.meta.url available for WASM assets.
+for (const [name, entry] of [
+  ['core', 'src/format/worker-core.ts'],
+  ['java', 'src/format/worker-java.ts'],
+]) {
+  await build({
+    entryPoints: [entry],
+    bundle: true,
+    minify: true,
+    sourcemap: false,
+    format: 'esm',
+    target: ['chrome111'],
+    outdir,
+    entryNames: `formatworker-${name}`,
+    legalComments: 'none',
+    plugins: [{
+      name: 'prettier-node-to-standalone',
+      setup(build) {
+        build.onResolve({ filter: /^prettier$/ }, () => ({
+          path: fileURLToPath(new URL('./node_modules/prettier/standalone.mjs', import.meta.url)),
+        }));
+        build.onResolve({ filter: /^prettier\/doc$/ }, () => ({
+          path: fileURLToPath(new URL('./node_modules/prettier/doc.mjs', import.meta.url)),
+        }));
+      },
+    }],
+    logLevel: 'info',
+  });
+}
+for (const [source, name] of [
+  ['node_modules/web-tree-sitter/web-tree-sitter.wasm', 'web-tree-sitter.wasm'],
+  ['node_modules/prettier-plugin-java/dist/tree-sitter-java_orchard.wasm', 'tree-sitter-java_orchard.wasm'],
+]) {
+  await copyFile(new URL(source, import.meta.url), `${outdir}/${name}`);
+}
 
 // The highlighter worker reuses the already-built highlight.js bundle so large
 // source files can be highlighted off the main thread. `window` is aliased to

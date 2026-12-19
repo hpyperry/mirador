@@ -35,8 +35,8 @@ bash tests/run-all.sh
 本机 `target/` 是本地副产物，不进交付物。体积基线、清理时机与命令见
 [`docs/guides/build-hygiene.md`](docs/guides/build-hygiene.md)。
 
-必须全绿：`cargo test`（140 单元 + 138 渲染兼容 + 32 golden 语料）、362 项黑盒 HTTP、
-10 项 pty 信任测试、631 项 headless Chrome 验收、4 项源码页性能预算。
+必须全绿：`cargo test`（157 单元 + 138 渲染兼容 + 32 golden 语料）、538 项模块
+feature 验收（HTTP + headless Chrome）、10 项 pty 信任测试、4 项源码页性能预算。
 
 ## 协作流程
 
@@ -120,6 +120,9 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 | `src/encoding.rs` | BOM/UTF-8/UTF-16 启发式/chardetng 检测、UTF-32 拒绝、UTF-8 解码与编码标签 |
 | `src/render.rs` | comrak 配置 + 自定义 formatter（链接/图片/表格/删除线）+ URL 重写 |
 | `src/assets.rs` | 内嵌 vendor 资产与 `OUT_DIR` 的 `app.js`/`app.css` |
+| `src/plugin.rs` | 插件宿主/Context/Effect、类型化端口、FormatProvider 与系统工具/manifest 插件探测执行 |
+| `src/plugins/` | 内置插件声明与贡献注册；`format/` 拆分 Prettier core 与 Java 提供者 |
+| `src/settings.rs` / `src/settings_link.rs` / `src/instance.rs` | 实例配置定位与持久化、全局配置路径、设置页一次性链接/会话、实例锁/运行码/`instances` 运维；`web/src/format/` 为分提供者 Worker |
 | `src/archive.rs` | 压缩包检测、ZIP/tar 家族/7z 解压、路径/编码/上限、临时缓存与淘汰 |
 | `build.rs` | 编译时执行 web 构建；支持 `MIRADOR_WEB_PREBUILT` |
 | `web/src/` | TypeScript/Preact 岛屿源码与应用 CSS |
@@ -187,7 +190,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
    里（长属性 95/98 才支持，86–97 要回退全量渲染）；`replaceChildren` 要有
    `textContent` + `appendChild` 回退。不要恢复服务端截断、`?text=1`
    文本通道、`connect-src` 或 highlightAuto；无 JS 必须仍能读全文。
-9. **岛屿边界**：17 个岛（appearance/nav/search/islandhead/filetools/dirzip/dirrows/more/totop/toc/linetarget/code/media/source/minimap/scrollbar/export，以 `web/src/islands.ts` 为准）
+9. **岛屿边界**：18 个岛（appearance/nav/search/islandhead/filetools/dirzip/dirrows/more/totop/toc/linetarget/code/media/source/minimap/scrollbar/settings/export，以 `web/src/islands.ts` 为准）
    由 `body[data-islands]` 清单控制；岛只接管自己的控制区，服务端 HTML 是权威。
    新增交互先判断是否能归入现有岛，不要回到一个全局 DOMContentLoaded 初始化器。
 10. **全站导航（分层预载）**：`/_nav?__mirador=nav` 只预载根 + 三层目录；第 3 层目录是
@@ -240,8 +243,8 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     或“每次请求重新解压”。
 17. 文档与提交信息用中文，提交前缀 `feat:` / `fix:` / `docs:` / `refactor:` /
     `style:` / `test:`。
-18. **内部 URL 必须带标记**：`/search?__mirador=search`、`/_nav?__mirador=nav`、
-    `/_assets/<name>?__mirador=asset`。不带标记的同路径是普通文件路径：真实文件/
+18. **内部 URL 必须带标记**：`/search?__mirador=search`、`/settings?__mirador=settings`、
+    `/_format?__mirador=format`、`/_nav?__mirador=nav`、`/_assets/<name>?__mirador=asset`。不带标记的同路径是普通文件路径：真实文件/
     目录优先，缺失即 404；不要给这些路径加回内部回退或“保留命名空间”。搜索表单
     用隐藏字段 `__mirador=search`，因为 GET 表单会替换 action 的查询串。
 19. **Markdown 文档只含 `.md`/`.markdown`**：两者渲染并进入 Doc 内容搜索；
@@ -332,7 +335,8 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 | .xhtml/.mf 源码页 | `src/server.rs` 的 `TEXT_EXT`/`source_language_label`/`highlight_language` |
 | 压缩包页面 | `ArchiveView` + `list_dir_with` 的包根页头 |
 | CSP/安全级别 | `csp_header` + `csp_levels` 测试 |
-| Trust 配置 | `src/trust.rs` + 配置往返测试 |
+| Trust 配置 | `src/trust.rs` + 配置往返测试（全局 `trust.toml` 按根目录加锁合并） |
+| 多实例配置/运行码 | `src/instance.rs` + `src/settings.rs` + `src/main.rs`；`instances`/`settings-link <运行码>`，见 ADR 0050 |
 | 页面样式 / M3 组件 / 状态层 / ripple | `web/src/styles/app.css`（M3 视觉层）+ `web/src/app.ts`；VS Code 样式在 `assets/*.css` |
 | 图标字体 / 字体资产 / 许可 | `assets/fonts/`、`src/assets.rs`、`src/server.rs::icon()`、`web/src/icons.tsx`、`THIRD-PARTY-NOTICES.md` |
 | 导出内嵌字体 | `web/src/islands/export.ts` 的 `embeddedExportFontFaces()` + `src/offline.rs` 的 `offline_fonts_css()`/`strip_font_faces()` |

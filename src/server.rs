@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -11,18 +11,18 @@ use anyhow::Context as _;
 use axum::Json;
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::{Query, Request, State};
+use axum::extract::{Multipart, Query, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{any, get};
 use axum::serve::Listener;
 use percent_encoding::{
     AsciiSet, CONTROLS, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode,
 };
 use rand::Rng;
 use rustls::pki_types::pem::PemObject;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, ReadBuf};
 use tokio_util::io::ReaderStream;
@@ -31,14 +31,23 @@ use walkdir::WalkDir;
 
 use crate::archive::{self, ArchiveRequest, ArchiveStore, Extracted};
 use crate::assets::{
-    APP_CSS, APP_JS, HIGHLIGHT_CSS, HIGHLIGHT_JS, HLWORKER_JS, MARKDOWN_CSS, MATERIAL_SYMBOLS_FONT,
-    ROBOTO_ITALIC, ROBOTO_MONO, ROBOTO_NORMAL,
+    APP_CSS, APP_JS, FORMATWORKER_CORE_JS, FORMATWORKER_JAVA_JS, HIGHLIGHT_CSS, HIGHLIGHT_JS,
+    HLWORKER_JS, MARKDOWN_CSS, MATERIAL_SYMBOLS_FONT, ROBOTO_ITALIC, ROBOTO_MONO, ROBOTO_NORMAL,
+    TREE_SITTER_JAVA_WASM, WEB_TREE_SITTER_WASM,
 };
 use crate::cli::Cli;
 use crate::encoding;
 use crate::file_icons;
+use crate::instance::{self, RuntimeContext};
+use crate::plugin::{
+    self, ActionKind, FormatEngine, IslandKind, PluginHost, PreviewKind, ServiceKind,
+};
+use crate::plugins::html::{self as html_plugin, FetchKind, fetch_kind};
+use crate::plugins::media as media_plugin;
 use crate::render::render_markdown_with_sourcepos;
-use crate::trust::TrustState;
+use crate::settings::{self, EffectiveSettings, StoredSettings};
+use crate::settings_link;
+use crate::trust::{self, TrustState};
 
 const IMAGE_EXT: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "ico", "avif",
@@ -172,6 +181,7 @@ const SOURCE_CHUNK_LINES: usize = 500;
 const DEFAULT_EXPORT_MAX_BYTES: u64 = 50 * 1024 * 1024;
 const DEFAULT_EXPORT_MAX_PAGES: u32 = 200;
 const DEFAULT_EXPORT_MAX_DEPTH: u32 = 16;
+const MAX_FORMATTER_UPLOAD_BYTES: usize = 256 * 1024 * 1024;
 
 /// The standalone HTML preview runs in an opaque origin: scripts may execute,
 /// but they cannot read the mirador origin, local files or storage.
@@ -180,8 +190,34 @@ const DEFAULT_EXPORT_MAX_DEPTH: u32 = 16;
 const SVG_SANDBOX_CSP: &str = "sandbox allow-top-navigation-by-user-activation";
 
 #[derive(Clone)]
+pub struct RuntimeSnapshot {
+    pub effective: EffectiveSettings,
+    pub trusted: bool,
+    pub security_level: u8,
+}
+
+#[derive(Clone)]
+pub struct RuntimeSettings {
+    pub snapshot: Arc<Mutex<RuntimeSnapshot>>,
+    pub csrf: String,
+    pub settings_sessions: Arc<Mutex<HashMap<String, Instant>>>,
+    pub settings_link_path: Option<PathBuf>,
+    pub restart: Arc<tokio::sync::Notify>,
+    pub instance: Arc<RuntimeContext>,
+    pub save_lock: Arc<tokio::sync::Mutex<()>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunOutcome {
+    Stopped,
+    Restart,
+}
+
+#[derive(Clone)]
 pub struct AppState {
     pub root: PathBuf,
+    pub runtime: Option<Arc<RuntimeSettings>>,
+    pub plugins: Arc<PluginHost>,
     pub safe: bool,
     pub no_search: bool,
     pub max_preview: u64,
@@ -194,6 +230,10 @@ pub struct AppState {
     /// the second listener is unavailable (trusted/safe, or every port busy);
     /// untrusted HTML then falls back to the source page.
     pub html_port: Option<u16>,
+    /// Actual bound main and settings listener ports, used for settings
+    /// preflight validation (skipping sockets held by this process).
+    pub main_port: Option<u16>,
+    pub settings_port: Option<u16>,
     pub tls: bool,
     pub archives: ArchiveStore,
     tokens: Arc<Mutex<HashMap<String, TokenEntry>>>,
@@ -244,6 +284,8 @@ impl AppState {
     ) -> Self {
         Self {
             root,
+            runtime: None,
+            plugins: Arc::new(PluginHost::builtins()),
             safe,
             no_search,
             max_preview,
@@ -253,6 +295,8 @@ impl AppState {
             trust,
             verbose: false,
             html_port: None,
+            main_port: None,
+            settings_port: None,
             tls: false,
             archives: ArchiveStore::new(),
             tokens: Arc::new(Mutex::new(HashMap::new())),
@@ -278,8 +322,24 @@ impl AppState {
         self
     }
 
+    pub fn with_listen_ports(mut self, main_port: u16, settings_port: Option<u16>) -> Self {
+        self.main_port = Some(main_port);
+        self.settings_port = settings_port;
+        self
+    }
+
     pub fn with_tls(mut self, tls: bool) -> Self {
         self.tls = tls;
+        self
+    }
+
+    pub fn with_runtime(mut self, runtime: Arc<RuntimeSettings>) -> Self {
+        self.runtime = Some(runtime);
+        self
+    }
+
+    pub fn with_plugins(mut self, plugins: Arc<PluginHost>) -> Self {
+        self.plugins = plugins;
         self
     }
 
@@ -374,6 +434,7 @@ struct FileInfo {
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/search", get(search))
+        .route("/_format", any(format_source))
         .route("/_nav", get(nav))
         .route("/_assets/highlight.js", get(asset_highlight_js))
         .route("/_assets/highlight.css", get(asset_highlight_css))
@@ -381,6 +442,22 @@ pub fn app(state: AppState) -> Router {
         .route("/_assets/app.css", get(asset_app_css))
         .route("/_assets/app.js", get(asset_app_js))
         .route("/_assets/hlworker.js", get(asset_hlworker_js))
+        .route(
+            "/_assets/formatworker-core.js",
+            get(asset_formatworker_core_js),
+        )
+        .route(
+            "/_assets/formatworker-java.js",
+            get(asset_formatworker_java_js),
+        )
+        .route(
+            "/_assets/web-tree-sitter.wasm",
+            get(asset_web_tree_sitter_wasm),
+        )
+        .route(
+            "/_assets/tree-sitter-java_orchard.wasm",
+            get(asset_tree_sitter_java_wasm),
+        )
         .route(
             "/_assets/roboto-latin-wght-normal.woff2",
             get(asset_roboto_normal),
@@ -401,6 +478,101 @@ pub fn app(state: AppState) -> Router {
         .with_state(state.clone())
         .layer(middleware::from_fn_with_state(state, log_request))
         .layer(CompressionLayer::new())
+}
+
+/// Standalone settings origin. Only the settings page, its actions and the
+/// embedded assets it needs are exposed here; the main origin has no settings
+/// routes and cannot share DOM/script access with this origin.
+pub fn settings_app(state: AppState) -> Router {
+    Router::new()
+        .route("/settings", get(settings_page).post(settings_save))
+        .route("/settings/lock", any(settings_lock))
+        .route("/_assets/markdown.css", get(settings_asset_markdown_css))
+        .route("/_assets/app.css", get(settings_asset_app_css))
+        .route("/_assets/app.js", get(settings_asset_app_js))
+        .route(
+            "/_assets/roboto-latin-wght-normal.woff2",
+            get(settings_asset_roboto_normal),
+        )
+        .route(
+            "/_assets/roboto-latin-wght-italic.woff2",
+            get(settings_asset_roboto_italic),
+        )
+        .route(
+            "/_assets/roboto-mono-latin-wght-normal.woff2",
+            get(settings_asset_roboto_mono),
+        )
+        .route(
+            "/_assets/material-symbols-rounded.woff2",
+            get(settings_asset_material_symbols),
+        )
+        .fallback(settings_not_found)
+        .with_state(state.clone())
+        .layer(middleware::from_fn_with_state(state, log_request))
+        .layer(CompressionLayer::new())
+}
+
+async fn settings_not_found(method: Method) -> Response {
+    plain_error(StatusCode::NOT_FOUND, "页面不存在", method == Method::HEAD)
+}
+
+async fn settings_asset_markdown_css(Query(query): Query<HashMap<String, String>>) -> Response {
+    if internal_marker(&query) == Some("asset") {
+        asset_response(MARKDOWN_CSS.as_bytes(), "text/css; charset=utf-8")
+    } else {
+        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
+    }
+}
+
+async fn settings_asset_app_css(Query(query): Query<HashMap<String, String>>) -> Response {
+    if internal_marker(&query) == Some("asset") {
+        asset_response_owned(
+            crate::assets::app_css().into_bytes(),
+            "text/css; charset=utf-8",
+        )
+    } else {
+        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
+    }
+}
+
+async fn settings_asset_app_js(Query(query): Query<HashMap<String, String>>) -> Response {
+    if internal_marker(&query) == Some("asset") {
+        asset_response(APP_JS, "text/javascript; charset=utf-8")
+    } else {
+        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
+    }
+}
+
+async fn settings_asset_roboto_normal(Query(query): Query<HashMap<String, String>>) -> Response {
+    if internal_marker(&query) == Some("asset") {
+        asset_response(ROBOTO_NORMAL, "font/woff2")
+    } else {
+        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
+    }
+}
+
+async fn settings_asset_roboto_italic(Query(query): Query<HashMap<String, String>>) -> Response {
+    if internal_marker(&query) == Some("asset") {
+        asset_response(ROBOTO_ITALIC, "font/woff2")
+    } else {
+        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
+    }
+}
+
+async fn settings_asset_roboto_mono(Query(query): Query<HashMap<String, String>>) -> Response {
+    if internal_marker(&query) == Some("asset") {
+        asset_response(ROBOTO_MONO, "font/woff2")
+    } else {
+        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
+    }
+}
+
+async fn settings_asset_material_symbols(Query(query): Query<HashMap<String, String>>) -> Response {
+    if internal_marker(&query) == Some("asset") {
+        asset_response(MATERIAL_SYMBOLS_FONT, "font/woff2")
+    } else {
+        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
+    }
 }
 
 /// Read-only static server for the HTML origin. It deliberately has no mirador
@@ -594,6 +766,82 @@ async fn asset_hlworker_js(
         query,
         HLWORKER_JS,
         "text/javascript; charset=utf-8",
+    )
+    .await
+}
+
+async fn asset_formatworker_core_js(
+    State(state): State<AppState>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    asset_or_file(
+        state,
+        method,
+        uri,
+        headers,
+        query,
+        FORMATWORKER_CORE_JS,
+        "text/javascript; charset=utf-8",
+    )
+    .await
+}
+
+async fn asset_formatworker_java_js(
+    State(state): State<AppState>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    asset_or_file(
+        state,
+        method,
+        uri,
+        headers,
+        query,
+        FORMATWORKER_JAVA_JS,
+        "text/javascript; charset=utf-8",
+    )
+    .await
+}
+
+async fn asset_web_tree_sitter_wasm(
+    State(state): State<AppState>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    asset_or_file(
+        state,
+        method,
+        uri,
+        headers,
+        query,
+        WEB_TREE_SITTER_WASM,
+        "application/wasm",
+    )
+    .await
+}
+
+async fn asset_tree_sitter_java_wasm(
+    State(state): State<AppState>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    asset_or_file(
+        state,
+        method,
+        uri,
+        headers,
+        query,
+        TREE_SITTER_JAVA_WASM,
+        "application/wasm",
     )
     .await
 }
@@ -921,6 +1169,7 @@ impl Listener for TlsListener {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn run(
     cli: Cli,
     root: PathBuf,
@@ -928,11 +1177,35 @@ pub async fn run(
     export_max_bytes: u64,
     trust: TrustState,
     tls: Option<tokio_rustls::TlsAcceptor>,
-) -> anyhow::Result<()> {
+    effective: EffectiveSettings,
+    instance_ctx: Arc<RuntimeContext>,
+) -> anyhow::Result<RunOutcome> {
+    let plugins = Arc::new(PluginHost::load());
+    if !plugins.diagnostics.is_empty() {
+        for diagnostic in &plugins.diagnostics {
+            eprintln!("mirador: 插件：{diagnostic}");
+        }
+    }
+    let runtime = Arc::new(RuntimeSettings {
+        snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
+            effective,
+            trusted: trust.trusted,
+            security_level: trust.security_level,
+        })),
+        csrf: random_nonce(),
+        settings_sessions: Arc::new(Mutex::new(HashMap::new())),
+        settings_link_path: Some(instance_ctx.link_path()),
+        restart: Arc::new(tokio::sync::Notify::new()),
+        instance: instance_ctx.clone(),
+        save_lock: Arc::new(tokio::sync::Mutex::new(())),
+    });
+    let restart_signal = runtime.restart.clone();
     let mut state = AppState::new(root, cli.safe, cli.no_search, max_preview, trust)
         .with_verbose(cli.verbose)
         .with_tls(tls.is_some())
-        .with_export_limits(export_max_bytes, cli.export_max_pages, cli.export_max_depth);
+        .with_export_limits(export_max_bytes, cli.export_max_pages, cli.export_max_depth)
+        .with_runtime(runtime)
+        .with_plugins(plugins);
 
     let mut bound = None;
     let mut last_err = None;
@@ -966,11 +1239,49 @@ pub async fn run(
     } else {
         (None, None)
     };
-    state = state.with_html_port(html_port);
+    let (settings_listener, settings_port) = bind_settings(&cli, port, html_port).await;
+    state = state
+        .with_html_port(html_port)
+        .with_listen_ports(port, settings_port);
 
     let app = app(state.clone());
     let html_app = html_listener.as_ref().map(|_| app_static(state.clone()));
+    let settings_app = settings_listener
+        .as_ref()
+        .map(|_| settings_app(state.clone()));
 
+    let scheme = if tls.is_some() { "https" } else { "http" };
+    let link_host = match cli.host.as_str() {
+        "0.0.0.0" => "127.0.0.1",
+        "::" => "::1",
+        other => other,
+    };
+    let settings_origin = settings_port
+        .map(|port| format!("{scheme}://{}", format_addr(link_host, port)))
+        .unwrap_or_default();
+    let main_origin = format!("{scheme}://{}", format_addr(&cli.host, port));
+    let runtime_record = instance::RuntimeRecord {
+        code: instance_ctx.code.clone(),
+        pid: std::process::id(),
+        started_unix: instance::now_unix(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        root: instance_ctx.root.to_string_lossy().to_string(),
+        config_id: instance_ctx.config_id().to_string(),
+        config_dir: instance_ctx.config_dir().to_string_lossy().to_string(),
+        settings_path: instance_ctx.settings_path().to_string_lossy().to_string(),
+        lock_path: instance_ctx.lock_path.to_string_lossy().to_string(),
+        main_origin,
+        main_port: port,
+        settings_origin,
+        settings_port,
+    };
+    let runtime_guard = match instance::write_runtime(&instance_ctx.base_dir, &runtime_record) {
+        Ok(guard) => Some(guard),
+        Err(error) => {
+            eprintln!("warning: could not record instance runtime state: {error}");
+            None
+        }
+    };
     print_banner(
         &cli,
         &state.root,
@@ -979,6 +1290,7 @@ pub async fn run(
         port,
         html_port,
         tls.is_some(),
+        instance_ctx.as_ref(),
     );
 
     let (shutdown_tx, _) = tokio::sync::broadcast::channel::<()>(1);
@@ -1021,9 +1333,33 @@ pub async fn run(
             }
         });
     }
+    if let (Some(settings_listener), Some(settings_app)) = (settings_listener, settings_app) {
+        let mut rx = shutdown_tx.subscribe();
+        let acceptor = tls.clone();
+        tasks.spawn(async move {
+            if let Some(acceptor) = acceptor {
+                axum::serve(TlsListener::new(settings_listener, acceptor), settings_app)
+                    .with_graceful_shutdown(async move {
+                        let _ = rx.recv().await;
+                    })
+                    .await
+            } else {
+                axum::serve(settings_listener, settings_app)
+                    .with_graceful_shutdown(async move {
+                        let _ = rx.recv().await;
+                    })
+                    .await
+            }
+        });
+    }
 
+    let mut restart_requested = false;
     tokio::select! {
         _ = shutdown_signal() => {
+            let _ = shutdown_tx.send(());
+        }
+        _ = restart_signal.notified() => {
+            restart_requested = true;
             let _ = shutdown_tx.send(());
         }
         result = tasks.join_next() => {
@@ -1036,7 +1372,12 @@ pub async fn run(
     while let Some(result) = tasks.join_next().await {
         result??;
     }
-    Ok(())
+    drop(runtime_guard);
+    Ok(if restart_requested {
+        RunOutcome::Restart
+    } else {
+        RunOutcome::Stopped
+    })
 }
 
 /// The HTML origin gets its own fixed retry budget: `--port-tries` describes
@@ -1069,6 +1410,39 @@ async fn bind_html(cli: &Cli, main_port: u16) -> (Option<tokio::net::TcpListener
     (None, None)
 }
 
+const SETTINGS_PORT_TRIES: u16 = 10;
+
+async fn bind_settings(
+    cli: &Cli,
+    main_port: u16,
+    html_port: Option<u16>,
+) -> (Option<tokio::net::TcpListener>, Option<u16>) {
+    let start = cli
+        .settings_port
+        .unwrap_or_else(|| main_port.saturating_add(2));
+    for offset in 0..SETTINGS_PORT_TRIES {
+        let Some(port) = start.checked_add(offset) else {
+            break;
+        };
+        if port == main_port || Some(port) == html_port {
+            continue;
+        }
+        let addr = format_addr(&cli.host, port);
+        if let Ok(listener) = tokio::net::TcpListener::bind(&addr).await {
+            let actual = listener
+                .local_addr()
+                .map(|addr| addr.port())
+                .unwrap_or(port);
+            return (Some(listener), Some(actual));
+        }
+    }
+    eprintln!(
+        "warning: 设置页 origin 无法绑定 {}:{} 起 {} 个端口；设置页未启动",
+        cli.host, start, SETTINGS_PORT_TRIES
+    );
+    (None, None)
+}
+
 fn format_addr(host: &str, port: u16) -> String {
     if host.contains(':') && !host.starts_with('[') {
         format!("[{host}]:{port}")
@@ -1077,6 +1451,7 @@ fn format_addr(host: &str, port: u16) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn print_banner(
     cli: &Cli,
     root: &Path,
@@ -1085,6 +1460,7 @@ fn print_banner(
     port: u16,
     html_port: Option<u16>,
     tls: bool,
+    instance_ctx: &RuntimeContext,
 ) {
     let scheme = if tls { "https" } else { "http" };
     if APP_CSS.is_empty() || APP_JS.is_empty() {
@@ -1110,6 +1486,8 @@ fn print_banner(
     );
     println!("  root:        {}", root.display());
     println!("  listen:      {scheme}://{}", format_addr(&cli.host, port));
+    println!("  instance:    {}", instance_ctx.code);
+    println!("  config:      {}", instance_ctx.config_dir().display());
     if !cli.safe && !trust.trusted {
         match html_port {
             Some(html_port) => {
@@ -1245,6 +1623,7 @@ async fn handle_inner(
     }
 
     if !state.safe
+        && state.plugins.preview(PreviewKind::Archive)
         && let Some(request) = archive::detect(&state.root, rel).await
     {
         return handle_archive(
@@ -1369,12 +1748,21 @@ async fn handle_file(
 
     let fetch = fetch_kind(headers, path);
     let explicit_download = query.get("download").map(|v| v == "1").unwrap_or(false);
+    let markdown_enabled = state.plugins.preview(PreviewKind::Markdown);
+    let source_enabled = state.plugins.preview(PreviewKind::Source);
+    let export_enabled = state.plugins.action(ActionKind::Export);
+    let html_enabled = state.plugins.preview(PreviewKind::Html);
 
     if query
         .get("__mirador")
         .is_some_and(|value| value == "export")
     {
-        if state.trust.trusted && !state.safe && info.kind == Kind::Markdown {
+        if export_enabled
+            && markdown_enabled
+            && state.trust.trusted
+            && !state.safe
+            && info.kind == Kind::Markdown
+        {
             return render_page(state, path, rel, is_head).await;
         }
         return mode_error(
@@ -1390,7 +1778,7 @@ async fn handle_file(
         .get("__mirador")
         .is_some_and(|value| value == "offline")
     {
-        if info.kind != Kind::Markdown {
+        if !export_enabled || !markdown_enabled || info.kind != Kind::Markdown {
             return mode_error(
                 state,
                 mode,
@@ -1423,9 +1811,24 @@ async fn handle_file(
     }
 
     match info.kind {
+        Kind::Binary if !markdown_enabled && !source_enabled => {
+            serve_file(state, path, &info, size, false, is_head).await
+        }
+        Kind::Markdown if !markdown_enabled => serve_raw(state, path, &info, size, is_head).await,
+        Kind::Text if !source_enabled => serve_raw(state, path, &info, size, is_head).await,
+        Kind::Html
+            if !source_enabled
+                && (state.safe || query.get("raw").is_some_and(|value| value == "1")) =>
+        {
+            serve_raw(state, path, &info, size, is_head).await
+        }
+        Kind::Html if !html_enabled => serve_file(state, path, &info, size, true, is_head).await,
         Kind::Markdown => {
             let oversized = state.max_preview > 0 && size > state.max_preview;
             if query.get("raw").map(|value| value == "1").unwrap_or(false) || oversized {
+                if !source_enabled {
+                    return serve_raw(state, path, &info, size, is_head).await;
+                }
                 return source_page(state, path, rel, &info, mtime, headers, None, is_head).await;
             }
             if state.trust.trusted {
@@ -1440,6 +1843,9 @@ async fn handle_file(
         }
         Kind::Html => {
             if state.safe || query.get("raw").map(|value| value == "1").unwrap_or(false) {
+                if !source_enabled {
+                    return serve_raw(state, path, &info, size, is_head).await;
+                }
                 return source_page(state, path, rel, &info, mtime, headers, None, is_head).await;
             }
             // A trusted root is the "simple static server" path: serve the
@@ -1452,6 +1858,9 @@ async fn handle_file(
             // and module scripts work without giving the page mirador's origin.
             if let Some(origin) = html_origin(state, headers) {
                 return temporary_redirect(&html_redirect_location(&origin, uri));
+            }
+            if !source_enabled {
+                return serve_raw(state, path, &info, size, is_head).await;
             }
             let notice = "HTML 第二 origin 未启动（端口被占用或不可用），已回退到源码页；\
                           修复端口后刷新即可直接运行。";
@@ -2125,112 +2534,9 @@ async fn handle_archive(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum FetchKind {
-    Navigation,
-    Iframe,
-    Subresource,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ServeMode {
     Preview,
     Static,
-}
-
-/// Text files that an HTML page may load as a subresource. `.md` / `.txt`
-/// deliberately stay out: a browser navigation to them must keep showing the
-/// source page. Binary assets (images, fonts, wasm) never reach this split.
-const LEGACY_SUBRESOURCE_EXTENSIONS: &[&str] = &[
-    "js",
-    "mjs",
-    "cjs",
-    "css",
-    "json",
-    "map",
-    "webmanifest",
-    "xml",
-];
-
-fn is_legacy_subresource_path(path: &Path) -> bool {
-    path.extension().and_then(OsStr::to_str).is_some_and(|ext| {
-        LEGACY_SUBRESOURCE_EXTENSIONS
-            .iter()
-            .any(|known| ext.eq_ignore_ascii_case(known))
-    })
-}
-
-fn fetch_kind(headers: &HeaderMap, path: &Path) -> FetchKind {
-    if let Some(dest) = headers
-        .get("sec-fetch-dest")
-        .and_then(|value| value.to_str().ok())
-    {
-        return match dest.to_ascii_lowercase().as_str() {
-            "document" => FetchKind::Navigation,
-            // `<object>`/`<embed>` can load a document outside the iframe's
-            // opaque origin. Treat them as frame navigations so an HTML file
-            // still gets the sandbox CSP instead of raw bytes.
-            "iframe" | "frame" | "object" | "embed" => FetchKind::Iframe,
-            _ => FetchKind::Subresource,
-        };
-    }
-    // Some clients send Fetch Metadata mode without dest.
-    if let Some(mode) = headers
-        .get("sec-fetch-mode")
-        .and_then(|value| value.to_str().ok())
-    {
-        return if mode.eq_ignore_ascii_case("navigate") {
-            FetchKind::Navigation
-        } else {
-            FetchKind::Subresource
-        };
-    }
-    if let Some(accept) = headers
-        .get(header::ACCEPT)
-        .and_then(|value| value.to_str().ok())
-    {
-        let accept = accept.to_ascii_lowercase();
-        if accept.contains("text/html") || accept.contains("application/xhtml+xml") {
-            return FetchKind::Navigation;
-        }
-        if accept.contains("text/css")
-            || accept.contains("text/javascript")
-            || accept.contains("application/javascript")
-            || accept.contains("application/json")
-        {
-            return FetchKind::Subresource;
-        }
-        // Chrome < 76 and some embedded browsers send `Accept: */*` for
-        // classic scripts and fetch(). Without Sec-Fetch-* that is
-        // indistinguishable from a navigation by headers alone, so use the
-        // extension as the tie-breaker. Browser navigations still send
-        // text/html, which is handled above.
-        if (accept.trim().is_empty() || accept.trim() == "*/*") && is_legacy_subresource_path(path)
-        {
-            return FetchKind::Subresource;
-        }
-    }
-    FetchKind::Navigation
-}
-
-/// 目录行里可以弹出预览岛的媒体类型。文件本身仍按原字节服务。
-fn media_kind(path: &Path) -> Option<&'static str> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "bmp" | "ico" | "svg" => Some("image"),
-        "mp4" | "m4v" | "webm" | "ogv" | "mov" => Some("video"),
-        "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "aac" | "opus" => Some("audio"),
-        _ => None,
-    }
-}
-
-fn is_html_path(path: &Path) -> bool {
-    path.extension()
-        .and_then(OsStr::to_str)
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"))
-}
-
-fn is_html_rel(rel: &str) -> bool {
-    is_html_path(Path::new(rel))
 }
 
 /// Whether the raw request path ends in `/` after percent-decoding. This also
@@ -2402,8 +2708,9 @@ async fn list_dir_with(
         } else {
             let size_bytes = metadata.len();
             let size_label = format_size(size_bytes);
-            let html = is_html_path(Path::new(name));
-            let source_link = if html && !state.safe {
+            let html = html_plugin::is_html_path(Path::new(name));
+            let source_link = if html && !state.safe && state.plugins.action(ActionKind::HtmlSource)
+            {
                 format!(
                     "<a class=\"dl\" href=\"{href}?raw=1\" title=\"查看 {name} 源码\" \
                      aria-label=\"查看 {name} 源码\">{code}<span class=\"dl-label\">源码</span></a>",
@@ -2413,7 +2720,11 @@ async fn list_dir_with(
             } else {
                 String::new()
             };
-            let media = media_kind(Path::new(name));
+            let media = if state.plugins.preview(PreviewKind::Media) {
+                media_plugin::media_kind(Path::new(name))
+            } else {
+                None
+            };
             let media_attrs = media
                 .map(|kind| {
                     format!(
@@ -2555,6 +2866,9 @@ async fn search(
         .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(0)
         .min(SEARCH_MAX_CURSOR);
+    let scope = query
+        .get("dir")
+        .and_then(|raw| search_scope_rel(&state.root, raw));
     let results = if q.is_empty() {
         SearchResults::default()
     } else {
@@ -2562,8 +2876,18 @@ async fn search(
         let needle = q.clone();
         let max_preview = state.max_preview;
         let safe = state.safe;
+        let content_search = state.plugins.service(ServiceKind::ContentSearch);
+        let scope_arg = scope.clone();
         match tokio::task::spawn_blocking(move || {
-            search_files(&root, &needle, max_preview, safe, cursor)
+            search_files(
+                &root,
+                &needle,
+                max_preview,
+                safe,
+                scope_arg.as_deref(),
+                cursor,
+                content_search,
+            )
         })
         .await
         {
@@ -2582,7 +2906,8 @@ async fn search(
     };
     let crumbs = page_crumbs(&state, "", PageKind::Search);
     let gap_crumb = gap_crumb_html(&crumbs);
-    let body = render_search(&q, &results, &crumbs);
+    let content_search = state.plugins.service(ServiceKind::ContentSearch);
+    let body = render_search(&q, scope.as_deref(), &results, &crumbs, content_search);
     html_page(
         &state,
         StatusCode::OK,
@@ -2592,7 +2917,7 @@ async fn search(
             } else {
                 format!("搜索 {q}")
             },
-            rel: String::new(),
+            rel: scope.unwrap_or_default(),
             query: q,
             kind: PageKind::Search,
             body,
@@ -2603,6 +2928,1728 @@ async fn search(
         is_head,
     )
     .await
+}
+
+#[derive(Deserialize)]
+struct FormatRequest {
+    provider: String,
+    #[serde(default)]
+    filename: String,
+    content: String,
+}
+
+fn text_response(status: StatusCode, body: impl Into<String>) -> Response {
+    let body = body.into();
+    let length = body.len();
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .header(header::CONTENT_LENGTH, length.to_string())
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(Body::from(body))
+        .unwrap()
+}
+
+async fn format_source(
+    State(state): State<AppState>,
+    Query(query): Query<HashMap<String, String>>,
+    request: Request,
+) -> Response {
+    if internal_marker(&query) != Some("format") {
+        let method = request.method().clone();
+        let uri = request.uri().clone();
+        let headers = request.headers().clone();
+        return handle(State(state), method, uri, headers, Query(query)).await;
+    }
+    if request.method() != Method::POST {
+        return text_response(StatusCode::METHOD_NOT_ALLOWED, "这个操作暂时不支持");
+    }
+    if state.safe {
+        return text_response(StatusCode::FORBIDDEN, "安全模式下不调用外部格式化器");
+    }
+    let body = match axum::body::to_bytes(request.into_body(), 33 * 1024 * 1024).await {
+        Ok(bytes) => bytes,
+        Err(_) => return text_response(StatusCode::PAYLOAD_TOO_LARGE, "请求体过大"),
+    };
+    let request: FormatRequest = match serde_json::from_slice(&body) {
+        Ok(request) => request,
+        Err(_) => return text_response(StatusCode::BAD_REQUEST, "请求格式不正确"),
+    };
+    let Some(provider) = state.plugins.provider_by_id(&request.provider).cloned() else {
+        return text_response(StatusCode::BAD_REQUEST, "找不到对应的格式化器");
+    };
+    if !matches!(provider.engine, FormatEngine::System { .. }) {
+        return text_response(StatusCode::BAD_REQUEST, "该格式化器在浏览器端运行");
+    }
+    let hard_limit = 32 * 1024 * 1024u64;
+    let limit = if state.max_preview > 0 {
+        state.max_preview.min(hard_limit)
+    } else {
+        hard_limit
+    };
+    if request.content.len() as u64 > limit {
+        return text_response(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "文件超过预览上限，无法格式化",
+        );
+    }
+    match plugin::execute_format_provider(&provider, &request.content, &request.filename).await {
+        Ok(formatted) => text_response(StatusCode::OK, formatted),
+        Err(error) => text_response(StatusCode::UNPROCESSABLE_ENTITY, error),
+    }
+}
+
+fn settings_cookie_name(runtime: &RuntimeSettings) -> String {
+    let key = instance::short_hash(&runtime.instance.config_dir().to_string_lossy());
+    format!("mirador_settings_session_{key}")
+}
+
+fn session_cookie<'a>(runtime: &RuntimeSettings, headers: &'a HeaderMap) -> Option<&'a str> {
+    let wanted = settings_cookie_name(runtime);
+    let cookie = headers.get(header::COOKIE)?.to_str().ok()?;
+    for part in cookie.split(';') {
+        let Some((name, value)) = part.trim().split_once('=') else {
+            continue;
+        };
+        if name == wanted {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn settings_session_remaining_ms(runtime: &RuntimeSettings, headers: &HeaderMap) -> Option<u64> {
+    let token = session_cookie(runtime, headers)?;
+    let sessions = runtime.settings_sessions.lock().unwrap();
+    let expires = sessions.get(token)?;
+    let now = Instant::now();
+    if *expires <= now {
+        return None;
+    }
+    let remaining = expires.saturating_duration_since(now);
+    Some(
+        u64::try_from(remaining.as_millis())
+            .unwrap_or(u64::MAX)
+            .max(1),
+    )
+}
+
+fn clear_settings_cookie(state: &AppState, runtime: &RuntimeSettings) -> String {
+    let mut cookie = format!(
+        "{}=; Path=/settings; HttpOnly; SameSite=Strict; Max-Age=0",
+        settings_cookie_name(runtime)
+    );
+    if state.tls {
+        cookie.push_str("; Secure");
+    }
+    cookie
+}
+
+fn redirect_see_other(location: &str) -> Response {
+    Response::builder()
+        .status(StatusCode::SEE_OTHER)
+        .header(header::LOCATION, location)
+        .header(header::CONTENT_LENGTH, "0")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::empty())
+        .unwrap()
+}
+
+fn origin_matches_host(origin: &str, host: &str) -> bool {
+    let Some((_, rest)) = origin.split_once("://") else {
+        return false;
+    };
+    let origin_host = rest.split('/').next().unwrap_or(rest);
+    !host.is_empty() && origin_host.eq_ignore_ascii_case(host)
+}
+
+fn form_checkbox(form: &HashMap<String, String>, name: &str) -> bool {
+    form.get(name)
+        .is_some_and(|value| matches!(value.as_str(), "on" | "1" | "true"))
+}
+
+fn settings_from_form(form: &HashMap<String, String>) -> Result<StoredSettings, String> {
+    let text = |name: &str| {
+        form.get(name)
+            .map(|value| value.trim().to_string())
+            .unwrap_or_default()
+    };
+    let host = text("host");
+    if host.is_empty() || host.chars().any(char::is_whitespace) {
+        return Err("监听地址不能为空，也不能包含空白字符".to_string());
+    }
+    let port: u16 = text("port")
+        .parse()
+        .map_err(|_| "端口必须是 0–65535 的整数".to_string())?;
+    let port_tries: u16 = text("port_tries")
+        .parse()
+        .map_err(|_| "端口回退次数必须是 0–65535 的整数".to_string())?;
+    let html_port_raw = text("html_port");
+    let html_port = if html_port_raw.is_empty() {
+        None
+    } else {
+        Some(
+            html_port_raw
+                .parse::<u16>()
+                .map_err(|_| "HTML 第二 origin 端口必须是 0–65535 的整数，或留空".to_string())?,
+        )
+    };
+    let settings_port_raw = text("settings_port");
+    let settings_port = if settings_port_raw.is_empty() {
+        None
+    } else {
+        Some(
+            settings_port_raw
+                .parse::<u16>()
+                .map_err(|_| "设置页端口必须是 0–65535 的整数，或留空".to_string())?,
+        )
+    };
+    let root_raw = text("root");
+    if root_raw.is_empty() {
+        return Err("根目录不能为空".to_string());
+    }
+    let root = std::fs::canonicalize(&root_raw)
+        .map_err(|_| format!("根目录不存在或无法访问：{root_raw}"))?;
+    if !root.is_dir() {
+        return Err(format!("根目录不是目录：{root_raw}"));
+    }
+    let max_preview = text("max_preview");
+    crate::cli::parse_size_for(&max_preview, "--max-preview").map_err(|err| err.to_string())?;
+    let export_max_bytes = text("export_max_bytes");
+    crate::cli::parse_size_for(&export_max_bytes, "--export-max-bytes")
+        .map_err(|err| err.to_string())?;
+    let export_max_pages: u32 = text("export_max_pages")
+        .parse()
+        .map_err(|_| "导出最大页数必须是整数".to_string())?;
+    let export_max_depth: u32 = text("export_max_depth")
+        .parse()
+        .map_err(|_| "导出最大深度必须是整数".to_string())?;
+    Ok(StoredSettings {
+        host: Some(host),
+        port: Some(port),
+        port_tries: Some(port_tries),
+        html_port,
+        settings_port,
+        root: Some(root.to_string_lossy().to_string()),
+        safe: Some(form_checkbox(form, "safe")),
+        max_preview: Some(max_preview),
+        export_max_bytes: Some(export_max_bytes),
+        export_max_pages: Some(export_max_pages),
+        export_max_depth: Some(export_max_depth),
+        no_search: Some(form_checkbox(form, "no_search")),
+        tls_cert: None,
+        tls_key: None,
+        verbose: Some(form_checkbox(form, "verbose")),
+    })
+}
+
+async fn validate_listen_preflight(
+    state: &AppState,
+    stored: &StoredSettings,
+) -> Result<(), String> {
+    let host = stored.host.as_deref().unwrap_or("127.0.0.1");
+    let port = stored.port.unwrap_or(state.main_port.unwrap_or(8000));
+    if let Some(settings_port) = stored.settings_port {
+        if settings_port == port {
+            return Err("设置页端口不能与监听端口相同".to_string());
+        }
+        if stored.html_port == Some(settings_port) {
+            return Err("设置页端口不能与 HTML 第二 origin 端口相同".to_string());
+        }
+    }
+    if tokio::net::lookup_host((host, port)).await.is_err() {
+        return Err(format!("监听地址无法解析：{host}"));
+    }
+    let held_by_process = |candidate: u16| {
+        state.main_port == Some(candidate)
+            || state.settings_port == Some(candidate)
+            || state.html_port == Some(candidate)
+    };
+    if port != 0 && state.main_port != Some(port) && !held_by_process(port) {
+        match tokio::net::TcpListener::bind(format_addr(host, port)).await {
+            Ok(listener) => drop(listener),
+            Err(_) => return Err(format!("无法监听 {host}:{port}，端口可能被占用")),
+        }
+    }
+    if let Some(settings_port) = stored.settings_port
+        && settings_port != 0
+        && !held_by_process(settings_port)
+    {
+        match tokio::net::TcpListener::bind(format_addr(host, settings_port)).await {
+            Ok(listener) => drop(listener),
+            Err(_) => {
+                return Err(format!(
+                    "无法监听设置页端口 {host}:{settings_port}，端口可能被占用"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn save_uploaded_tool(base_dir: &Path, command: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    use std::io::Write;
+    let tools_dir = base_dir.join("tools");
+    std::fs::create_dir_all(&tools_dir)
+        .map_err(|error| format!("无法创建工具目录 {}：{error}", tools_dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tools_dir, std::fs::Permissions::from_mode(0o755));
+    }
+    let digest = {
+        use sha2::{Digest, Sha256};
+        let hash = Sha256::digest(bytes);
+        let mut out = String::with_capacity(24);
+        for byte in hash.iter().take(6) {
+            out.push_str(&format!("{byte:02x}"));
+        }
+        out
+    };
+    let file_name = if cfg!(windows) {
+        format!("{command}-{digest}.exe")
+    } else {
+        format!("{command}-{digest}")
+    };
+    let target = tools_dir.join(file_name);
+    let temp = tools_dir.join(format!(".{command}.tmp"));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o755);
+    }
+    let mut file = options
+        .open(&temp)
+        .map_err(|error| format!("无法写入上传工具 {}：{error}", temp.display()))?;
+    file.write_all(bytes)
+        .map_err(|error| format!("无法写入上传工具 {}：{error}", temp.display()))?;
+    drop(file);
+    if std::fs::rename(&temp, &target).is_err() {
+        let _ = std::fs::remove_file(&target);
+        if std::fs::rename(&temp, &target).is_err() {
+            std::fs::write(&target, bytes)
+                .map_err(|error| format!("无法保存上传工具 {}：{error}", target.display()))?;
+            let _ = std::fs::remove_file(&temp);
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755));
+    }
+    Ok(target)
+}
+
+fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(path)
+        .map_err(|error| format!("无法写入 {}：{error}", path.display()))?;
+    file.write_all(bytes)
+        .map_err(|error| format!("无法写入 {}：{error}", path.display()))
+}
+
+fn parse_tls_path_field(
+    form: &HashMap<String, String>,
+    name: &str,
+    label: &str,
+) -> Result<Option<Option<PathBuf>>, String> {
+    let Some(raw) = form.get(name) else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(Some(None));
+    }
+    if !Path::new(trimmed).is_absolute() {
+        return Err(format!("{label}必须是服务器上的绝对路径"));
+    }
+    Ok(Some(Some(PathBuf::from(trimmed))))
+}
+
+fn resolve_tls_settings(
+    form: &HashMap<String, String>,
+    cert_upload: Option<&[u8]>,
+    key_upload: Option<&[u8]>,
+    current: &(Option<PathBuf>, Option<PathBuf>),
+    tls_dir: &Path,
+) -> Result<(Option<String>, Option<String>), String> {
+    let clear = form_checkbox(form, "tls_clear");
+    if clear {
+        if cert_upload.is_some() || key_upload.is_some() {
+            return Err("不要同时选择 TLS 文件和移除配置".to_string());
+        }
+        return Ok((None, None));
+    }
+    let manual_cert = parse_tls_path_field(form, "tls_cert_path", "TLS 证书路径")?;
+    let manual_key = parse_tls_path_field(form, "tls_key_path", "TLS 私钥路径")?;
+    let manual_cert = match manual_cert {
+        None => current.0.clone(),
+        Some(value) => value,
+    };
+    let manual_key = match manual_key {
+        None => current.1.clone(),
+        Some(value) => value,
+    };
+    if cert_upload.is_none() && key_upload.is_none() {
+        if manual_cert.is_none() && manual_key.is_none() {
+            return Ok((None, None));
+        }
+        let (Some(cert), Some(key)) = (&manual_cert, &manual_key) else {
+            return Err("启用 TLS 需要同时提供证书和私钥".to_string());
+        };
+        if let Err(error) = load_tls(cert, key) {
+            return Err(format!("TLS 配置无效：{error}"));
+        }
+        return Ok((
+            Some(cert.to_string_lossy().to_string()),
+            Some(key.to_string_lossy().to_string()),
+        ));
+    }
+    std::fs::create_dir_all(tls_dir)
+        .map_err(|error| format!("无法创建 TLS 配置目录 {}：{error}", tls_dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(tls_dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let cert_tmp = tls_dir.join("cert.pem.tmp");
+    let key_tmp = tls_dir.join("key.pem.tmp");
+    let cert_final = tls_dir.join("cert.pem");
+    let key_final = tls_dir.join("key.pem");
+    let cleanup = || {
+        let _ = std::fs::remove_file(&cert_tmp);
+        let _ = std::fs::remove_file(&key_tmp);
+    };
+    if let Some(bytes) = cert_upload
+        && let Err(error) = write_private_file(&cert_tmp, bytes)
+    {
+        cleanup();
+        return Err(error);
+    }
+    if let Some(bytes) = key_upload
+        && let Err(error) = write_private_file(&key_tmp, bytes)
+    {
+        cleanup();
+        return Err(error);
+    }
+    let cert_check = if cert_upload.is_some() {
+        cert_tmp.clone()
+    } else if let Some(existing) = &manual_cert {
+        existing.clone()
+    } else {
+        cleanup();
+        return Err("启用 TLS 需要同时提供证书和私钥".to_string());
+    };
+    let key_check = if key_upload.is_some() {
+        key_tmp.clone()
+    } else if let Some(existing) = &manual_key {
+        existing.clone()
+    } else {
+        cleanup();
+        return Err("启用 TLS 需要同时提供证书和私钥".to_string());
+    };
+    if let Err(error) = load_tls(&cert_check, &key_check) {
+        cleanup();
+        return Err(format!("TLS 配置无效：{error}"));
+    }
+    let final_cert = if cert_upload.is_some() {
+        let _ = std::fs::remove_file(&cert_final);
+        std::fs::rename(&cert_tmp, &cert_final)
+            .map_err(|error| format!("无法保存 TLS 证书：{error}"))?;
+        cert_final.clone()
+    } else {
+        manual_cert.unwrap_or_else(|| cert_final.clone())
+    };
+    let final_key = if key_upload.is_some() {
+        let _ = std::fs::remove_file(&key_final);
+        std::fs::rename(&key_tmp, &key_final)
+            .map_err(|error| format!("无法保存 TLS 私钥：{error}"))?;
+        key_final.clone()
+    } else {
+        manual_key.unwrap_or_else(|| key_final.clone())
+    };
+    cleanup();
+    Ok((
+        Some(final_cert.to_string_lossy().to_string()),
+        Some(final_key.to_string_lossy().to_string()),
+    ))
+}
+
+fn settings_field_value(
+    form: Option<&HashMap<String, String>>,
+    name: &str,
+    fallback: String,
+) -> String {
+    match form {
+        Some(form) => form.get(name).cloned().unwrap_or_default(),
+        None => fallback,
+    }
+}
+
+fn settings_checked(form: Option<&HashMap<String, String>>, name: &str, fallback: bool) -> bool {
+    match form {
+        Some(form) => form_checkbox(form, name),
+        None => fallback,
+    }
+}
+
+fn plugin_card_html(
+    record: &crate::plugin::PluginRecord,
+    form: Option<&HashMap<String, String>>,
+    overrides: &std::collections::BTreeMap<String, bool>,
+    providers: &std::collections::BTreeMap<String, Vec<&crate::plugin::PluginRecord>>,
+    formatter_paths: &BTreeMap<String, String>,
+) -> String {
+    let descriptor = &record.descriptor;
+    let core = descriptor.kind == crate::plugin::PluginKind::Core;
+    let system_command = descriptor
+        .id
+        .strip_prefix("format-system-")
+        .filter(|command| crate::plugin::is_supported_system_tool(command));
+    let checked = if core {
+        false
+    } else if let Some(form) = form {
+        form_checkbox(form, &format!("plugin:{}", descriptor.id))
+    } else {
+        record.status != crate::plugin::PluginStatus::Disabled
+            && overrides.get(&descriptor.id) != Some(&false)
+    };
+    let status_class = match record.status {
+        crate::plugin::PluginStatus::Active => "is-active",
+        crate::plugin::PluginStatus::Disabled => "is-muted",
+        crate::plugin::PluginStatus::Blocked | crate::plugin::PluginStatus::Unavailable => {
+            "is-warn"
+        }
+        crate::plugin::PluginStatus::Failed => "is-error",
+    };
+    let status_chip = if system_command.is_some() {
+        match record.status {
+            crate::plugin::PluginStatus::Active => {
+                "<span class=\"plugin-chip plugin-status is-active\">已生效</span>".to_string()
+            }
+            crate::plugin::PluginStatus::Disabled => format!(
+                "<span class=\"plugin-chip plugin-status is-muted\">{}</span>",
+                record.status.label()
+            ),
+            crate::plugin::PluginStatus::Unavailable => {
+                "<span class=\"plugin-chip plugin-status is-warn\">未生效</span>".to_string()
+            }
+            _ => format!(
+                "<span class=\"plugin-chip plugin-status {}\">{}</span>",
+                status_class,
+                escape_html(record.status.label())
+            ),
+        }
+    } else if record.status == crate::plugin::PluginStatus::Active {
+        String::new()
+    } else {
+        format!(
+            "<span class=\"plugin-chip plugin-status {}\">{}</span>",
+            status_class,
+            escape_html(record.status.label())
+        )
+    };
+    let reason = record
+        .reason
+        .as_ref()
+        .map(|reason| {
+            format!(
+                "<p class=\"plugin-reason\">原因：{}</p>",
+                escape_html(reason)
+            )
+        })
+        .unwrap_or_default();
+    let mut dep_targets: Vec<(Option<&crate::plugin::PluginRecord>, String)> = Vec::new();
+    let mut seen_dep_ids = std::collections::BTreeSet::new();
+    for capability in &descriptor.requires {
+        let matched = providers.get(capability);
+        let non_core: Vec<&crate::plugin::PluginRecord> = matched
+            .map(|list| {
+                list.iter()
+                    .copied()
+                    .filter(|provider| provider.descriptor.kind != crate::plugin::PluginKind::Core)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if non_core.is_empty() {
+            if matched.is_none_or(|list| list.is_empty()) {
+                dep_targets.push((None, capability.clone()));
+            }
+            continue;
+        }
+        for provider in non_core {
+            if seen_dep_ids.insert(provider.descriptor.id.clone()) {
+                dep_targets.push((Some(provider), capability.clone()));
+            }
+        }
+    }
+    let deps = if dep_targets.is_empty() {
+        String::new()
+    } else {
+        let mut chips = String::new();
+        let mut names = Vec::new();
+        for (provider, capability) in &dep_targets {
+            match provider {
+                Some(provider) => {
+                    names.push(format!(
+                        "{} ({})",
+                        provider.descriptor.name, provider.descriptor.id
+                    ));
+                    chips.push_str(&format!(
+                        "<span class=\"plugin-dep{off}\">{name} <code>{id}</code>{state}</span>",
+                        off = if provider.active { "" } else { " is-off" },
+                        name = escape_html(&provider.descriptor.name),
+                        id = escape_html(&provider.descriptor.id),
+                        state = if provider.active {
+                            String::new()
+                        } else {
+                            format!(" <em>{}</em>", escape_html(provider.status.label()))
+                        }
+                    ));
+                }
+                None => {
+                    names.push(format!("未声明的能力 {capability}"));
+                    chips.push_str(&format!(
+                        "<span class=\"plugin-dep is-missing\">未声明的能力 <code>{}</code></span>",
+                        escape_html(capability)
+                    ));
+                }
+            }
+        }
+        let tip = format!(
+            "{} 依赖：{}。依赖插件被关闭或不可用时，本插件会标记“缺少依赖”且不会激活。",
+            descriptor.name,
+            names.join("、")
+        );
+        format!(
+            "<div class=\"plugin-deps\"><span class=\"plugin-deps-label\">依赖</span>{chips}\
+             <span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{tip}\" data-tip=\"{tip}\">?</span></div>",
+            tip = escape_html(&tip)
+        )
+    };
+    let control = if core {
+        format!(
+            "<span class=\"plugin-locked\">{}始终启用</span>",
+            icon("lock")
+        )
+    } else {
+        format!(
+            "<label class=\"plugin-toggle\"><input type=\"checkbox\" name=\"plugin:{id}\"{checked} \
+             aria-label=\"启用插件 {name}\"><span class=\"plugin-switch\" aria-hidden=\"true\"></span>\
+             <span class=\"plugin-toggle-label\">启用</span></label>",
+            id = escape_html(&descriptor.id),
+            checked = if checked { " checked" } else { "" },
+            name = escape_html(&descriptor.name)
+        )
+    };
+    let path_config = system_command
+        .map(|command| plugin_path_config_html(command, record, form, formatter_paths))
+        .unwrap_or_default();
+    let expandable_class = if path_config.is_empty() {
+        ""
+    } else {
+        " plugin-card-expandable"
+    };
+    format!(
+        "<div class=\"plugin-card{core_class}{expandable_class}\"><div class=\"plugin-card-row\">\
+         <div class=\"plugin-card-main\">\
+         <div class=\"plugin-card-title\"><span class=\"plugin-name\">{name}</span>\
+         <span class=\"plugin-chip plugin-kind\">{kind}</span>{status_chip}</div>\
+         <p class=\"plugin-desc\">{description}</p>{reason}{deps}\
+         <code class=\"plugin-id\">{id}</code></div>{control}</div>{path_config}</div>",
+        core_class = if core { " is-core" } else { "" },
+        expandable_class = expandable_class,
+        deps = deps,
+        name = escape_html(&descriptor.name),
+        kind = escape_html(descriptor.kind.label()),
+        description = escape_html(&descriptor.description),
+        id = escape_html(&descriptor.id),
+        path_config = path_config
+    )
+}
+
+fn plugin_path_config_html(
+    command: &str,
+    record: &crate::plugin::PluginRecord,
+    form: Option<&HashMap<String, String>>,
+    saved: &BTreeMap<String, String>,
+) -> String {
+    let saved_path = saved.get(command).map(String::as_str).unwrap_or("");
+    let value = match form {
+        Some(form) => form
+            .get(&format!("formatter_path_{command}"))
+            .map(|value| value.trim())
+            .unwrap_or(saved_path),
+        None => saved_path,
+    };
+    let effective = record
+        .effective_path
+        .as_ref()
+        .map(|path| path.to_string_lossy().to_string());
+    let source = effective.as_deref().map(|path| {
+        if saved_path.trim() == path.trim() {
+            "设置路径"
+        } else {
+            "PATH 探测"
+        }
+    });
+    let (state_class, state_label, summary_value, detail_html) = if record.active {
+        if let Some(path) = effective.as_deref() {
+            let source = source.unwrap_or("PATH 探测");
+            (
+                "is-active",
+                "已生效",
+                path.to_string(),
+                format!(
+                    "已生效路径：<code>{}</code>（{}）",
+                    escape_html(path),
+                    escape_html(source)
+                ),
+            )
+        } else {
+            (
+                "is-inactive",
+                "未生效",
+                "未找到可执行文件".to_string(),
+                "未生效：没有找到可执行文件；请填写下方路径或确认它在 PATH 中。".to_string(),
+            )
+        }
+    } else if record.status == crate::plugin::PluginStatus::Disabled {
+        (
+            "is-muted",
+            "已禁用",
+            if value.is_empty() {
+                "未配置".to_string()
+            } else {
+                value.to_string()
+            },
+            "已禁用：启用并保存重启后才会生效。".to_string(),
+        )
+    } else if let Some(path) = effective.as_deref() {
+        (
+            "is-inactive",
+            "未生效",
+            path.to_string(),
+            format!(
+                "未生效：可执行文件当前不可用：<code>{}</code>",
+                escape_html(path)
+            ),
+        )
+    } else {
+        (
+            "is-inactive",
+            "未生效",
+            if value.is_empty() {
+                "未找到可执行文件".to_string()
+            } else {
+                "配置路径不可用".to_string()
+            },
+            "未生效：没有找到可执行文件；请填写下方路径或确认它在 PATH 中。".to_string(),
+        )
+    };
+    let placeholder = format!("/usr/local/bin/{command}");
+    let open_attr = if form.is_some() && !value.is_empty() {
+        " open"
+    } else {
+        ""
+    };
+    format!(
+        "<details class=\"plugin-config\"{open_attr}><summary class=\"plugin-config-summary\">\
+         <span class=\"plugin-config-label\">路径配置</span>\
+         <span class=\"plugin-config-state {state_class}\">{state_label}</span>\
+         <span class=\"plugin-config-value\">{summary}</span>\
+         <span class=\"plugin-config-chevron\">{chevron}</span></summary>\
+         <div class=\"plugin-config-body\">\
+         <p class=\"plugin-path-state {state_class}\">{detail}</p>\
+         <div class=\"settings-field\"><span>服务器可执行文件路径</span>\
+         <div class=\"path-picker\">\
+         <input class=\"path-picker-input\" name=\"formatter_path_{command}\" value=\"{value}\" placeholder=\"{placeholder}\" autocomplete=\"off\" spellcheck=\"false\">\
+         <label class=\"path-picker-button\" title=\"选择本机可执行文件上传\"><span class=\"path-picker-label\">选择文件</span>\
+         <input class=\"path-picker-file\" type=\"file\" name=\"formatter_file_{command}\" aria-label=\"上传 {command} 可执行文件\"></label>\
+         </div></div>\
+         <p class=\"settings-path\">可手动填写服务器绝对路径，或点击“选择文件”上传到全局配置目录 <code>tools/</code> 并自动填入路径；两者同时提供时上传文件优先。留空则按 PATH 探测，路径不可执行时自动回退 PATH 同名工具，再回落内置 Prettier。</p>\
+         </div></details>",
+        open_attr = open_attr,
+        state_class = state_class,
+        state_label = state_label,
+        summary = escape_html(&summary_value),
+        detail = detail_html,
+        chevron = icon("chevron"),
+        command = escape_html(command),
+        value = escape_html(value),
+        placeholder = escape_html(&placeholder)
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn plugin_group_html(
+    title: &str,
+    description: &str,
+    records: &[&crate::plugin::PluginRecord],
+    form: Option<&HashMap<String, String>>,
+    overrides: &std::collections::BTreeMap<String, bool>,
+    providers: &std::collections::BTreeMap<String, Vec<&crate::plugin::PluginRecord>>,
+    formatter_paths: &BTreeMap<String, String>,
+    extra: &str,
+) -> String {
+    if records.is_empty() && extra.is_empty() {
+        return String::new();
+    }
+    let cards = records
+        .iter()
+        .map(|record| plugin_card_html(record, form, overrides, providers, formatter_paths))
+        .collect::<String>();
+    let open_attr = if form.is_some() { " open" } else { "" };
+    format!(
+        "<details class=\"plugin-group\"{open_attr}><summary class=\"plugin-group-head\">\
+         <span class=\"plugin-group-title\">{title}</span>\
+         <span class=\"plugin-group-meta\"><span class=\"plugin-group-count\">{count} 项</span>\
+         <span class=\"plugin-group-chevron\">{chevron}</span></span></summary>\
+         <div class=\"plugin-group-body\"><p class=\"plugin-group-desc\">{description}</p>\
+         <div class=\"plugin-cards\">{cards}</div>{extra}</div></details>",
+        count = records.len(),
+        description = escape_html(description),
+        chevron = icon("chevron"),
+        open_attr = open_attr
+    )
+}
+
+fn is_format_plugin(record: &crate::plugin::PluginRecord) -> bool {
+    !record.provider_ids.is_empty()
+        || record.descriptor.id.starts_with("format-")
+        || record.descriptor.id.starts_with("plugin.")
+}
+
+fn formatter_paths_from_form(
+    form: &HashMap<String, String>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut paths = BTreeMap::new();
+    for (name, raw) in form {
+        let Some(command) = name.strip_prefix("formatter_path_") else {
+            continue;
+        };
+        if command.is_empty() {
+            continue;
+        }
+        if !crate::plugin::is_supported_system_tool(command) {
+            return Err(format!("不支持的格式化工具：{command}"));
+        }
+        let path = raw.trim();
+        if path.is_empty() {
+            continue;
+        }
+        if path.len() > 4096
+            || path
+                .chars()
+                .any(|ch| ch == '\0' || ch == '\n' || ch == '\r')
+        {
+            return Err(format!("{command} 的路径格式不正确"));
+        }
+        if !Path::new(path).is_absolute() {
+            return Err(format!("{command} 的路径必须是服务器上的绝对路径"));
+        }
+        paths.insert(command.to_string(), path.to_string());
+    }
+    Ok(paths)
+}
+
+fn plugin_summary_html(state: &AppState, form: Option<&HashMap<String, String>>) -> String {
+    let host = &state.plugins;
+    let (plugin_config, _) = crate::plugin::load_plugin_config();
+    let overrides = plugin_config.overrides;
+    let formatter_paths = plugin_config.formatter_paths;
+    let core: Vec<_> = host
+        .records
+        .iter()
+        .filter(|record| record.descriptor.kind == crate::plugin::PluginKind::Core)
+        .collect();
+    let content: Vec<_> = host
+        .records
+        .iter()
+        .filter(|record| {
+            record.descriptor.kind != crate::plugin::PluginKind::Core && !is_format_plugin(record)
+        })
+        .collect();
+    let formatters: Vec<_> = host
+        .records
+        .iter()
+        .filter(|record| {
+            record.descriptor.kind != crate::plugin::PluginKind::Core && is_format_plugin(record)
+        })
+        .collect();
+    let dirs = if host.plugin_dirs.is_empty() {
+        "（仅内置插件）".to_string()
+    } else {
+        host.plugin_dirs
+            .iter()
+            .map(|dir| dir.display().to_string())
+            .collect::<Vec<_>>()
+            .join("；")
+    };
+    let diagnostics = if host.diagnostics.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<div class=\"plugin-diagnostics-wrap\"><p class=\"plugin-missing-title\">清单与配置诊断</p>\
+             <ul class=\"plugin-diagnostics\">{}</ul></div>",
+            host.diagnostics
+                .iter()
+                .map(|message| format!("<li>{}</li>", escape_html(message)))
+                .collect::<String>()
+        )
+    };
+    let mut providers: std::collections::BTreeMap<String, Vec<&crate::plugin::PluginRecord>> =
+        std::collections::BTreeMap::new();
+    for record in &host.records {
+        for capability in &record.descriptor.provides {
+            providers
+                .entry(capability.clone())
+                .or_default()
+                .push(record);
+        }
+    }
+    let core_html = plugin_group_html(
+        "核心能力",
+        "文件树、原始文件打开/下载、导航、文件名搜索、主题设置与安全外壳。核心服务始终内嵌，不可关闭。",
+        &core,
+        form,
+        &overrides,
+        &providers,
+        &formatter_paths,
+        "",
+    );
+    let content_html = plugin_group_html(
+        "内容与预览",
+        "对文件内容做理解、渲染和操作的内置扩展。关闭后回落到基础行为：浏览器直接打开原文件，或搜索只匹配文件名。",
+        &content,
+        form,
+        &overrides,
+        &providers,
+        &formatter_paths,
+        "",
+    );
+    let format_extra = format!(
+        "<input type=\"hidden\" name=\"format_paths_form\" value=\"1\">\
+         <input type=\"hidden\" name=\"plugins_revision\" value=\"{}\">",
+        escape_html(
+            &form
+                .and_then(|values| values.get("plugins_revision").cloned())
+                .unwrap_or_else(crate::plugin::plugin_config_revision)
+        )
+    );
+    let format_html = plugin_group_html(
+        "格式化器",
+        "为源码页提供临时格式化的能力。Prettier 随程序内置；外部工具优先读取每个插件的路径配置，留空则按 PATH 探测，不可用时回落内置 Prettier。",
+        &formatters,
+        form,
+        &overrides,
+        &providers,
+        &formatter_paths,
+        &format_extra,
+    );
+    let help_text = format!(
+        "共 {} 个插件，已启用 {} 个；未检测到 {} 个系统工具；清单与配置诊断 {} 条；插件目录：{}。",
+        host.records.len(),
+        host.records.iter().filter(|record| record.active).count(),
+        host.missing_system_tools.len(),
+        host.diagnostics.len(),
+        dirs
+    );
+    let open_attr = if form.is_some() { " open" } else { "" };
+    format!(
+        "<details class=\"settings-group settings-disclosure settings-plugins\" id=\"settings-plugins\"{open_attr}>\
+         <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">插件与能力</span>\
+         <span class=\"settings-summary-desc\">核心能力、内容与预览、格式化器的启用状态与开关</span></span>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{help}\" data-tip=\"{help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <div class=\"settings-disclosure-body\">\
+         <p class=\"settings-path\">插件开关随设置一起写入，点击“保存”或“保存并重启”后生效；核心能力不可关闭。</p>\
+         {core_html}{content_html}{format_html}\
+         <div class=\"plugin-footnote\"><p class=\"settings-path\">插件目录：{dirs}</p>{diagnostics}</div>\
+         <input type=\"hidden\" name=\"plugins_form\" value=\"1\"></div></details>",
+        help = escape_html(&help_text),
+        chevron = icon("chevron"),
+        dirs = escape_html(&dirs),
+        open_attr = open_attr
+    )
+}
+
+async fn render_settings_page(
+    state: &AppState,
+    runtime: &RuntimeSettings,
+    session_ms: u64,
+    query: &HashMap<String, String>,
+    form: Option<&HashMap<String, String>>,
+    error: Option<&str>,
+    status: StatusCode,
+) -> Response {
+    let snapshot = runtime.snapshot.lock().unwrap().clone();
+    let effective = &snapshot.effective;
+    let value = |name: &str, fallback: String| settings_field_value(form, name, fallback);
+    let host = value("host", effective.host.clone());
+    let port = value("port", effective.port.to_string());
+    let port_tries = value("port_tries", effective.port_tries.to_string());
+    let html_port = value(
+        "html_port",
+        effective
+            .html_port
+            .map(|port| port.to_string())
+            .unwrap_or_default(),
+    );
+    let settings_port = value(
+        "settings_port",
+        effective
+            .settings_port
+            .map(|port| port.to_string())
+            .unwrap_or_default(),
+    );
+    let root = value("root", effective.root.to_string_lossy().to_string());
+    let max_preview = value("max_preview", effective.max_preview.clone());
+    let export_max_bytes = value("export_max_bytes", effective.export_max_bytes.clone());
+    let export_max_pages = value("export_max_pages", effective.export_max_pages.to_string());
+    let export_max_depth = value("export_max_depth", effective.export_max_depth.to_string());
+    let tls_clear = settings_checked(form, "tls_clear", false);
+    let tls_cert_path = value(
+        "tls_cert_path",
+        effective
+            .tls_cert
+            .as_ref()
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default(),
+    );
+    let tls_key_path = value(
+        "tls_key_path",
+        effective
+            .tls_key
+            .as_ref()
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default(),
+    );
+    let current_tls = match (&effective.tls_cert, &effective.tls_key) {
+        (Some(cert), Some(key)) => {
+            format!("已配置：证书 {}，私钥 {}", cert.display(), key.display())
+        }
+        _ => "未配置 TLS（当前为 HTTP）。".to_string(),
+    };
+    let safe = settings_checked(form, "safe", effective.safe);
+    let no_search = settings_checked(form, "no_search", effective.no_search);
+    let verbose = settings_checked(form, "verbose", effective.verbose);
+    let trusted = match form {
+        Some(form) => form_checkbox(form, "trusted"),
+        None => snapshot.trusted,
+    };
+    let security_level = match form {
+        Some(form) => form
+            .get("security_level")
+            .and_then(|value| value.parse::<u8>().ok())
+            .filter(|level| *level <= 3)
+            .unwrap_or(snapshot.security_level),
+        None => snapshot.security_level,
+    };
+    let checked = |flag: bool| if flag { " checked" } else { "" };
+    let selected = |flag: bool| if flag { " selected" } else { "" };
+    let csrf = format!(
+        "<input type=\"hidden\" name=\"csrf\" value=\"{}\">",
+        escape_html(&runtime.csrf)
+    );
+    let notice = if let Some(error) = error {
+        format!(
+            "<p class=\"source-note source-notice settings-error\" role=\"alert\">{}</p>",
+            escape_html(error)
+        )
+    } else if query.contains_key("restarting") {
+        "<p class=\"source-note source-notice settings-restart\" id=\"settings-restart-status\" role=\"status\">正在重启服务…如果修改了监听地址或端口，请使用新地址访问。</p>".to_string()
+    } else if query.contains_key("saved") {
+        "<p class=\"source-note source-notice settings-saved\" id=\"settings-saved-status\" role=\"status\">设置已保存，尚未重启；点击“保存并重启”后生效。</p>".to_string()
+    } else {
+        String::new()
+    };
+    let open_attr = if error.is_some() { " open" } else { "" };
+    let chevron = icon("chevron");
+    let html_port_info = if html_port.trim().is_empty() {
+        "自动".to_string()
+    } else {
+        html_port.clone()
+    };
+    let settings_port_info = if settings_port.trim().is_empty() {
+        "自动".to_string()
+    } else {
+        settings_port.clone()
+    };
+    let service_help = format!(
+        "当前值：监听 {}:{}；端口回退 {} 次；HTML 第二 origin 端口 {}；设置页端口 {}；根目录 {}。",
+        host, port, port_tries, html_port_info, settings_port_info, root
+    );
+    let content_help = format!(
+        "当前值：安全模式{}；预览上限 {}；搜索{}；当前根目录{}；安全级别 {}。",
+        if safe { "开启" } else { "关闭" },
+        max_preview,
+        if no_search { "关闭" } else { "开启" },
+        if trusted { "信任" } else { "不信任" },
+        security_level
+    );
+    let export_help = format!(
+        "当前值：导出资源上限 {}；最大页数 {}；最大深度 {}。",
+        export_max_bytes, export_max_pages, export_max_depth
+    );
+    let tls_help = format!(
+        "当前值：{}；{}；请求日志{}。",
+        current_tls,
+        if effective.tls_cert.is_some() {
+            "HTTPS 已配置，重启后生效"
+        } else {
+            "当前为 HTTP"
+        },
+        if verbose { "开启" } else { "关闭" }
+    );
+    let form_html = format!(
+        "{notice}<form class=\"settings-form\" method=\"post\" enctype=\"multipart/form-data\" action=\"/settings?__mirador=settings\">{csrf}\
+         <details class=\"settings-group settings-disclosure\"{open_attr}>\
+         <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">服务</span>\
+         <span class=\"settings-summary-desc\">监听地址、端口、HTML 第二 origin 与根目录</span></span>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{service_help}\" data-tip=\"{service_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <div class=\"settings-disclosure-body\">\
+         <label class=\"settings-field\"><span>监听地址</span><input name=\"host\" value=\"{host}\" required></label>\
+         <label class=\"settings-field\"><span>监听端口</span><input name=\"port\" type=\"number\" min=\"0\" max=\"65535\" value=\"{port}\" required></label>\
+         <label class=\"settings-field\"><span>端口回退次数</span><input name=\"port_tries\" type=\"number\" min=\"0\" max=\"65535\" value=\"{port_tries}\" required></label>\
+         <label class=\"settings-field\"><span>HTML 第二 origin 端口</span><input name=\"html_port\" type=\"number\" min=\"0\" max=\"65535\" value=\"{html_port}\" placeholder=\"留空自动\"></label>\
+         <label class=\"settings-field\"><span>设置页端口</span><input name=\"settings_port\" type=\"number\" min=\"0\" max=\"65535\" value=\"{settings_port}\" placeholder=\"留空自动\"></label>\
+         <label class=\"settings-field\"><span>根目录（实例定位，只读）</span><input name=\"root\" value=\"{root}\" readonly required></label>\
+         </div></details>\
+         <details class=\"settings-group settings-disclosure\"{open_attr}>\
+         <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">内容与预览</span>\
+         <span class=\"settings-summary-desc\">安全模式、预览上限、搜索、Trust 与安全级别</span></span>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{content_help}\" data-tip=\"{content_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <div class=\"settings-disclosure-body\">\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"safe\"{safe}><span>安全模式（只预览 Markdown、图片与 HTML 源码）</span></label>\
+         <label class=\"settings-field\"><span>预览上限（max-preview）</span><input name=\"max_preview\" value=\"{max_preview}\" required></label>\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"no_search\"{no_search}><span>关闭搜索</span></label>\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"trusted\"{trusted}><span>信任当前根目录</span></label>\
+         <label class=\"settings-field\"><span>安全级别（0–3）</span><select name=\"security_level\">\
+         <option value=\"0\"{sel0}>0 · Strict</option><option value=\"1\"{sel1}>1 · HTTP</option>\
+         <option value=\"2\"{sel2}>2 · Disable</option><option value=\"3\"{sel3}>3 · localhost HTTP</option></select></label>\
+         </div></details>\
+         <details class=\"settings-group settings-disclosure\"{open_attr}>\
+         <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">导出</span>\
+         <span class=\"settings-summary-desc\">单文件 HTML 与离线包资源上限、页数与深度</span></span>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{export_help}\" data-tip=\"{export_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <div class=\"settings-disclosure-body\">\
+         <label class=\"settings-field\"><span>导出资源上限</span><input name=\"export_max_bytes\" value=\"{export_max_bytes}\" required></label>\
+         <label class=\"settings-field\"><span>导出最大页数</span><input name=\"export_max_pages\" type=\"number\" min=\"0\" value=\"{export_max_pages}\" required></label>\
+         <label class=\"settings-field\"><span>导出最大深度</span><input name=\"export_max_depth\" type=\"number\" min=\"0\" value=\"{export_max_depth}\" required></label>\
+         </div></details>\
+         <details class=\"settings-group settings-disclosure\"{open_attr}>\
+         <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">TLS 与诊断</span>\
+         <span class=\"settings-summary-desc\">HTTPS 证书与私钥、移除 TLS、请求日志</span></span>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{tls_help}\" data-tip=\"{tls_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <div class=\"settings-disclosure-body\">\
+         <p class=\"settings-path\">{current_tls}</p>\
+         <div class=\"settings-field\"><span>TLS 证书服务器路径</span><div class=\"path-picker\">\
+         <input class=\"path-picker-input\" name=\"tls_cert_path\" value=\"{tls_cert_path}\" placeholder=\"/path/to/cert.crt\" autocomplete=\"off\" spellcheck=\"false\">\
+         <label class=\"path-picker-button\" title=\"选择本机证书文件上传\"><span class=\"path-picker-label\">选择文件</span>\
+         <input class=\"path-picker-file\" type=\"file\" name=\"tls_cert_file\" accept=\".crt,.pem,.cer,application/x-pem-file\" aria-label=\"上传 TLS 证书\"></label>\
+         </div></div>\
+         <div class=\"settings-field\"><span>TLS 私钥服务器路径</span><div class=\"path-picker\">\
+         <input class=\"path-picker-input\" name=\"tls_key_path\" value=\"{tls_key_path}\" placeholder=\"/path/to/key.key\" autocomplete=\"off\" spellcheck=\"false\">\
+         <label class=\"path-picker-button\" title=\"选择本机私钥文件上传\"><span class=\"path-picker-label\">选择文件</span>\
+         <input class=\"path-picker-file\" type=\"file\" name=\"tls_key_file\" accept=\".key,.pem,application/x-pem-file\" aria-label=\"上传 TLS 私钥\"></label>\
+         </div></div>\
+         <p class=\"settings-path\">可手动填写服务器绝对路径，或点击“选择文件”上传到当前实例配置目录的 <code>tls/</code>；同时提供时上传文件优先。</p>\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"tls_clear\"{tls_clear}><span>移除 TLS 配置（改回 HTTP）</span></label>\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"verbose\"{verbose}><span>输出请求日志</span></label>\
+         </div></details>\
+         {plugin_section}\
+         <div class=\"settings-actions\">\
+         <button class=\"action\" type=\"submit\" name=\"action\" value=\"save\">保存</button>\
+         <button class=\"action primary\" type=\"submit\" name=\"action\" value=\"restart\">保存并重启</button></div></form>",
+        notice = notice,
+        csrf = csrf,
+        host = escape_html(&host),
+        port = escape_html(&port),
+        port_tries = escape_html(&port_tries),
+        html_port = escape_html(&html_port),
+        settings_port = escape_html(&settings_port),
+        root = escape_html(&root),
+        service_help = escape_html(&service_help),
+        content_help = escape_html(&content_help),
+        export_help = escape_html(&export_help),
+        tls_help = escape_html(&tls_help),
+        max_preview = escape_html(&max_preview),
+        safe = checked(safe),
+        no_search = checked(no_search),
+        trusted = checked(trusted),
+        sel0 = selected(security_level == 0),
+        sel1 = selected(security_level == 1),
+        sel2 = selected(security_level == 2),
+        sel3 = selected(security_level == 3),
+        export_max_bytes = escape_html(&export_max_bytes),
+        export_max_pages = escape_html(&export_max_pages),
+        export_max_depth = escape_html(&export_max_depth),
+        current_tls = escape_html(&current_tls),
+        tls_cert_path = escape_html(&tls_cert_path),
+        tls_key_path = escape_html(&tls_key_path),
+        chevron = chevron,
+        tls_clear = checked(tls_clear),
+        verbose = checked(verbose),
+        plugin_section = plugin_summary_html(state, form)
+    );
+    let restarting_attr = if query.contains_key("restarting") {
+        " data-restarting=\"1\""
+    } else {
+        ""
+    };
+    let instance_ctx = &runtime.instance;
+    let settings_path = instance_ctx.settings_path();
+    let settings_state = if settings_path.exists() {
+        "已保存"
+    } else {
+        "尚未创建，使用默认值"
+    };
+    let state_class = if settings_path.exists() {
+        "is-saved"
+    } else {
+        "is-pending"
+    };
+    let copy_icon = icon("copy");
+    let config_banner = format!(
+        "<div class=\"settings-config-banner\" id=\"settings-config-banner\">\
+         <div class=\"settings-config-head\">\
+         <span class=\"settings-config-icon\">{icon}</span>\
+         <div class=\"settings-config-heading\"><span class=\"settings-config-title\">配置位置</span>\
+         <span class=\"settings-config-caption\">只读路径；点击“保存”写入对应文件，重启后生效</span></div>\
+         <span class=\"settings-config-badge\">只读</span></div>\
+         <div class=\"settings-config-grid\">\
+         <div class=\"settings-config-panel\">\
+         <div class=\"settings-config-panel-head\"><span class=\"settings-config-label\">当前实例配置</span>\
+         <span class=\"settings-config-code\">运行码 <code>{code}</code></span></div>\
+         <div class=\"settings-config-item\"><div class=\"settings-config-item-head\"><span class=\"settings-config-key\">实例配置目录</span>\
+         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-config-path\" aria-label=\"复制实例配置目录\">{copy_icon}<span>复制</span></button></div>\
+         <code class=\"settings-config-path\" id=\"settings-config-path\" title=\"只读路径，点击可选中\">{config_dir}</code></div>\
+         <div class=\"settings-config-facts\">\
+         <div class=\"settings-config-fact\"><span class=\"settings-config-key\">settings.toml</span><span class=\"settings-config-value {state_class}\">{settings_state}</span></div>\
+         <div class=\"settings-config-fact\"><span class=\"settings-config-key\">根目录</span><code class=\"settings-config-value is-path\" title=\"{root}\">{root}</code></div>\
+         </div></div>\
+         <div class=\"settings-config-panel settings-config-panel-shared\">\
+         <div class=\"settings-config-panel-head\"><span class=\"settings-config-label\">全局共享配置</span>\
+         <span class=\"settings-config-note\">所有实例共用</span></div>\
+         <div class=\"settings-config-item\"><div class=\"settings-config-item-head\"><span class=\"settings-config-key\">插件开关与格式化器路径</span>\
+         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-plugins-path\" aria-label=\"复制插件配置路径\">{copy_icon}<span>复制</span></button></div>\
+         <code class=\"settings-config-path settings-config-path-small\" id=\"settings-plugins-path\" title=\"只读路径，点击可选中\">{plugins}</code></div>\
+         <div class=\"settings-config-item\"><div class=\"settings-config-item-head\"><span class=\"settings-config-key\">Trust 与安全级别</span>\
+         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-trust-path\" aria-label=\"复制 Trust 配置路径\">{copy_icon}<span>复制</span></button></div>\
+         <code class=\"settings-config-path settings-config-path-small\" id=\"settings-trust-path\" title=\"只读路径，点击可选中\">{trust_path}</code></div>\
+         </div></div></div>",
+        icon = icon("description"),
+        config_dir = escape_html(&instance_ctx.config_dir().display().to_string()),
+        code = escape_html(&instance_ctx.code),
+        settings_state = settings_state,
+        state_class = state_class,
+        root = escape_html(&state.root.display().to_string()),
+        plugins = escape_html(&settings::plugins_path_display()),
+        trust_path = escape_html(&trust::config_path_display()),
+        copy_icon = copy_icon
+    );
+    let body = format!(
+        "<div class=\"content-card settings-standalone-card\" id=\"settings-page\"{restarting_attr} data-session-ms=\"{session_ms}\">\
+         <header class=\"settings-standalone-head\"><h1>设置</h1></header>\
+         {config_banner}{form_html}</div>"
+    );
+    settings_document(state, status, body, false).await
+}
+
+async fn settings_document(
+    state: &AppState,
+    status: StatusCode,
+    body: String,
+    is_head: bool,
+) -> Response {
+    let nonce = random_nonce();
+    let version = crate::assets::asset_version();
+    let html = format!(
+        "<!doctype html><html lang=\"zh-CN\" class=\"no-js settings-standalone-html\" data-palette=\"tide\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+         <meta name=\"robots\" content=\"noindex,nofollow\">\
+         <title>设置 · mirador</title>\
+         <link rel=\"stylesheet\" href=\"/_assets/markdown.css?__mirador=asset&v={version}\">\
+         <link rel=\"stylesheet\" href=\"/_assets/app.css?__mirador=asset&v={version}\">\
+         <link rel=\"icon\" href=\"data:,\">\
+         <script nonce=\"{nonce}\" src=\"/_assets/app.js?__mirador=asset&v={version}\" defer></script>\
+         </head><body class=\"settings-standalone-body\" data-page=\"settings\" data-islands=\"settings\">\
+         <main class=\"settings-standalone-main\">{body}</main></body></html>",
+        body = body
+    );
+    let length = html.len();
+    let mut builder = Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(header::CONTENT_LENGTH, length.to_string())
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("X-Content-Type-Options", "nosniff");
+    if let Some(csp) = csp_header(state.trust.security_level, &nonce) {
+        builder = builder.header(
+            "Content-Security-Policy",
+            format!("{csp}; frame-ancestors 'none'"),
+        );
+    }
+    builder = builder
+        .header("X-Frame-Options", "DENY")
+        .header(header::REFERRER_POLICY, "same-origin");
+    let body = if is_head {
+        Body::empty()
+    } else {
+        Body::from(html)
+    };
+    builder.body(body).unwrap()
+}
+
+async fn settings_page(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if internal_marker(&query) != Some("settings") {
+        return plain_error(StatusCode::NOT_FOUND, "页面不存在", method == Method::HEAD);
+    }
+    if method != Method::GET && method != Method::HEAD {
+        return plain_error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", false);
+    }
+    let Some(runtime) = state.runtime.clone() else {
+        return plain_error(StatusCode::NOT_FOUND, "页面不存在", method == Method::HEAD);
+    };
+    if method == Method::GET
+        && let Some(access) = query.get("access")
+    {
+        let mut opened = None;
+        {
+            let mut sessions = runtime.settings_sessions.lock().unwrap();
+            if let Some(path) = runtime.settings_link_path.as_deref()
+                && settings_link::consume(path, access).is_some()
+            {
+                let session = random_session_token();
+                sessions.clear();
+                sessions.insert(session.clone(), Instant::now() + settings_link::SESSION_TTL);
+                opened = Some(session);
+            }
+        }
+        if let Some(session) = opened {
+            let mut cookie = format!(
+                "{}={session}; Path=/settings; HttpOnly; SameSite=Strict",
+                settings_cookie_name(&runtime)
+            );
+            if state.tls {
+                cookie.push_str("; Secure");
+            }
+            return Response::builder()
+                .status(StatusCode::SEE_OTHER)
+                .header(header::LOCATION, "/settings?__mirador=settings")
+                .header(header::SET_COOKIE, cookie)
+                .header(header::CACHE_CONTROL, "no-store")
+                .header(header::REFERRER_POLICY, "no-referrer")
+                .header(header::CONTENT_LENGTH, "0")
+                .body(Body::empty())
+                .unwrap();
+        }
+        return plain_error(StatusCode::NOT_FOUND, "页面不存在", false);
+    }
+    let Some(session_ms) = settings_session_remaining_ms(&runtime, &headers) else {
+        return plain_error(StatusCode::NOT_FOUND, "页面不存在", method == Method::HEAD);
+    };
+    if query.get("ping").is_some_and(|value| value == "1") {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Body::from("ok"))
+            .unwrap();
+    }
+    let mut response = render_settings_page(
+        &state,
+        &runtime,
+        session_ms,
+        &query,
+        None,
+        None,
+        StatusCode::OK,
+    )
+    .await;
+    if method == Method::HEAD {
+        *response.body_mut() = Body::empty();
+    }
+    response
+}
+
+async fn settings_lock(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if internal_marker(&query) != Some("settings") {
+        return plain_error(StatusCode::NOT_FOUND, "页面不存在", false);
+    }
+    if method != Method::POST {
+        return plain_error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", false);
+    }
+    let runtime = state.runtime.clone();
+    if let Some(runtime) = runtime.as_ref()
+        && let Some(token) = session_cookie(runtime, &headers)
+    {
+        runtime.settings_sessions.lock().unwrap().remove(token);
+    }
+    let clear_cookie = runtime
+        .as_ref()
+        .map(|runtime| clear_settings_cookie(&state, runtime))
+        .unwrap_or_default();
+    Response::builder()
+        .status(StatusCode::NO_CONTENT)
+        .header(header::SET_COOKIE, clear_cookie)
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::empty())
+        .unwrap()
+}
+
+async fn settings_save(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    mut multipart: Multipart,
+) -> Response {
+    if internal_marker(&query) != Some("settings") {
+        return plain_error(StatusCode::NOT_FOUND, "页面不存在", false);
+    }
+    if method != Method::POST {
+        return plain_error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", false);
+    }
+    let Some(runtime) = state.runtime.clone() else {
+        return plain_error(StatusCode::NOT_FOUND, "页面不存在", false);
+    };
+    let Some(session_ms) = settings_session_remaining_ms(&runtime, &headers) else {
+        return plain_error(StatusCode::NOT_FOUND, "页面不存在", false);
+    };
+    let _save_guard = runtime.save_lock.lock().await;
+    let mut form: HashMap<String, String> = HashMap::new();
+    let mut cert_upload: Option<Vec<u8>> = None;
+    let mut key_upload: Option<Vec<u8>> = None;
+    let mut formatter_uploads: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(field)) => field,
+            Ok(None) => break,
+            Err(_) => {
+                return error_page(&state, StatusCode::BAD_REQUEST, "表单格式不正确", false).await;
+            }
+        };
+        let Some(name) = field.name().map(str::to_string) else {
+            continue;
+        };
+        if name == "tls_cert_file" || name == "tls_key_file" {
+            let filename = field.file_name().map(str::to_string);
+            let bytes = match field.bytes().await {
+                Ok(bytes) => bytes,
+                Err(_) => {
+                    return error_page(&state, StatusCode::BAD_REQUEST, "无法读取上传文件", false)
+                        .await;
+                }
+            };
+            if filename.as_deref().is_some_and(|value| !value.is_empty()) && !bytes.is_empty() {
+                if bytes.len() > 1024 * 1024 {
+                    return error_page(
+                        &state,
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "TLS 文件不能超过 1 MB",
+                        false,
+                    )
+                    .await;
+                }
+                if name == "tls_cert_file" {
+                    cert_upload = Some(bytes.to_vec());
+                } else {
+                    key_upload = Some(bytes.to_vec());
+                }
+            }
+        } else if let Some(command) = name.strip_prefix("formatter_file_") {
+            if command.is_empty() || !crate::plugin::is_supported_system_tool(command) {
+                return error_page(
+                    &state,
+                    StatusCode::BAD_REQUEST,
+                    "不支持的格式化工具上传",
+                    false,
+                )
+                .await;
+            }
+            let filename = field.file_name().map(str::to_string);
+            let bytes = match field.bytes().await {
+                Ok(bytes) => bytes,
+                Err(_) => {
+                    return error_page(&state, StatusCode::BAD_REQUEST, "无法读取上传文件", false)
+                        .await;
+                }
+            };
+            if filename.as_deref().is_some_and(|value| !value.is_empty()) && !bytes.is_empty() {
+                if bytes.len() > MAX_FORMATTER_UPLOAD_BYTES {
+                    return error_page(
+                        &state,
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "可执行文件不能超过 256 MB",
+                        false,
+                    )
+                    .await;
+                }
+                formatter_uploads.insert(command.to_string(), bytes.to_vec());
+            }
+        } else {
+            match field.text().await {
+                Ok(text) => {
+                    form.insert(name, text);
+                }
+                Err(_) => {
+                    return error_page(&state, StatusCode::BAD_REQUEST, "表单格式不正确", false)
+                        .await;
+                }
+            }
+        }
+    }
+    let token = form.get("csrf").map(String::as_str).unwrap_or("");
+    if token != runtime.csrf {
+        return error_page(
+            &state,
+            StatusCode::FORBIDDEN,
+            "设置请求已失效，请刷新设置页后重试",
+            false,
+        )
+        .await;
+    }
+    if let Some(origin) = headers
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+    {
+        let host = headers
+            .get(header::HOST)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        if !origin_matches_host(origin, host) {
+            return error_page(&state, StatusCode::FORBIDDEN, "不允许的跨站提交", false).await;
+        }
+    }
+    let mut stored = match settings_from_form(&form) {
+        Ok(stored) => stored,
+        Err(message) => {
+            return render_settings_page(
+                &state,
+                &runtime,
+                session_ms,
+                &query,
+                Some(&form),
+                Some(&message),
+                StatusCode::BAD_REQUEST,
+            )
+            .await;
+        }
+    };
+    let current_tls = {
+        let snapshot = runtime.snapshot.lock().unwrap();
+        (
+            snapshot.effective.tls_cert.clone(),
+            snapshot.effective.tls_key.clone(),
+        )
+    };
+    match resolve_tls_settings(
+        &form,
+        cert_upload.as_deref(),
+        key_upload.as_deref(),
+        &current_tls,
+        &runtime.instance.tls_dir(),
+    ) {
+        Ok((cert, key)) => {
+            stored.tls_cert = cert;
+            stored.tls_key = key;
+        }
+        Err(message) => {
+            return render_settings_page(
+                &state,
+                &runtime,
+                session_ms,
+                &query,
+                Some(&form),
+                Some(&message),
+                StatusCode::BAD_REQUEST,
+            )
+            .await;
+        }
+    }
+    let security_level = match form.get("security_level") {
+        Some(value) => match value.parse::<u8>() {
+            Ok(level) if level <= 3 => level,
+            _ => {
+                return render_settings_page(
+                    &state,
+                    &runtime,
+                    session_ms,
+                    &query,
+                    Some(&form),
+                    Some("安全级别必须是 0–3 的整数"),
+                    StatusCode::BAD_REQUEST,
+                )
+                .await;
+            }
+        },
+        None => runtime.snapshot.lock().unwrap().security_level,
+    };
+    let trusted = form_checkbox(&form, "trusted");
+    let formatter_paths_update = if form_checkbox(&form, "format_paths_form") {
+        match formatter_paths_from_form(&form) {
+            Ok(paths) => Some(paths),
+            Err(message) => {
+                return render_settings_page(
+                    &state,
+                    &runtime,
+                    session_ms,
+                    &query,
+                    Some(&form),
+                    Some(&message),
+                    StatusCode::BAD_REQUEST,
+                )
+                .await;
+            }
+        }
+    } else {
+        None
+    };
+    if let Err(message) = validate_listen_preflight(&state, &stored).await {
+        return render_settings_page(
+            &state,
+            &runtime,
+            session_ms,
+            &query,
+            Some(&form),
+            Some(&message),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+    }
+    stored.root = Some(state.root.to_string_lossy().to_string());
+    if let Err(error) = settings::save_stored_to(&runtime.instance.settings_path(), &stored) {
+        return render_settings_page(
+            &state,
+            &runtime,
+            session_ms,
+            &query,
+            Some(&form),
+            Some(&format!("保存设置失败：{error}")),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        )
+        .await;
+    }
+    if let Err(error) = crate::trust::persist_values(&state.root, trusted, security_level) {
+        eprintln!("warning: could not persist trust values: {error}");
+    }
+    if form_checkbox(&form, "plugins_form")
+        || formatter_paths_update.is_some()
+        || !formatter_uploads.is_empty()
+    {
+        let plugins_form = form_checkbox(&form, "plugins_form");
+        let expected_revision = form.get("plugins_revision").map(String::as_str);
+        let base_dir = runtime.instance.base_dir.clone();
+        let update_result =
+            crate::plugin::update_plugin_config(expected_revision, |plugin_config| {
+                if plugins_form {
+                    for record in &state.plugins.records {
+                        if record.descriptor.kind == crate::plugin::PluginKind::Core {
+                            continue;
+                        }
+                        let field = format!("plugin:{}", record.descriptor.id);
+                        if form_checkbox(&form, &field) {
+                            plugin_config.overrides.remove(&record.descriptor.id);
+                        } else {
+                            plugin_config
+                                .overrides
+                                .insert(record.descriptor.id.clone(), false);
+                        }
+                    }
+                }
+                if let Some(paths) = formatter_paths_update.clone() {
+                    plugin_config.formatter_paths = paths;
+                }
+                for (command, bytes) in &formatter_uploads {
+                    let path = save_uploaded_tool(&base_dir, command, bytes)?;
+                    plugin_config
+                        .formatter_paths
+                        .insert(command.clone(), path.to_string_lossy().to_string());
+                }
+                Ok(())
+            });
+        if let Err(error) = update_result {
+            let status = if error.contains("已被其他实例修改") {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            return render_settings_page(
+                &state,
+                &runtime,
+                session_ms,
+                &query,
+                Some(&form),
+                Some(&format!("保存插件配置失败：{error}")),
+                status,
+            )
+            .await;
+        }
+    }
+    if form.get("action").map(String::as_str) == Some("save") {
+        let current = {
+            let snapshot = runtime.snapshot.lock().unwrap();
+            snapshot.effective.clone()
+        };
+        let new_effective = EffectiveSettings {
+            host: stored.host.clone().unwrap_or_else(|| current.host.clone()),
+            port: stored.port.unwrap_or(current.port),
+            port_tries: stored.port_tries.unwrap_or(current.port_tries),
+            html_port: stored.html_port,
+            settings_port: stored.settings_port,
+            root: state.root.clone(),
+            safe: stored.safe.unwrap_or(current.safe),
+            max_preview: stored
+                .max_preview
+                .clone()
+                .unwrap_or_else(|| current.max_preview.clone()),
+            export_max_bytes: stored
+                .export_max_bytes
+                .clone()
+                .unwrap_or_else(|| current.export_max_bytes.clone()),
+            export_max_pages: stored.export_max_pages.unwrap_or(current.export_max_pages),
+            export_max_depth: stored.export_max_depth.unwrap_or(current.export_max_depth),
+            no_search: stored.no_search.unwrap_or(current.no_search),
+            tls_cert: stored.tls_cert.as_ref().map(PathBuf::from),
+            tls_key: stored.tls_key.as_ref().map(PathBuf::from),
+            verbose: stored.verbose.unwrap_or(current.verbose),
+        };
+        {
+            let mut snapshot = runtime.snapshot.lock().unwrap();
+            snapshot.effective = new_effective;
+            snapshot.trusted = trusted;
+            snapshot.security_level = security_level;
+        }
+        return redirect_see_other("/settings?__mirador=settings&saved=1");
+    }
+    let restart = runtime.restart.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(250));
+        restart.notify_one();
+    });
+    redirect_see_other("/settings?__mirador=settings&restarting=1")
 }
 
 /// How many directory levels the initial navigation response contains. The
@@ -2969,12 +5016,14 @@ const SEARCH_SCAN_TIME_LIMIT: Duration = Duration::from_millis(1200);
 const SEARCH_MAX_GROUPS: usize = 40;
 const SEARCH_MAX_HITS: usize = 200;
 const SEARCH_HITS_PER_FILE: usize = 5;
-const SEARCH_MAX_CURSOR: usize = 1_000_000;
+const SEARCH_CURSOR_STRIDE: usize = 10_000_000;
+const SEARCH_MAX_CURSOR: usize = 2 * SEARCH_CURSOR_STRIDE;
 
 struct SearchGroup {
     path: String,
     kind: SearchKind,
     name_hit: bool,
+    in_scope: bool,
     hits: Vec<SearchHit>,
 }
 
@@ -3016,23 +5065,50 @@ impl SearchKind {
     }
 }
 
-fn search_page_form(q: &str) -> String {
+fn search_scope_input(dir: Option<&str>) -> String {
+    match dir.filter(|value| !value.is_empty()) {
+        Some(dir) => format!(
+            "<input type=\"hidden\" name=\"dir\" value=\"{}\">",
+            escape_html(dir)
+        ),
+        None => String::new(),
+    }
+}
+
+fn search_page_form(q: &str, dir: Option<&str>, content_search: bool) -> String {
+    let placeholder = if content_search {
+        "搜索文件名和内容"
+    } else {
+        "搜索文件名"
+    };
     format!(
         "<form class=\"search-page-form\" action=\"/search\" method=\"get\" role=\"search\">\
-         <input type=\"hidden\" name=\"__mirador\" value=\"search\">\
-         <input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"搜索文件名和内容\" \
-         aria-label=\"搜索文件名和内容\" autocomplete=\"off\">\
+         <input type=\"hidden\" name=\"__mirador\" value=\"search\">{}\
+         <input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"{placeholder}\" \
+         aria-label=\"{placeholder}\" autocomplete=\"off\">\
          <button class=\"action primary\" type=\"submit\">{}<span>搜索</span></button></form>",
+        search_scope_input(dir),
         escape_html(q),
         icon("search")
     )
 }
 
-fn render_search(q: &str, results: &SearchResults, crumbs: &str) -> String {
-    let form = search_page_form(q);
+fn render_search(
+    q: &str,
+    dir: Option<&str>,
+    results: &SearchResults,
+    crumbs: &str,
+    content_search: bool,
+) -> String {
+    let form = search_page_form(q, dir, content_search);
     if q.is_empty() {
+        let subtitle = if content_search {
+            "搜索文件名和内容，支持 Markdown 与文本文件。"
+        } else {
+            "只搜索文件名；启用内容搜索插件后会同时扫描可识别文本内容。"
+        };
         let head = PageHead::new("search-head", crumbs, "搜索")
-            .subtitle("搜索文件名和内容，支持 Markdown 与文本文件。")
+            .subtitle(subtitle)
             .aside(form);
         return format!(
             "<div class=\"content-card\">{head}<div class=\"page-body\">\
@@ -3093,7 +5169,7 @@ fn render_search(q: &str, results: &SearchResults, crumbs: &str) -> String {
                     SearchKind::Doc => {
                         format!("/{}#L{}", encode_path(&group.path), hit.line)
                     }
-                    SearchKind::Text if is_html_rel(&group.path) => {
+                    SearchKind::Text if html_plugin::is_html_rel(&group.path) => {
                         format!("/{}?raw=1#L{}", encode_path(&group.path), hit.line)
                     }
                     SearchKind::Text => {
@@ -3116,11 +5192,19 @@ fn render_search(q: &str, results: &SearchResults, crumbs: &str) -> String {
         }
     }
     if results.more {
-        let more_href = format!(
-            "/search?__mirador=search&q={}&cursor={}",
-            utf8_percent_encode(q, NON_ALPHANUMERIC),
-            results.next_cursor
-        );
+        let more_href = match dir.filter(|value| !value.is_empty()) {
+            Some(dir) => format!(
+                "/search?__mirador=search&q={}&dir={}&cursor={}",
+                utf8_percent_encode(q, NON_ALPHANUMERIC),
+                utf8_percent_encode(dir, NON_ALPHANUMERIC),
+                results.next_cursor
+            ),
+            None => format!(
+                "/search?__mirador=search&q={}&cursor={}",
+                utf8_percent_encode(q, NON_ALPHANUMERIC),
+                results.next_cursor
+            ),
+        };
         body.push_str(&format!(
             "<div class=\"search-more-wrap\"><p class=\"search-note\">已扫描前 {} 个文件，当前显示这一批结果。</p>\
              <a class=\"action search-more\" href=\"{}\">{}<span>继续搜索</span></a></div>",
@@ -3133,106 +5217,186 @@ fn render_search(q: &str, results: &SearchResults, crumbs: &str) -> String {
     body
 }
 
+/// Normalize a `dir` search scope: relative path under the root, no hidden or
+/// skipped directory segments. Invalid values are ignored (global search).
+fn search_scope_rel(root: &Path, raw: &str) -> Option<String> {
+    let trimmed = raw.trim_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parts = nav_path_parts(trimmed, false)?;
+    let mut path = root.to_path_buf();
+    for part in &parts {
+        path.push(part);
+    }
+    let canonical = std::fs::canonicalize(&path).ok()?;
+    if !canonical.starts_with(root) || !canonical.is_dir() {
+        return None;
+    }
+    Some(parts.join("/"))
+}
+
+fn encode_search_cursor(phase: u8, index: usize) -> usize {
+    phase as usize * SEARCH_CURSOR_STRIDE + index
+}
+
+fn decode_search_cursor(cursor: usize, has_scope: bool) -> (u8, usize) {
+    if cursor == 0 {
+        return (if has_scope { 0 } else { 1 }, 0);
+    }
+    let phase = (cursor / SEARCH_CURSOR_STRIDE).min(2) as u8;
+    let index = cursor % SEARCH_CURSOR_STRIDE;
+    if phase == 0 && !has_scope {
+        (1, 0)
+    } else {
+        (phase, index)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn search_files(
     root: &Path,
     needle: &str,
     max_preview: u64,
     safe: bool,
+    scope_raw: Option<&str>,
     cursor: usize,
+    content_search: bool,
 ) -> SearchResults {
     let needle = needle.to_lowercase();
     let started = Instant::now();
+    let scope_rel = scope_raw.and_then(|raw| search_scope_rel(root, raw));
+    let scope_dir = scope_rel.as_ref().map(|rel| root.join(rel));
+    let has_scope = scope_dir.is_some();
+    let (mut phase, mut local) = decode_search_cursor(cursor, has_scope);
     let mut groups: Vec<SearchGroup> = Vec::new();
     let mut total_hits = 0usize;
     let mut scanned = 0usize;
-    let mut consumed = cursor;
+    let mut consumed = local;
     let mut stopped_early = false;
-    let walker = WalkDir::new(root)
-        .follow_links(false)
-        .sort_by_file_name()
-        .into_iter()
-        .filter_entry(|entry| !skipped_search_entry(entry));
-    'walk: for (index, entry) in walker.flatten().enumerate() {
-        if index < cursor {
-            continue;
-        }
-        if scanned >= SEARCH_SCAN_FILE_LIMIT || started.elapsed() >= SEARCH_SCAN_TIME_LIMIT {
-            stopped_early = true;
-            break;
-        }
-        consumed = index + 1;
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        if safe && !allowed_in_safe_mode(entry.path()) {
-            continue;
-        }
-        scanned += 1;
-        let rel = entry
-            .path()
-            .strip_prefix(root)
-            .unwrap_or(entry.path())
-            .to_string_lossy()
-            .replace('\\', "/");
-        let ext = entry
-            .path()
-            .extension()
-            .and_then(OsStr::to_str)
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        let kind = if ext == "md" || ext == "markdown" {
-            SearchKind::Doc
-        } else if is_search_text(entry.path()) {
-            SearchKind::Text
+    let mut last_phase = phase;
+
+    'phases: while phase <= 1 {
+        last_phase = phase;
+        let walk_root = if phase == 0 {
+            scope_dir.clone().unwrap_or_else(|| root.to_path_buf())
         } else {
-            SearchKind::File
+            root.to_path_buf()
         };
-        let name_hit = rel.to_lowercase().contains(&needle);
-        let mut hits = Vec::new();
-        if kind != SearchKind::File
-            && (max_preview == 0
-                || entry
-                    .metadata()
-                    .map(|meta| meta.len() <= max_preview)
-                    .unwrap_or(false))
-        {
-            let Ok(bytes) = std::fs::read(entry.path()) else {
+        let skip_dir = scope_dir.clone();
+        let walker = WalkDir::new(&walk_root)
+            .follow_links(false)
+            .sort_by_file_name()
+            .into_iter()
+            .filter_entry(|entry| {
+                if skipped_search_entry(entry) {
+                    return false;
+                }
+                if phase == 1
+                    && entry.depth() > 0
+                    && skip_dir.as_ref().is_some_and(|dir| entry.path() == dir)
+                {
+                    return false;
+                }
+                true
+            });
+        let mut exhausted = true;
+        for (index, entry) in walker.flatten().enumerate() {
+            if index < local {
                 continue;
-            };
-            let Some(decoded) = encoding::decode(&bytes, true) else {
+            }
+            if scanned >= SEARCH_SCAN_FILE_LIMIT || started.elapsed() >= SEARCH_SCAN_TIME_LIMIT {
+                stopped_early = true;
+                exhausted = false;
+                break;
+            }
+            consumed = index + 1;
+            if !entry.file_type().is_file() {
                 continue;
+            }
+            if safe && !allowed_in_safe_mode(entry.path()) {
+                continue;
+            }
+            scanned += 1;
+            let rel = entry
+                .path()
+                .strip_prefix(root)
+                .unwrap_or(entry.path())
+                .to_string_lossy()
+                .replace('\\', "/");
+            let ext = entry
+                .path()
+                .extension()
+                .and_then(OsStr::to_str)
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let is_doc = content_search && (ext == "md" || ext == "markdown");
+            let text_candidate = content_search && (is_doc || search_text_candidate(entry.path()));
+            let kind = if is_doc {
+                SearchKind::Doc
+            } else if text_candidate {
+                SearchKind::Text
+            } else {
+                SearchKind::File
             };
-            for (index, line) in decoded.text.lines().enumerate() {
-                if line.to_lowercase().contains(&needle) {
-                    let snippet: String = line.trim().chars().take(240).collect();
-                    hits.push(SearchHit {
-                        line: index + 1,
-                        text: snippet,
-                    });
-                    total_hits += 1;
-                    if hits.len() >= SEARCH_HITS_PER_FILE || total_hits >= SEARCH_MAX_HITS {
-                        break;
+            let name_hit = rel.to_lowercase().contains(&needle);
+            let mut hits = Vec::new();
+            if text_candidate
+                && (max_preview == 0
+                    || entry
+                        .metadata()
+                        .map(|meta| meta.len() <= max_preview)
+                        .unwrap_or(false))
+            {
+                let Ok(bytes) = std::fs::read(entry.path()) else {
+                    continue;
+                };
+                let Some(decoded) = encoding::decode(&bytes, true) else {
+                    continue;
+                };
+                for (index, line) in decoded.text.lines().enumerate() {
+                    if line.to_lowercase().contains(&needle) {
+                        let snippet: String = line.trim().chars().take(240).collect();
+                        hits.push(SearchHit {
+                            line: index + 1,
+                            text: snippet,
+                        });
+                        total_hits += 1;
+                        if hits.len() >= SEARCH_HITS_PER_FILE || total_hits >= SEARCH_MAX_HITS {
+                            break;
+                        }
                     }
                 }
             }
-        }
-        if name_hit || !hits.is_empty() {
-            groups.push(SearchGroup {
-                path: rel,
-                kind,
-                name_hit,
-                hits,
-            });
-            if groups.len() >= SEARCH_MAX_GROUPS || total_hits >= SEARCH_MAX_HITS {
-                stopped_early = true;
-                break 'walk;
+            if name_hit || !hits.is_empty() {
+                groups.push(SearchGroup {
+                    path: rel,
+                    kind,
+                    name_hit,
+                    in_scope: phase == 0,
+                    hits,
+                });
+                if groups.len() >= SEARCH_MAX_GROUPS || total_hits >= SEARCH_MAX_HITS {
+                    stopped_early = true;
+                    exhausted = false;
+                    break;
+                }
             }
         }
+        if stopped_early && !exhausted {
+            break 'phases;
+        }
+        phase += 1;
+        local = 0;
+        consumed = 0;
     }
+    let saved_phase = if stopped_early { last_phase } else { 1 };
+    let next_cursor = encode_search_cursor(saved_phase, consumed);
     groups.sort_by(|a, b| {
-        a.kind
-            .rank()
-            .cmp(&b.kind.rank())
+        b.in_scope
+            .cmp(&a.in_scope)
+            .then_with(|| b.name_hit.cmp(&a.name_hit))
+            .then_with(|| a.kind.rank().cmp(&b.kind.rank()))
             .then_with(|| a.path.to_lowercase().cmp(&b.path.to_lowercase()))
     });
     let files = groups.len();
@@ -3242,26 +5406,64 @@ fn search_files(
         files,
         hits: total_hits + name_hits,
         more: stopped_early,
-        next_cursor: if stopped_early {
-            consumed.max(cursor + 1)
-        } else {
-            consumed
-        },
+        next_cursor,
         scanned,
     }
 }
 
-fn is_search_text(path: &Path) -> bool {
+fn search_known_binary(path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(OsStr::to_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    IMAGE_EXT.contains(&ext.as_str())
+        || ext == "pdf"
+        || media_plugin::media_kind(path).is_some()
+        || archive::ArchiveKind::detect(path).is_some()
+        || matches!(
+            ext.as_str(),
+            "woff"
+                | "woff2"
+                | "ttf"
+                | "otf"
+                | "eot"
+                | "wasm"
+                | "exe"
+                | "dll"
+                | "so"
+                | "dylib"
+                | "bin"
+                | "class"
+                | "o"
+                | "a"
+                | "lib"
+                | "icns"
+                | "sqlite"
+                | "db"
+                | "pyc"
+                | "pyo"
+                | "tar"
+                | "gz"
+                | "bz2"
+                | "xz"
+                | "zst"
+                | "7z"
+                | "rar"
+        )
+}
+
+fn search_text_candidate(path: &Path) -> bool {
+    if search_known_binary(path) {
+        return false;
+    }
     let name = path.file_name().and_then(OsStr::to_str).unwrap_or("");
     let ext = path
         .extension()
         .and_then(OsStr::to_str)
         .unwrap_or("")
         .to_ascii_lowercase();
-    ext == "md"
-        || is_text_ext(&ext)
-        || is_text_name(name)
-        || (ext.is_empty() && sniff_text_sync(path).unwrap_or(false))
+    ext == "md" || is_text_ext(&ext) || is_text_name(name) || sniff_text_sync(path).unwrap_or(false)
 }
 
 fn sniff_text_sync(path: &Path) -> Option<bool> {
@@ -3421,7 +5623,8 @@ async fn source_page(
             )
         })
         .unwrap_or_default();
-    let code_class = if source_lite {
+    let highlight_enabled = state.plugins.highlight_enabled();
+    let code_class = if source_lite || !highlight_enabled {
         String::new()
     } else {
         highlight_language(path)
@@ -3433,11 +5636,61 @@ async fn source_page(
     } else {
         ""
     };
+    let format_providers = if source_lite {
+        Vec::new()
+    } else {
+        state.plugins.format_providers_for_mode(path, !state.safe)
+    };
+    let format_provider = format_providers.first().copied();
+    let format_attr = format_provider
+        .map(|provider| {
+            let file_name = path
+                .file_name()
+                .and_then(OsStr::to_str)
+                .unwrap_or("source.txt");
+            let extension = path
+                .extension()
+                .and_then(OsStr::to_str)
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let mut candidates = Vec::new();
+            for candidate in &format_providers {
+                let (language, worker, engine) = match &candidate.engine {
+                    FormatEngine::Prettier { parser, worker } => {
+                        (parser.clone(), (*worker).to_string(), "prettier")
+                    }
+                    FormatEngine::System { .. } => (extension.clone(), "system".to_string(), "system"),
+                };
+                candidates.push(serde_json::json!({
+                    "provider": candidate.id,
+                    "engine": engine,
+                    "worker": worker,
+                    "language": language,
+                    "filename": file_name,
+                }));
+            }
+            let (language, worker) = match &provider.engine {
+                FormatEngine::Prettier { parser, worker } => (parser.clone(), (*worker).to_string()),
+                FormatEngine::System { .. } => (extension.clone(), "system".to_string()),
+            };
+            let candidates = serde_json::to_string(&candidates).unwrap_or_default();
+            format!(
+                " data-format-provider=\"{}\" data-format-engine=\"{}\" data-format-worker=\"{}\" data-format-language=\"{}\" data-format-filename=\"{}\" data-format-candidates=\"{}\"",
+                escape_html(&provider.id),
+                provider.engine.kind(),
+                escape_html(&worker),
+                escape_html(&language),
+                escape_html(file_name),
+                escape_html(&candidates)
+            )
+        })
+        .unwrap_or_default();
     let (source_markup, line_count) = if chunked_mode {
         let (chunks, total) = source_chunked(&text, SOURCE_CHUNK_LINES, &code_class);
+        let gutter_digits = total_lines.to_string().len();
         (
             format!(
-                "<div class=\"source-wrap source-chunked\"{lite_attr} data-source-lines=\"{total}\" \
+                "<div class=\"source-wrap source-chunked\" style=\"--gutter-width: calc(26px + {gutter_digits}ch)\"{lite_attr}{format_attr} data-source-lines=\"{total}\" \
                  data-chunk-lines=\"{chunk_lines}\">{chunks}</div>\
                  <p class=\"source-note\">文件较大（{size} · {total} 行），已分块加载完整内容。</p>",
                 total = total,
@@ -3463,7 +5716,7 @@ async fn source_page(
         let (gutter, code, shown) = source_lines(&text, usize::MAX);
         (
             format!(
-                "<div class=\"source-wrap\"><div class=\"source\">\
+                "<div class=\"source-wrap\"{format_attr}><div class=\"source\">\
                  <pre class=\"gutter\">{gutter}</pre>\
                  <pre class=\"code\"><code{code_class}>{code}</code></pre></div></div>",
                 gutter = gutter,
@@ -3525,6 +5778,12 @@ async fn source_page(
     } else {
         head.action(PageAction::button("find-open", "搜索", "search").aria("在文件中搜索"))
     };
+    if format_provider.is_some() {
+        head = head.action(
+            PageAction::button("format-toggle", "格式化", "format_align_left")
+                .aria("临时格式化代码"),
+        );
+    }
     head = head.action(
         PageAction::button("copy-file", "复制", "copy")
             .aria("复制全文")
@@ -3889,8 +6148,8 @@ fn highlight_language(path: &Path) -> Option<&'static str> {
         "sql" => "sql",
         "sh" | "bash" | "zsh" | "fish" => "bash",
         "yaml" | "yml" => "yaml",
-        "toml" | "ini" | "cfg" | "conf" | "properties" => "ini",
-        "json" => "json",
+        "toml" | "ini" | "cfg" | "conf" | "properties" | "env" => "ini",
+        "json" | "json5" | "jsonc" => "json",
         "xml" | "html" | "htm" | "xhtml" | "xht" => "xml",
         "css" => "css",
         "scss" => "scss",
@@ -4112,6 +6371,9 @@ fn icon(name: &str) -> &'static str {
         "format_list_numbered" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"format_list_numbered\" aria-hidden=\"true\"></span>"
         }
+        "format_align_left" => {
+            "<span class=\"icon material-symbols-rounded\" data-icon=\"format_align_left\" aria-hidden=\"true\"></span>"
+        }
         "format_list_bulleted" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"format_list_bulleted\" aria-hidden=\"true\"></span>"
         }
@@ -4120,9 +6382,6 @@ fn icon(name: &str) -> &'static str {
         }
         "folder_zip" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"folder_zip\" aria-hidden=\"true\"></span>"
-        }
-        "settings" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"settings\" aria-hidden=\"true\"></span>"
         }
         "html" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"html\" aria-hidden=\"true\"></span>"
@@ -4634,21 +6893,33 @@ impl PageHead {
     }
 }
 
-fn topbar_search(query: &str) -> String {
+fn topbar_search(query: &str, dir: &str, content_search: bool) -> String {
+    let placeholder = if content_search {
+        "搜索文件名和内容"
+    } else {
+        "搜索文件名"
+    };
+    let dir_href = if dir.is_empty() {
+        String::new()
+    } else {
+        format!("&dir={}", utf8_percent_encode(dir, NON_ALPHANUMERIC))
+    };
     format!(
         "<div class=\"search-wrap\">\
-         <a class=\"icon-btn search-open\" id=\"search-open\" href=\"/search?__mirador=search\" \
+         <a class=\"icon-btn search-open\" id=\"search-open\" href=\"/search?__mirador=search{dir_href}\" \
          aria-label=\"全局搜索\" data-tip=\"全局搜索\" \
          aria-expanded=\"false\">{search}</a>\
          <div class=\"search-pop\" id=\"search-pop\" hidden>\
          <form class=\"search-form\" id=\"search-form\" action=\"/search\" method=\"get\" role=\"search\">\
-         <input type=\"hidden\" name=\"__mirador\" value=\"search\">\
+         <input type=\"hidden\" name=\"__mirador\" value=\"search\">{dir_input}\
          {search}<input id=\"search-input\" type=\"search\" name=\"q\" value=\"{query}\" \
-         placeholder=\"搜索文件名和内容\" aria-label=\"搜索文件名和内容\" autocomplete=\"off\">\
+         placeholder=\"{placeholder}\" aria-label=\"{placeholder}\" autocomplete=\"off\">\
          <button class=\"search-submit\" type=\"submit\">搜索</button></form>\
          <div class=\"search-hint\"><span><kbd class=\"kbd\">Enter</kbd> 打开搜索页</span>\
          <span><kbd class=\"kbd\">Esc</kbd> 关闭</span></div></div></div>",
         search = icon("search"),
+        dir_input = search_scope_input(Some(dir)),
+        placeholder = placeholder,
         query = escape_html(query)
     )
 }
@@ -4656,10 +6927,24 @@ fn topbar_search(query: &str) -> String {
 async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bool) -> Response {
     let nonce = random_nonce();
     let version = crate::assets::asset_version();
+    let search_dir = match page.kind {
+        PageKind::Dir => page.rel.trim_end_matches('/').to_string(),
+        PageKind::Doc | PageKind::Source => page
+            .rel
+            .rsplit_once('/')
+            .map(|(dir, _)| dir.to_string())
+            .unwrap_or_default(),
+        PageKind::Search => page.rel.clone(),
+        PageKind::Other => String::new(),
+    };
     let search = if state.no_search {
         String::new()
     } else {
-        topbar_search(&page.query)
+        topbar_search(
+            &page.query,
+            &search_dir,
+            state.plugins.service(ServiceKind::ContentSearch),
+        )
     };
     let is_doc = page.kind == PageKind::Doc;
     let source_lite = page.kind == PageKind::Source && page.body.contains("data-source-lite=\"1\"");
@@ -4691,7 +6976,10 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
         islands.extend(["islandhead", "more"]);
     }
     if page.kind == PageKind::Dir {
-        islands.extend(["dirrows", "dirzip", "media"]);
+        islands.extend(["dirrows", "dirzip"]);
+        if state.plugins.island(IslandKind::Media) {
+            islands.push("media");
+        }
         if !has_island_head {
             islands.push("more");
         }
@@ -4704,14 +6992,41 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
         islands.push("filetools");
     }
     if is_doc {
-        islands.extend(["toc", "code", "linetarget", "media", "export"]);
+        for (enabled, island) in [
+            (state.plugins.island(IslandKind::Toc), "toc"),
+            (state.plugins.island(IslandKind::Code), "code"),
+            (state.plugins.island(IslandKind::LineTarget), "linetarget"),
+            (state.plugins.island(IslandKind::Media), "media"),
+            (state.plugins.island(IslandKind::Export), "export"),
+        ] {
+            if enabled {
+                islands.push(island);
+            }
+        }
     }
     // 轻量源码模式不挂 source/minimap 岛：关闭语法高亮、行锚点与 minimap。
     if page.kind == PageKind::Source && !source_lite {
-        islands.push("source");
-        islands.push("minimap");
+        for (enabled, island) in [
+            (state.plugins.island(IslandKind::Source), "source"),
+            (state.plugins.island(IslandKind::Minimap), "minimap"),
+        ] {
+            if enabled {
+                islands.push(island);
+            }
+        }
     }
     let islands = islands.join(" ");
+    let instance_footer = state
+        .runtime
+        .as_ref()
+        .map(|runtime| {
+            let code = escape_html(&runtime.instance.code);
+            format!(
+                "<footer class=\"app-foot\" data-instance-code=\"{code}\" title=\"在服务器执行 mirador settings-link {code} 生成设置链接\">\
+                 <span>实例运行码</span><code>{code}</code></footer>"
+            )
+        })
+        .unwrap_or_default();
     let root = escape_html(&root_name(state));
     let current_path = match page.kind {
         PageKind::Dir | PageKind::Doc | PageKind::Source => page.rel.as_str(),
@@ -4721,8 +7036,9 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
     // highlight.js only matters when the page actually renders code: source
     // pages always, Markdown pages only when the server-rendered body has a
     // <pre> block. Directory/search/trust pages skip the 1 MB bundle.
-    let needs_highlight = (page.kind == PageKind::Source && !source_lite)
-        || (page.kind == PageKind::Doc && page.body.contains("<pre"));
+    let needs_highlight = state.plugins.highlight_enabled()
+        && ((page.kind == PageKind::Source && !source_lite)
+            || (page.kind == PageKind::Doc && page.body.contains("<pre")));
     let highlight_css = if needs_highlight {
         format!(
             "<link rel=\"stylesheet\" href=\"/_assets/highlight.css?__mirador=asset&v={version}\">"
@@ -4738,7 +7054,7 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
         String::new()
     };
     let html = format!(
-        "<!doctype html><html lang=\"zh-CN\" class=\"no-js\"><head><meta charset=\"utf-8\">\
+        "<!doctype html><html lang=\"zh-CN\" class=\"no-js\" data-palette=\"tide\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <meta name=\"description\" content=\"mirador：单文件、零外部请求的离线只读目录与工作区浏览服务器\">\
          <title>{title} · mirador</title>\
@@ -4746,6 +7062,9 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
          var t=localStorage.getItem('mirador-theme');\
          if(t==='light'||t==='dark'){{d.dataset.theme=t;d.dataset.themeMode=t;}}\
          else if(t==='system'){{d.dataset.themeMode='system';}}\
+         var p=localStorage.getItem('mirador-palette');\
+         if(p==='fog'||p==='moss'||p==='clay'||p==='dusk'||p==='rose'){{d.dataset.palette=p;}}\
+         else{{d.dataset.palette='tide';}}\
          }}catch(e){{}}}})();</script>\
          <link rel=\"stylesheet\" href=\"/_assets/markdown.css?__mirador=asset&v={version}\">\
          {highlight_css}\
@@ -4771,6 +7090,15 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
          <button class=\"appearance-opt\" type=\"button\" aria-checked=\"true\" disabled>\
          <span class=\"icon material-symbols-rounded\" data-icon=\"palette\" aria-hidden=\"true\"></span>Material 3</button></div></div>\
          <div class=\"appearance-group\">\
+         <div class=\"appearance-label\" id=\"appearance-palette-label\">色板</div>\
+         <div class=\"appearance-options palette-options\" role=\"radiogroup\" aria-labelledby=\"appearance-palette-label\">\
+         <button class=\"appearance-opt palette-opt\" type=\"button\" role=\"radio\" aria-checked=\"true\" data-palette-opt=\"tide\"><span class=\"palette-dot\" aria-hidden=\"true\"></span>潮蓝</button>\
+         <button class=\"appearance-opt palette-opt\" type=\"button\" role=\"radio\" aria-checked=\"false\" data-palette-opt=\"fog\"><span class=\"palette-dot\" aria-hidden=\"true\"></span>雾蓝灰</button>\
+         <button class=\"appearance-opt palette-opt\" type=\"button\" role=\"radio\" aria-checked=\"false\" data-palette-opt=\"moss\"><span class=\"palette-dot\" aria-hidden=\"true\"></span>苔绿</button>\
+         <button class=\"appearance-opt palette-opt\" type=\"button\" role=\"radio\" aria-checked=\"false\" data-palette-opt=\"clay\"><span class=\"palette-dot\" aria-hidden=\"true\"></span>暖陶</button>\
+         <button class=\"appearance-opt palette-opt\" type=\"button\" role=\"radio\" aria-checked=\"false\" data-palette-opt=\"dusk\"><span class=\"palette-dot\" aria-hidden=\"true\"></span>暮紫</button>\
+         <button class=\"appearance-opt palette-opt\" type=\"button\" role=\"radio\" aria-checked=\"false\" data-palette-opt=\"rose\"><span class=\"palette-dot\" aria-hidden=\"true\"></span>玫灰</button></div></div>\
+         <div class=\"appearance-group\">\
          <div class=\"appearance-label\" id=\"appearance-theme-label\">明暗</div>\
          <div class=\"appearance-options\" role=\"radiogroup\" aria-labelledby=\"appearance-theme-label\">\
          <button class=\"appearance-opt\" type=\"button\" role=\"radio\" aria-checked=\"true\" \
@@ -4785,7 +7113,7 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
          {gap_crumb}\
          <aside class=\"nav-panel\" id=\"nav-panel\" data-root=\"{root}\" aria-label=\"全站导航\" aria-hidden=\"true\"></aside>\
          <div class=\"nav-scrim\" id=\"nav-scrim\"></div>\
-         <div class=\"{shell_class}\" id=\"shell\"><main class=\"main\">{body}</main>{toc_rail}</div></div></body></html>",
+         <div class=\"{shell_class}\" id=\"shell\"><main class=\"main\">{body}</main>{toc_rail}</div>{instance_footer}</div></body></html>",
         title = escape_html(&page.title),
         nonce = nonce,
         version = version,
@@ -4820,6 +7148,7 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
         search = search,
         shell_class = shell_class,
         toc_rail = toc_rail,
+        instance_footer = instance_footer,
         palette = icon("palette"),
         body = page.body
     );
@@ -5192,6 +7521,16 @@ fn csp_header(level: u8, nonce: &str) -> Option<String> {
     ))
 }
 
+fn random_session_token() -> String {
+    let mut bytes = [0u8; 32];
+    rand::rng().fill_bytes(&mut bytes);
+    let mut out = String::with_capacity(64);
+    for byte in bytes {
+        out.push_str(&format!("{byte:02x}"));
+    }
+    out
+}
+
 fn random_nonce() -> String {
     let mut bytes = [0u8; 16];
     rand::rng().fill_bytes(&mut bytes);
@@ -5248,6 +7587,7 @@ mod tests {
     use super::*;
     use axum::body::to_bytes;
     use axum::http::{HeaderMap, Request};
+    use clap::Parser;
     use std::io::Write;
     use tower::ServiceExt;
 
@@ -5570,6 +7910,300 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn settings_one_time_link_unlocks_once_and_locks_on_leave() {
+        let dir = fixture();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let links_dir = tempfile::tempdir().unwrap();
+        let first = settings_link::generate_in_dir(links_dir.path()).unwrap();
+        let link_path = settings_link::link_path_in(links_dir.path());
+        let runtime = Arc::new(RuntimeSettings {
+            snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
+                effective: crate::settings::EffectiveSettings::from_cli(
+                    &Cli::try_parse_from(["mirador"]).unwrap(),
+                    &root,
+                ),
+                trusted: true,
+                security_level: 0,
+            })),
+            csrf: "test-csrf".to_string(),
+            settings_sessions: Arc::new(Mutex::new(HashMap::new())),
+            settings_link_path: Some(link_path.clone()),
+            restart: Arc::new(tokio::sync::Notify::new()),
+            instance: Arc::new(RuntimeContext {
+                base_dir: links_dir.path().to_path_buf(),
+                location: crate::instance::InstanceLocation {
+                    config_id: "test".to_string(),
+                    config_dir: links_dir.path().to_path_buf(),
+                    profile: None,
+                },
+                root: root.clone(),
+                code: "abcd2345".to_string(),
+                lock_path: links_dir.path().join("instance.lock"),
+            }),
+            save_lock: Arc::new(tokio::sync::Mutex::new(())),
+        });
+        let mut state = state(dir.path(), false, 0, 0);
+        state.runtime = Some(runtime.clone());
+        let main_app = app(state.clone());
+        let app = settings_app(state);
+        let get = |app: axum::Router, uri: String, cookie: Option<String>| async move {
+            let mut builder = Request::builder().method(Method::GET).uri(uri);
+            if let Some(cookie) = cookie {
+                builder = builder.header(header::COOKIE, cookie);
+            }
+            let response = app
+                .oneshot(builder.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            (response.status(), response.headers().clone(), String::new())
+        };
+
+        let (status, _, _) = get(
+            app.clone(),
+            "/settings?__mirador=settings".to_string(),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let main_settings = main_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/settings?__mirador=settings")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(main_settings.status(), StatusCode::NOT_FOUND);
+        let main_lock = main_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri("/settings/lock?__mirador=settings")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(main_lock.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+        let link_uri = format!("/settings?__mirador=settings&access={}", first.token);
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri(&link_uri)
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(
+            response.headers().get(header::LOCATION).unwrap(),
+            "/settings?__mirador=settings"
+        );
+        assert_eq!(
+            response.headers().get(header::REFERRER_POLICY).unwrap(),
+            "no-referrer"
+        );
+        let set_cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(set_cookie.contains("HttpOnly"), "{set_cookie}");
+        assert!(set_cookie.contains("SameSite=Strict"), "{set_cookie}");
+        let cookie = set_cookie.split(';').next().unwrap().to_string();
+        assert!(cookie.starts_with("mirador_settings_session_"));
+        assert!(!link_path.exists());
+
+        let (status, _, _) = get(app.clone(), link_uri.clone(), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let request = Request::builder()
+            .method(Method::GET)
+            .uri("/settings?__mirador=settings")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 10_000_000).await.unwrap();
+        let html = String::from_utf8_lossy(&body);
+        assert!(html.contains("settings-standalone-card"), "{html}");
+        assert!(html.contains("<h1>设置</h1>"), "{html}");
+        assert!(html.contains("name=\"csrf\""), "{html}");
+        assert!(html.contains("settings.toml"), "{html}");
+        assert!(html.contains("data-session-ms=\""), "{html}");
+        assert!(html.contains("data-islands=\"settings\""), "{html}");
+        assert!(!html.contains("class=\"topbar\""), "{html}");
+        assert!(!html.contains("id=\"settings-open\""), "{html}");
+        assert!(!html.contains("data-islands=\"appearance"), "{html}");
+        let response_headers = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/settings?__mirador=settings")
+                    .header(header::COOKIE, &cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .headers()
+            .clone();
+        assert!(
+            response_headers
+                .get("content-security-policy")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .contains("frame-ancestors 'none'")
+        );
+        assert_eq!(response_headers.get("x-frame-options").unwrap(), "DENY");
+        let asset = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/_assets/app.css?__mirador=asset")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(asset.status(), StatusCode::OK);
+        let main_asset = main_app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/_assets/app.css?__mirador=asset")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(main_asset.status(), StatusCode::OK);
+
+        let (status, _, _) = get(
+            app.clone(),
+            "/settings?__mirador=settings&ping=1".to_string(),
+            Some(cookie.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, _) = get(
+            app.clone(),
+            "/settings?__mirador=settings&ping=1".to_string(),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri("/settings/lock?__mirador=settings")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let cleared = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(cleared.contains("Max-Age=0"), "{cleared}");
+        let (status, _, _) = get(
+            app.clone(),
+            "/settings?__mirador=settings".to_string(),
+            Some(cookie.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let second = settings_link::generate_in_dir(links_dir.path()).unwrap();
+        let exchange = |app: axum::Router, token: String| async move {
+            let request = Request::builder()
+                .method(Method::GET)
+                .uri(format!("/settings?__mirador=settings&access={token}"))
+                .body(Body::empty())
+                .unwrap();
+            let response = app.oneshot(request).await.unwrap();
+            (
+                response.status(),
+                response
+                    .headers()
+                    .get(header::SET_COOKIE)
+                    .and_then(|value| value.to_str().ok())
+                    .map(|value| value.split(';').next().unwrap().to_string()),
+            )
+        };
+        let (status, second_cookie) = exchange(app.clone(), second.token).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        let second_cookie = second_cookie.unwrap();
+        let third = settings_link::generate_in_dir(links_dir.path()).unwrap();
+        let (status, third_cookie) = exchange(app.clone(), third.token).await;
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        let third_cookie = third_cookie.unwrap();
+        let (status, _, _) = get(
+            app.clone(),
+            "/settings?__mirador=settings".to_string(),
+            Some(second_cookie),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _, _) = get(
+            app.clone(),
+            "/settings?__mirador=settings".to_string(),
+            Some(third_cookie.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+
+        {
+            let mut sessions = runtime.settings_sessions.lock().unwrap();
+            for expires in sessions.values_mut() {
+                *expires = Instant::now() - Duration::from_secs(1);
+            }
+        }
+        let (status, _, _) = get(
+            app.clone(),
+            "/settings?__mirador=settings".to_string(),
+            Some(third_cookie),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let expired_token = settings_link::generate_in_dir(links_dir.path()).unwrap();
+        let record = settings_link::load_active(&link_path).unwrap();
+        let expired = settings_link::LinkRecord {
+            hash: record.hash,
+            expires_unix: settings_link::now_unix().saturating_sub(1),
+        };
+        std::fs::write(&link_path, toml::to_string(&expired).unwrap()).unwrap();
+        let (status, _) = exchange(app.clone(), expired_token.token).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        let (status, _, _) = get(
+            app.clone(),
+            "/settings/unlock?__mirador=settings".to_string(),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _, _) = get(app.clone(), "/settings".to_string(), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _, _) = get(app.clone(), "/settings/lock".to_string(), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
     async fn directory_listing_and_redirect() {
         let dir = fixture();
         let app = app(state(dir.path(), false, 0, 0));
@@ -5818,7 +8452,7 @@ mod tests {
         assert!(html.contains(
             "data-islands=\"appearance nav search islandhead more totop scrollbar filetools toc code linetarget media export\""
         ));
-        assert!(html.contains("<html lang=\"zh-CN\" class=\"no-js\">"));
+        assert!(html.contains("<html lang=\"zh-CN\" class=\"no-js\" data-palette=\"tide\">"));
         assert!(html.contains("id=\"appearance-toggle\""));
         assert!(html.contains("id=\"appearance-pop\""));
         assert!(html.contains("aria-label=\"外观：Material 3，跟随系统\""));
@@ -7744,11 +10378,19 @@ mod tests {
             )
             .unwrap();
         }
-        let first = search_files(dir.path(), "needle", 0, false, 0);
+        let first = search_files(dir.path(), "needle", 0, false, None, 0, true);
         assert_eq!(first.groups.len(), SEARCH_MAX_GROUPS);
         assert!(first.more, "first batch should stop at the group limit");
         assert!(first.next_cursor > 0);
-        let second = search_files(dir.path(), "needle", 0, false, first.next_cursor);
+        let second = search_files(
+            dir.path(),
+            "needle",
+            0,
+            false,
+            None,
+            first.next_cursor,
+            true,
+        );
         assert_eq!(second.groups.len(), 5);
         assert!(!second.more, "second batch should reach the end");
         assert_eq!(first.groups.len() + second.groups.len(), 45);

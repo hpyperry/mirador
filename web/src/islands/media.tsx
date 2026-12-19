@@ -20,7 +20,9 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function MediaViewer() {
-  const [item, setItem] = useState<MediaItem | null>(null);
+  const [playlist, setPlaylist] = useState<MediaItem[] | null>(null);
+  const [index, setIndex] = useState(0);
+  const item = playlist && playlist.length > 0 ? playlist[index] ?? null : null;
   const [scale, setScale] = useState(1);
   const [rotation, setRotation] = useState(0);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -41,7 +43,7 @@ function MediaViewer() {
     return Boolean(dialog && typeof dialog.showModal === 'function');
   }
 
-  function open(next: MediaItem): void {
+  function open(next: MediaItem, list?: MediaItem[], startIndex = 0): void {
     if (!canShowModal()) return;
     // 先把触发行/图片的焦点交还给 body，避免关闭时浏览器自动把焦点还原成
     // 一圈蓝色 focus ring；需要键盘恢复时由 close(true) 自己 focus。
@@ -54,7 +56,25 @@ function MediaViewer() {
     setScale(1);
     setRotation(0);
     setOffset({ x: 0, y: 0 });
-    setItem(next);
+    const entries = list && list.length > 0 ? list : [next];
+    setPlaylist(entries);
+    setIndex(Math.min(Math.max(0, startIndex), entries.length - 1));
+  }
+
+  function go(delta: number): void {
+    if (!playlist || playlist.length < 2) return;
+    const next = index + delta;
+    if (next < 0 || next >= playlist.length) return;
+    const media = dialogRef.current?.querySelectorAll<HTMLMediaElement>('.media-video, .media-audio');
+    media?.forEach((element) => {
+      element.pause();
+      try { element.currentTime = 0; } catch { /* metadata not ready */ }
+    });
+    drag.current = null;
+    setScale(1);
+    setRotation(0);
+    setOffset({ x: 0, y: 0 });
+    setIndex(next);
   }
 
   function finishClose(restoreFocus: boolean, generation: number): void {
@@ -65,7 +85,8 @@ function MediaViewer() {
     drag.current = null;
     dialogRef.current?.classList.remove('is-closing');
     panelRef.current?.classList.remove('is-closing');
-    setItem(null);
+    setPlaylist(null);
+    setIndex(0);
     setWebFull(false);
     // 收尾前把焦点从工具栏按钮上移走，避免关闭后空格误触刚点过的按钮。
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -181,12 +202,23 @@ function MediaViewer() {
         const kind = row.dataset.media as MediaKind | undefined;
         const src = row.dataset.mediaSrc;
         if (!kind || !src) return;
-        open({
-          src,
-          name: row.dataset.mediaName || row.dataset.file || '',
-          kind,
-          lastFocus: row.querySelector<HTMLElement>('.nm') ?? row,
-        });
+        const rows = Array.from(document.querySelectorAll<HTMLElement>('.dir-row[data-media]'));
+        const entries: MediaItem[] = [];
+        let startIndex = 0;
+        for (const candidate of rows) {
+          const candidateKind = candidate.dataset.media as MediaKind | undefined;
+          const candidateSrc = candidate.dataset.mediaSrc;
+          if (!candidateKind || !candidateSrc) continue;
+          if (candidate === row) startIndex = entries.length;
+          entries.push({
+            src: candidateSrc,
+            name: candidate.dataset.mediaName || candidate.dataset.file || '',
+            kind: candidateKind,
+            lastFocus: candidate.querySelector<HTMLElement>('.nm') ?? candidate,
+          });
+        }
+        if (entries.length === 0) return;
+        open(entries[startIndex], entries, startIndex);
         return;
       }
 
@@ -226,7 +258,7 @@ function MediaViewer() {
     if (item) {
       if (!dialog.open) {
         if (typeof dialog.showModal !== 'function') {
-          setItem(null);
+          setPlaylist(null);
           return;
         }
         dialog.showModal();
@@ -283,6 +315,11 @@ function MediaViewer() {
       if (!item || !dialogRef.current?.open) return;
       if (event.key === 'Escape') {
         close(true);
+        return;
+      }
+      if ((event.key === 'PageUp' || event.key === 'PageDown') && playlist && playlist.length > 1) {
+        event.preventDefault();
+        if (!event.repeat) go(event.key === 'PageUp' ? -1 : 1);
         return;
       }
       if (event.key === ' ' && item.kind !== 'image') {
@@ -375,7 +412,7 @@ function MediaViewer() {
     }
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [item]);
+  }, [item, playlist, index]);
 
   useEffect(() => {
     function onResize(): void {
@@ -439,6 +476,31 @@ function MediaViewer() {
           <div class="media-inner" ref={innerRef}>
           <div class="media-toolbar">
             <span class="media-name" title={item.name}>{item.name}</span>
+            {playlist && playlist.length > 1 ? (
+              <div class="media-nav">
+                <button
+                  type="button"
+                  class="media-btn"
+                  aria-label="上一个媒体"
+                  data-media="prev"
+                  disabled={index === 0}
+                  onClick={() => go(-1)}
+                >
+                  <Icon name="chevron-left" />
+                </button>
+                <span class="media-count" aria-live="polite">{index + 1} / {playlist.length}</span>
+                <button
+                  type="button"
+                  class="media-btn"
+                  aria-label="下一个媒体"
+                  data-media="next"
+                  disabled={index === playlist.length - 1}
+                  onClick={() => go(1)}
+                >
+                  <Icon name="chevron-right" />
+                </button>
+              </div>
+            ) : null}
             <div class="media-actions" onMouseDown={keepDialogFocus}>
               {item.kind === 'image' ? (
                 <>

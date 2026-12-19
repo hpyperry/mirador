@@ -34,8 +34,8 @@ printf '# Artifact\n\nbody\n' >"$ROOT/a.md"
 printf 'hello\n' >"$ROOT/b.txt"
 printf '\211PNG\r\n\032\n' >"$ROOT/i.png"
 
-"$BIN" --root "$ROOT" --host 127.0.0.1 --port "$PORT" --port-tries 0 --trust \
-  >"$TMP/server.log" 2>&1 &
+MIRADOR_CONFIG_DIR="$TMP/config" "$BIN" --root "$ROOT" --host 127.0.0.1 --port "$PORT" \
+  --port-tries 0 --trust >"$TMP/server.log" 2>&1 &
 PID=$!
 for _ in $(seq 1 80); do
   curl -sf "http://127.0.0.1:$PORT/" >/dev/null 2>&1 && break

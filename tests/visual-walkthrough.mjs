@@ -526,9 +526,9 @@ async function main() {
       await setTheme('light');
     }, { waitFor: 'document.querySelectorAll(".dir-row").length >= 8' });
 
-    await step('directory-dark', '目录页（深色雾蓝灰）', async () => {
+    await step('directory-dark', '目录页（深色潮蓝）', async () => {
       await setTheme('dark');
-    }, { waitFor: 'getComputedStyle(document.body).backgroundColor === "rgb(18, 20, 23)"' });
+    }, { waitFor: 'getComputedStyle(document.body).backgroundColor === "rgb(16, 20, 23)"' });
 
     await step('directory-nav-open', '目录页：全站导航浮层', async () => {
       await setTheme('light');
@@ -570,9 +570,9 @@ async function main() {
       await setTheme('light');
     }, { waitFor: 'document.getElementById("toc-island") !== null && document.querySelectorAll(".idx, .toc-link").length > 0' });
 
-    await step('doc-dark', 'Markdown 文档页（深色雾蓝灰）', async () => {
+    await step('doc-dark', 'Markdown 文档页（深色潮蓝）', async () => {
       await setTheme('dark');
-    }, { waitFor: 'getComputedStyle(document.body).backgroundColor === "rgb(18, 20, 23)"' });
+    }, { waitFor: 'getComputedStyle(document.body).backgroundColor === "rgb(16, 20, 23)"' });
 
     await step('doc-code-copied', '文档页：代码块复制反馈', async () => {
       await setTheme('light');
@@ -682,19 +682,19 @@ async function main() {
       await setTheme('light');
     }, { waitFor: 'document.querySelector(".empty-state") !== null' });
 
-    await step('search-dark', '搜索页：深色雾蓝灰', async () => {
+    await step('search-dark', '搜索页：深色潮蓝', async () => {
       await goto('/search?__mirador=search&q=Material');
       await setTheme('dark');
-    }, { waitFor: 'document.querySelectorAll(".result-group").length >= 2 && getComputedStyle(document.body).backgroundColor === "rgb(18, 20, 23)"' });
+    }, { waitFor: 'document.querySelectorAll(".result-group").length >= 2 && getComputedStyle(document.body).backgroundColor === "rgb(16, 20, 23)"' });
 
     await step('source-light', '源码页：Rust + minimap（浅色）', async () => {
       await goto('/small.rs');
       await setTheme('light');
     }, { waitFor: 'document.querySelector(".minimap") !== null && window.__miradorIslands?.mounted.includes("minimap")' });
 
-    await step('source-dark', '源码页：深色雾蓝灰', async () => {
+    await step('source-dark', '源码页：深色潮蓝', async () => {
       await setTheme('dark');
-    }, { waitFor: 'getComputedStyle(document.body).backgroundColor === "rgb(18, 20, 23)"' });
+    }, { waitFor: 'getComputedStyle(document.body).backgroundColor === "rgb(16, 20, 23)"' });
 
     await step('source-find', '源码页：页内查找命中', async () => {
       await goto('/small.rs');

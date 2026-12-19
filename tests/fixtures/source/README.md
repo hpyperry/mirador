@@ -1,6 +1,6 @@
 # 源码页、行锚点、分块与轻量模式
 
-- 对应功能：F-28 / F-29 / F-30 / F-31 / F-32 / F-33 / F-34 / F-35 / F-101 / F-106 / F-107 / F-108 / F-109 / F-122
+- 对应功能：F-28 / F-29 / F-30 / F-31 / F-32 / F-33 / F-34 / F-35 / F-101 / F-106 / F-107 / F-108 / F-109 / F-122 / F-123
 - 夹具根：`tests/fixtures/source/root/`
 
 启动：
@@ -11,12 +11,16 @@ cargo build --release
 ```
 
 - 自动测试：`node tests/run-feature.mjs source`
+- 格式化截图巡检：`node tests/format-probe.mjs <out-dir>`（逐夹具触发格式化并输出 PNG）
+- 大文件格式化压力探针：`MIRADOR_BIN=<mirador> node tests/format-stress.mjs`（1–5 MB 夹具固定写到 git 忽略的 `tests/tmp-format-stress/`，可直接用 `--root tests/tmp-format-stress` 启动预览；系统工具由本机 PATH 探测）
 
 ## 人工复测
 
-1. 打开 `/demo.rs`，检查行号、语法高亮、点击行号 `#L3` 跳转、页内查找与复制、minimap/large 文件表现。
-2. 打开 `/plain.txt`、`/notes`、`/mdx.mdx` 确认源码页头与编码/行数信息；`?raw=1` 查看 Markdown 源码。
-3. 自动测试会在临时副本生成 >256KB 且 >500 行文件与 >20MiB 文件，分别验证分块懒加载与 `data-source-lite` 轻量模式。
+1. 打开 `/demo.rs`，检查行号、语法高亮、点击行号 `#L3` 跳转、页内查找与复制、minimap/large 文件表现；打开 `/minimap-long.rs`（约 2900 行）检查长源码滚动、缩略图定位与自定义滚动条。
+2. 打开 `/format.json` 点击「格式化」确认换行缩进与行号更新，再点「原文」恢复；`/demo.rs` 不支持格式化不显示按钮；轻量模式不显示格式化。
+   全部格式化夹具在 `/format/` 目录：`data.json`、`script.js`、`module.mjs`、`legacy.cjs`、`component.jsx`、`types.ts`、`component.tsx`、`styles.css`、`styles.scss`、`styles.less`、`page.html`、`legacy.htm`、`page.xhtml`、`page.xht`、`config.yaml`、`config.yml`、`doc.mdx`、`data.json5`、`data.jsonc`、`tag.vue`、`widget.svelte`、`schema.graphql`、`query.gql`、`config.xml`、`settings.toml`、`settings.ini`、`legacy.cfg`、`legacy.conf`、`app.properties`、`app.env`、`.editorconfig`、`Sample.java`；Markdown 的 `notes.md`、`guide.markdown`、`doc.mdx` 以及 HTML 的 `page.html`、`legacy.htm` 需要加 `?raw=1`（或点目录行的「源码」）进入源码页再格式化；可信根下直接打开 HTML 原文按设计不强制 charset，夹具自身带 `<meta charset="utf-8">`。
+3. 打开 `/plain.txt`、`/notes`、`/mdx.mdx` 确认源码页头与编码/行数信息；`?raw=1` 查看 Markdown 源码。
+4. 自动测试会在临时副本生成 >256KB 且 >500 行文件与 >20MiB 文件，分别验证分块懒加载与 `data-source-lite` 轻量模式。
 
 ## 清理
 

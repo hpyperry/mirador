@@ -9,7 +9,7 @@
 
 | 目录 | 内容 | 入口 |
 |---|---|---|
-| `architecture/` | 当前架构总览与 ADR 决策记录 | [overview.md](architecture/overview.md) · [ADRs](architecture/adr/README.md) |
+| `architecture/` | 当前架构总览、ADR 决策记录与基础/插件划分图 | [overview.md](architecture/overview.md) · [ADRs](architecture/adr/README.md) · [feature-map.html](architecture/feature-map.html) |
 | `guides/` | 安装/运行/Trust、渲染边界、代码块专项、本地构建卫生 | [install.md](guides/install.md) · [advanced.md](guides/advanced.md) · [code-blocks.md](guides/code-blocks.md) · [build-hygiene.md](guides/build-hygiene.md) |
 | `manual/` | 面向使用者的功能手册（操作步骤） | [README.md](manual/README.md) |
 | `reference/` | 功能矩阵与追踪编号 | [features.md](reference/features.md) |

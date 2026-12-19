@@ -16,7 +16,7 @@ mirador 把一个本地目录变成一个只读、可浏览的站点：目录浏
 渲染、源码/HTML/媒体/压缩包预览、导出静态内容都在浏览器里完成。它的特点是单文件
 可执行、运行时零外部请求、默认只监听本机，并用 Trust 与 CSP 约束不可信内容。
 
-明确不在范围内：浏览器内编辑或保存、终端/插件生态、认证与多用户权限、在线协作。
+明确不在范围内：浏览器内编辑或保存、认证与多用户权限、在线协作、运行时下载或热加载外部插件；格式化插件只支持编译进二进制的内置提供者、随 Release 打包的原生插件与本机 PATH 探测工具。
 
 ## 2. 运行形态
 
@@ -29,7 +29,13 @@ mirador --root docs --host 127.0.0.1
   `/_assets/…?__mirador=asset`。
 - 默认监听 `127.0.0.1:8000`；局域网访问需显式 `--host 0.0.0.0`。
 - 支持 `--tls-cert`/`--tls-key` 启用 HTTPS；同端口明文 HTTP 请求返回 308 跳转
-  `https://`，未信任根的 HTML 第二 origin 同样使用 TLS。
+  `https://`，未信任根的 HTML 第二 origin 与设置页独立 origin 同样使用 TLS。
+- 设置页默认监听主端口 +2 的独立端口（`--settings-port` 可覆盖并持久化），主 origin
+  没有 `/settings` 路由；只能通过 `mirador settings-link <运行码>` 生成的一次性链接
+  换取进程内会话进入，设置页只保留独立「设置」页头和表单。每个实例有独立配置目录
+  （默认按规范化根目录哈希或 `--profile`），基础配置目录下的 `plugins.toml`、
+  `trust.toml` 全局共享；普通页面页脚显示短运行码，`mirador instances` 列出在线
+  实例，详见 [ADR 0050](adr/0050-instance-config-and-runtime-registry.md)。
 - CLI 参数、Trust 配置与完整路由契约以 [`install.md`](../guides/install.md) 与
   `src/cli.rs` 为准；内部页面与资产 URL 必须带 `?__mirador=search|nav|asset` 等
   查询标记，不带标记的同路径是普通文件路径。
@@ -51,6 +57,10 @@ mirador --root docs --host 127.0.0.1
 | `src/cli.rs` | 参数与大小解析 |
 | `src/trust.rs` | Trust 配置读写与安全级别 |
 | `src/server.rs` | 路由、页面外壳、PageHead/岛屿清单、目录、源码页、搜索、下载、HTML 第二 origin、CSP、token 与缓存 |
+| `src/plugin.rs` | 插件宿主/Context/Effect、类型化 preview/action/island/asset/service 端口、内置/系统工具/manifest 格式化提供者与受限执行；详见 [plugin-architecture.md](plugin-architecture.md) 与 [ADR 0049](adr/0049-plugin-capability-model.md) |
+| `src/plugins/` | 内置插件声明与贡献注册；`format/` 拆分 Prettier core 与独立 Java 提供者 |
+| `src/settings.rs` / `src/settings_link.rs` / `src/instance.rs` | 实例配置定位与持久化、全局配置路径、设置页一次性链接/临时会话、实例锁/运行码/`instances` 运维 |
+| `web/src/format/` | 按提供者拆分的 Prettier Worker（core / Java）与 WASM 资产 |
 | `src/render.rs` | comrak 配置、自定义 formatter、URL 重写与协议白名单 |
 | `src/assets.rs` | 内嵌资产、字体与 `asset_version()` |
 | `src/encoding.rs` | BOM/UTF-8/UTF-16 启发式/chardetng 检测与解码标签 |
@@ -62,7 +72,8 @@ mirador --root docs --host 127.0.0.1
 ## 4. 内容管线
 
 - **目录**：统一列表（名称/大小/修改时间/操作固定列、文件类型图标、表头排序）、
-  面包屑、下载与目录 zip；目录始终列目录，不自动寻找 `index.html`。
+  面包屑、下载与目录 zip（目录增强属于内核基础功能，不是插件）；目录始终列目录，
+  不自动寻找 `index.html`。
 - **Markdown**：语义以 comrak 为准；标题生成 `id` 与锚点，任务列表渲染只读
   checkbox，扩展集含表格、删除线、自动链接、脚注、提示块、定义列表、emoji、
   上下标、高亮/插入/剧透与数学标记；裸 HTML 透传，由 Trust/CSP 约束。
@@ -80,6 +91,12 @@ mirador --root docs --host 127.0.0.1
   100 MB 上限与穿越/链接/加密拒绝。
 - **编码**：只作用于 mirador 生成的预览/搜索；HTML 原文不转码；UTF-32 按二进制
   下载。
+- **临时格式化**：源码页按需加载独立 Worker；第一层内置 Prettier core 与 Java Worker
+  （`prettier-plugin-java` + tree-sitter WASM）覆盖 Web/文档/配置/Java；第二层本机
+  PATH 探测只保留实测较快的 Biome、rustfmt、gofmt、Ruff、clang-format、shfmt、
+  fish_indent、StyLua、Tombi，命中即优先于内置 Prettier；外部失败或超时自动继续
+  下一候选，再回落内置 Prettier，全部失败才保留原文；设置页可为受支持工具配置
+  服务器绝对路径（`plugins.toml` `[formatter_paths]`，优先于 PATH）；格式化不写回文件。
 
 ## 5. 安全边界
 
@@ -90,21 +107,27 @@ mirador --root docs --host 127.0.0.1
 - **HTML 第二 origin**：未信任根的独立 HTML 在默认主端口 + 1 的只读静态镜像运行
   （`--html-port` 可覆盖，冲突顺延），不挂外壳、导航、搜索与内部路由；`--safe`
   与 trusted 根不启动第二 origin。
+- **设置 origin**：设置页独立端口只提供 `/settings`、`/settings/lock` 与页面内嵌资产，
+  不暴露根目录文件；主 origin 无设置路由，设置响应带 `frame-ancestors 'none'`、
+  `X-Frame-Options: DENY` 和同源 Referrer 策略；一次性链接消费、会话 10 分钟过期、
+  离开设置页或服务重启后失效，保存/重启要求 CSRF 与同源 Origin。实例锁防止同一
+  配置目录重复启动，运行文件记录运行码与端口并由试锁清理陈旧记录。
 - **路径与协议**：canonicalize 后夹紧到 root；拒绝 NUL/反斜杠与 symlink 逃逸；
   Markdown 链接/图片过协议白名单，拒绝 `javascript:`/`vbscript:`/`file:`/非法
   `data:`/`vscode:`，只放行 `data:image/*;…`。
 
 ## 6. 前端与视觉
 
-- 页面由服务端渲染 HTML，客户端按 `body[data-islands]` 清单水合 17 个岛
-  （`web/src/islands.ts`）；一个岛失败不阻断其他岛，无 JS 时正文/源码/搜索仍可读。
+- 页面由服务端渲染 HTML，客户端按 `body[data-islands]` 清单水合 18 个岛
+  （`web/src/islands.ts`，含独立设置页的 `settings` 岛）；一个岛失败不阻断其他岛，
+  无 JS 时正文/源码/搜索仍可读。
 - 文档/源码/目录页：顶栏居中文件名、缝隙面包屑、主岛顶部 sticky 功能区；
   搜索页保留内容区 `PageHead`；全站导航是默认收起的浮层/抽屉。
 - 宽屏 Markdown 页 ≥1280px 为“主岛 + 独立 TOC 岛”，正文行宽上限 1200px；
   1100–1279px 为 24px 细轨；<1100px 回到正文顶部内联目录；≤900px 为移动布局。
-- 视觉统一为 Material 3 与低饱和雾蓝灰单一种子色；内嵌 Roboto / Roboto Mono /
-  Material Symbols Rounded；文件类型使用 40 个单色 Material Design Icons 图标；
-  主题为跟随系统/浅色/深色三态。
+- 视觉统一为 Material 3，默认潮蓝色板并支持雾蓝灰/苔绿/暖陶/暮紫/玫灰切换；
+  内嵌 Roboto / Roboto Mono / Material Symbols Rounded；文件类型使用 40 个单色
+  Material Design Icons 图标；主题为跟随系统/浅色/深色三态。
 - 浏览器基线为 Chromium 111（[ADR 0046](adr/0046-browser-baseline-chromium-111.md)）。
   CSS 允许 111 以内语法并对 >111 语法设门禁，改样式后跑
   `node tests/check-css-baseline.mjs`；构建目标与 >111 JS/Web API 由
@@ -126,8 +149,9 @@ bash tests/run-all.sh
 ```
 
 全量验收包含 Rust 单测/渲染兼容/golden、fmt/clippy、文档链接检查、CSS/JS 基线、
-13 个模块 feature 套件、TTY Trust、性能预算与 artifact 冒烟；各套件
-命令见 [`tests/README.md`](../../tests/README.md)，最近结果见
+15 个模块 feature 套件、TTY Trust、性能预算与 artifact 冒烟；
+`format-probe.mjs` 与 `visual-walkthrough.mjs` 是独立探针，按需运行；各套件命令见
+[`tests/README.md`](../../tests/README.md)，最近结果见
 [`docs/testing/selftest.md`](../testing/selftest.md)。
 
 决策记录按 [ADR 索引](adr/README.md) 查阅：accepted 且未被取代的条目描述现行

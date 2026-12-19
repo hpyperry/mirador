@@ -1,9 +1,55 @@
 /*
- * highlight.js token colors mapped to the VS Code default themes:
- * Light+ for the light palette and Dark+ for the dark palette.
- * The actual colors live in app.css as --hl-* variables so the light/dark
- * palettes stay in one place and follow the site theme switch.
+ * highlight.js token classes and light/dark palettes owned by the highlight
+ * plugin. Theme switching is a one-way observation of the shared HTML state:
+ * data-theme="dark"/"light" when the theme UI is present, otherwise the
+ * system prefers-color-scheme fallback still renders correctly on its own.
  */
+:root {
+  --hl-fg: #1F2329;
+  --hl-comment: #6F7785;
+  --hl-keyword: #7A3E9D;
+  --hl-string: #1F7A4D;
+  --hl-number: #B45309;
+  --hl-function: #1D5FA8;
+  --hl-variable: #24292F;
+  --hl-type: #0F766E;
+  --hl-attr: #A23B5A;
+  --hl-tag: #B42318;
+  --hl-meta: #6F7785;
+  --hl-regexp: #0E7490;
+}
+@media screen and (prefers-color-scheme: dark) {
+  html:not([data-theme="light"]) {
+    --hl-fg: #E6E9EF;
+    --hl-comment: #8E97A6;
+    --hl-keyword: #D0B0FF;
+    --hl-string: #8FE3B0;
+    --hl-number: #F2C97D;
+    --hl-function: #9CCBFF;
+    --hl-variable: #E6E9EF;
+    --hl-type: #7FE3D5;
+    --hl-attr: #F3A6BD;
+    --hl-tag: #FF9C9C;
+    --hl-meta: #A6B0C0;
+    --hl-regexp: #7DD3FC;
+  }
+}
+@media screen {
+  html[data-theme="dark"] {
+    --hl-fg: #E6E9EF;
+    --hl-comment: #8E97A6;
+    --hl-keyword: #D0B0FF;
+    --hl-string: #8FE3B0;
+    --hl-number: #F2C97D;
+    --hl-function: #9CCBFF;
+    --hl-variable: #E6E9EF;
+    --hl-type: #7FE3D5;
+    --hl-attr: #F3A6BD;
+    --hl-tag: #FF9C9C;
+    --hl-meta: #A6B0C0;
+    --hl-regexp: #7DD3FC;
+  }
+}
 
 .hljs,
 .markdown-body .hljs,
@@ -112,3 +158,9 @@
 	display: inline-block;
 	width: 100%;
 }
+
+.hljs-title.function_ { color: var(--hl-function); }
+.hljs-title.class_ { color: var(--hl-type); }
+.hljs-property { color: var(--hl-attr); }
+.hljs-punctuation { color: var(--hl-meta); }
+.hljs-variable.language_ { color: var(--hl-keyword); }

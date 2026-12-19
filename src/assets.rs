@@ -14,6 +14,14 @@ pub const HIGHLIGHT_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/highligh
 pub const MARKDOWN_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/markdown.css"));
 pub const APP_JS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.js"));
 pub const HLWORKER_JS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/hlworker.js"));
+pub const FORMATWORKER_CORE_JS: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/formatworker-core.js"));
+pub const FORMATWORKER_JAVA_JS: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/formatworker-java.js"));
+pub const WEB_TREE_SITTER_WASM: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/web-tree-sitter.wasm"));
+pub const TREE_SITTER_JAVA_WASM: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/tree-sitter-java_orchard.wasm"));
 pub const APP_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/app.css"));
 
 /// FNV-1a over all cacheable assets. The query string on
@@ -31,6 +39,10 @@ pub fn asset_version() -> &'static str {
             MARKDOWN_CSS.as_bytes(),
             APP_JS,
             HLWORKER_JS,
+            FORMATWORKER_CORE_JS,
+            FORMATWORKER_JAVA_JS,
+            WEB_TREE_SITTER_WASM,
+            TREE_SITTER_JAVA_WASM,
             APP_CSS.as_bytes(),
             ROBOTO_NORMAL,
             ROBOTO_ITALIC,

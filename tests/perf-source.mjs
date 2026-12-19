@@ -164,10 +164,11 @@ async function main() {
 
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
+  const configDir = join(tmp, 'config');
   const server = spawn(
     binary,
     ['--root', root, '--host', '127.0.0.1', '--port', String(port), '--port-tries', '0', '--trust'],
-    { stdio: ['ignore', 'ignore', 'pipe'] },
+    { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, MIRADOR_CONFIG_DIR: configDir } },
   );
   const { child: chromeChild, wsUrl } = launchChrome(chrome, profile);
   let browser;
