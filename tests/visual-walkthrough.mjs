@@ -314,7 +314,10 @@ async function main() {
   const trustedServer = spawn(
     binary,
     ['--root', root, '--host', '127.0.0.1', '--port', String(trustedPort), '--port-tries', '0', '--trust'],
-    { stdio: ['ignore', 'ignore', 'pipe'] },
+    {
+      stdio: ['ignore', 'ignore', 'pipe'],
+      env: { ...process.env, MIRADOR_CONFIG_DIR: join(tmp, 'config-trusted') },
+    },
   );
   let trustedErr = '';
   trustedServer.stderr.on('data', (chunk) => { trustedErr += chunk.toString(); });
@@ -333,7 +336,10 @@ async function main() {
       '--untrusted',
       '--html-port', String(htmlPort),
     ],
-    { stdio: ['ignore', 'ignore', 'pipe'] },
+    {
+      stdio: ['ignore', 'ignore', 'pipe'],
+      env: { ...process.env, MIRADOR_CONFIG_DIR: join(tmp, 'config-untrusted') },
+    },
   );
   let untrustedErr = '';
   untrustedServer.stderr.on('data', (chunk) => { untrustedErr += chunk.toString(); });
