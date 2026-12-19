@@ -3,6 +3,52 @@
 > 项目自 2026-12-19 起由 `mdview` 更名为 `mirador`（不做旧名兼容）；以下 3.3.0 及
 > 更早版本记录、`docs/releases/`、`docs/archive/` 与 ADR 正文保留当时的旧名与示例。
 
+## 3.5.0（2026-12-20）
+
+### 新增与改进
+
+- **源码临时格式化（F-123，ADR 0048）**：内置 Prettier core 与独立 Java Worker 覆盖
+  JSON/JSON5/JSONC、JS/JSX/MJS/CJS、TS/TSX、CSS/SCSS/Less、HTML/Vue/Svelte、
+  Markdown/MDX、YAML、GraphQL、XML、INI/CFG/CONF、Properties/ENV/.editorconfig
+  与 Java；新增 PATH 系统工具探测（Biome、rustfmt、gofmt、Ruff、clang-format、
+  shfmt、fish_indent、StyLua、Tombi）与插件目录 TOML 清单；源码页暴露候选降级链，
+  外部工具失败或超时自动继续下一候选，再回落内置 Prettier，全部失败才保留原文并
+  提示。按性能实测移出过慢的 Black、Google Java Format、Taplo、ktfmt。
+- **插件能力与设置页（F-126/F-128，ADR 0047–0049）**：引入 PluginHost/Context/Effect
+  与类型化端口，内置插件声明与贡献拆分到 `src/plugins/`；新增设置页独立 origin、
+  一次性链接与会话、配置位置横幅、插件能力面板、每工具路径配置（手动输入服务器
+  绝对路径或上传到全局 `tools/<command>-<内容哈希>`）、TLS 手动路径/上传到实例
+  `tls/`、配置路径与文件选择合并控件、“保存”与“保存并重启”两个操作。
+- **多实例配置隔离与运行码（F-129，ADR 0050）**：每个实例使用独立配置目录
+  （默认规范化根目录哈希 `instances/root-<hash>/`，支持 `--profile <名称|目录>`），
+  保存 `settings.toml`、`tls/` 与设置链接；全局 `plugins.toml`（文件锁与版本冲突
+  检测）和 `trust.toml`（按根目录加锁合并）共享；实例锁拒绝重复启动，运行码写入
+  `run/<运行码>.toml` 并显示在页脚，新增 `mirador instances` 与
+  `mirador settings-link <运行码>`（移除 `--url`），异常退出按锁清理陈旧运行文件；
+  设置 Cookie 按实例隔离、配置目录规范化、上传工具内容哈希化避免覆盖运行中实例。
+- **文档与测试**：新增 ADR 0047–0050、插件架构与功能矩阵，更新 README、安装指南、
+  使用手册、夹具与测试；补充多实例整体回归（双实例并发、浏览器双标签页 Cookie
+  隔离、全局插件版本冲突、Trust 双根合并、实例重启互不影响）。
+
+### 修复
+
+- 修复同一主机多个实例设置会话 Cookie 互相覆盖、符号链接配置目录锁分裂与上传工具
+  覆盖运行中实例的问题；修复并发设置保存竞争。
+- 升级被 yanked 的 `spin` 到 0.9.9；修复 Windows Clippy 条件编译告警；格式化加载
+  覆盖层在布局变化后重新对齐；视觉巡览为 trusted/untrusted 服务使用独立配置目录。
+- 修复配置位置横幅样式、路径选择控件焦点框与依赖提示气泡裁切。
+
+### 测试
+
+- `cargo test`：157 单元/集成 + 138 渲染兼容 + 32 golden 语料；
+- 模块 feature 测试：15 个模块 568 项断言（`source` 104、`settings` 179、
+  `plugins` 109、`markdown` 13、`directory` 22、`search` 15、`encoding` 9、
+  `layout` 21、`navigation` 15、`html` 20、`archives` 19、`media` 12、`export` 10、
+  `security` 17、`baseline` 3）；
+- TTY 信任 10 项、源码页性能 4 项预算、视觉巡览 34/34、artifact 冒烟 7 项；
+- 文档链接、CSS/JS 基线与格式/静态检查通过；本地 `bash tests/run-all.sh` 与 PR CI
+  全绿后合并发布。发布说明见 `docs/releases/3.5.0.md`。
+
 ## 3.4.1（2026-12-19）
 
 ### 新增与改进
