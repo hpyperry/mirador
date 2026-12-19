@@ -26,6 +26,7 @@ MIRADOR_CONFIG_DIR=/tmp/mirador-settings-config ./target/release/mirador setting
 6. 在 `/small.txt` 验证新上限是否生效；确认设置写入实例配置目录的 `settings.toml`，全局共享配置路径仍指向基础配置目录的 `plugins.toml`、`trust.toml`。
 7. 同一根目录再次启动应被实例锁拒绝（提示使用 `--profile`）；`--profile <名称>` 或 `--profile <目录>` 可启动第二个实例，`instances` 能同时看到两者。
 8. 不带 CSRF 令牌或跨站 Origin 提交设置应返回 403。
+9. 多实例回归：同一基础配置目录下分别启动默认实例与 `--profile second` 实例（可用不同根目录），`mirador instances` 应同时列出两者；同一浏览器两个标签页分别打开两个实例设置链接，再刷新各自页面仍保持各自会话；A 实例保存全局插件路径后，B 实例用旧页面保存应提示版本冲突且不覆盖 A 的值；两个根目录的 Trust/安全级别应分别保留；A 实例保存并重启时 B 实例仍正常浏览且设置会话不失效。
 
 ## 清理
 

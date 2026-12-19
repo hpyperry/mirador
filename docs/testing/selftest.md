@@ -29,7 +29,7 @@ bash tests/smoke-artifact.sh target/release/mirador
 ```
 
 - `cargo test`：157 单元 + 138 渲染兼容 + 32 golden 语料通过。
-- 模块 feature 测试：15 个模块，538 项断言通过（`markdown` 13、`directory` 22、`search` 15、`source` 104、`encoding` 9、`layout` 21、`navigation` 15、`html` 20、`archives` 19、`media` 12、`export` 10、`security` 17、`settings` 149、`plugins` 109、`baseline` 3）。
+- 模块 feature 测试：15 个模块，568 项断言通过（`markdown` 13、`directory` 22、`search` 15、`source` 104、`encoding` 9、`layout` 21、`navigation` 15、`html` 20、`archives` 19、`media` 12、`export` 10、`security` 17、`settings` 179、`plugins` 109、`baseline` 3）。
 - 文档链接、CSS/JS 基线、TTY Trust、源码页性能 4 项预算、artifact 冒烟 7 项通过。
 - 全量命令：`bash tests/run-all.sh` → `ALL LOCAL CHECKS PASSED`。
 - 独立探针复测：`format-probe.mjs` 33 个格式化夹具（含 `Sample.java`）通过；`baseline-probe.mjs --profile=111` 通过；`visual-walkthrough.mjs` 34/34 通过。
@@ -37,6 +37,6 @@ bash tests/smoke-artifact.sh target/release/mirador
 
 ## 说明
 
-- 多实例配置隔离、实例锁、运行码清理、`instances`/`settings-link <运行码>`、手动 `--profile` 目录、全局插件共享与版本冲突、实例间 Cookie 隔离、配置目录规范化与上传工具内容哈希已由 `settings`/`plugins` 模块测试覆盖，设计见 ADR 0050。
+- 多实例整体回归已由 `settings` 模块覆盖：两个真实实例共享基础配置目录同时运行、独立实例配置目录与运行码、`instances` 列表、`settings-link` 按运行码定位、同一浏览器双标签页设置 Cookie 隔离、全局插件保存版本冲突、Trust 双根目录合并、A 实例重启时 B 实例继续服务和会话保持、重复实例锁与陈旧运行文件清理；设计见 ADR 0050。
 - 模块级测试的夹具与断言以 `tests/fixtures/README.md` 与各模块 README 为准；旧日期报告和旧合并探针已移除。
 - `format-probe.mjs`、`visual-walkthrough.mjs` 与 `baseline-probe.mjs --profile=109|105` 属于独立/可选验证，按需单独运行，不包含在 `run-all.sh` 中。

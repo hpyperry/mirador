@@ -342,6 +342,130 @@ export default async function run(check) {
     });
     check.eq('settings-link no longer accepts --url', urlArg.status === 0, false);
 
+    const multiConfigDir = await mkdtemp(join(tmpdir(), 'mirador-multi-'));
+    const multiA = await startServer({
+      root: join(FIXTURES, 'settings/root'),
+      mode: 'trusted',
+      env: { PATH: '' },
+      configDir: multiConfigDir,
+    });
+    try {
+      const multiB = await startServer({
+        root: join(FIXTURES, 'plugins/root'),
+        mode: 'trusted',
+        env: { PATH: '' },
+        configDir: multiConfigDir,
+        extraArgs: ['--profile', 'second'],
+      });
+      try {
+        check.eq('two instances share base config but use separate instance dirs', multiA.instanceDir !== multiB.instanceDir && multiA.runtimeCode !== multiB.runtimeCode, true);
+        const bothInstances = spawnSync(server.binary, ['instances'], {
+          env: { ...process.env, MIRADOR_CONFIG_DIR: multiConfigDir },
+          encoding: 'utf8',
+        });
+        check.includes('instances lists first concurrent instance', bothInstances.stdout, multiA.runtimeCode);
+        check.includes('instances lists second concurrent instance', bothInstances.stdout, multiB.runtimeCode);
+        check.includes('instances distinguishes both instance dirs', bothInstances.stdout, multiA.instanceDir);
+        check.includes('instances lists second profile dir', bothInstances.stdout, multiB.instanceDir);
+
+        const linkA = newSettingsLink(multiA);
+        const linkB = newSettingsLink(multiB);
+        check.eq('each concurrent instance gets its own settings link', linkA.includes(multiA.settingsUrl) && linkB.includes(multiB.settingsUrl) && linkA !== linkB, true);
+        await page.goto(linkA);
+        check.eq('browser opens first concurrent settings session', await page.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
+        check.includes('first concurrent settings shows own runtime code', await page.html(), multiA.runtimeCode);
+        const pageB = await browser.openPage();
+        try {
+          await pageB.goto(linkB);
+          check.eq('same browser opens second concurrent settings session', await pageB.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
+          check.includes('second concurrent settings shows own runtime code', await pageB.html(), multiB.runtimeCode);
+          await page.reload();
+          check.eq('second settings session does not overwrite first cookie', await page.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
+          check.includes('first concurrent settings remains accessible after second link', await page.html(), multiA.runtimeCode);
+          await pageB.reload();
+          check.eq('second settings session remains accessible too', await pageB.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
+          check.includes('second concurrent settings remains accessible', await pageB.html(), multiB.runtimeCode);
+        } finally {
+          await pageB.close();
+        }
+
+        const sessionA = await openSettingsLink(newSettingsLink(multiA));
+        const sessionB = await openSettingsLink(newSettingsLink(multiB));
+        check.eq('concurrent settings sessions open independently', sessionA.status === 303 && sessionB.status === 303, true);
+        const settingsA = await fetchText(`${multiA.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: sessionA.cookie } });
+        const settingsB = await fetchText(`${multiB.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: sessionB.cookie } });
+        const tokenA = (/name="csrf" value="([^"]+)"/.exec(settingsA.text) || [])[1] || '';
+        const tokenB = (/name="csrf" value="([^"]+)"/.exec(settingsB.text) || [])[1] || '';
+        const revisionA = (/name="plugins_revision" value="([^"]*)"/.exec(settingsA.text) || [])[1] || '';
+        const revisionB = (/name="plugins_revision" value="([^"]*)"/.exec(settingsB.text) || [])[1] || '';
+        const concurrentForm = (srv, token, overrides = {}) => {
+          const form = new FormData();
+          for (const [key, value] of Object.entries({
+            csrf: token, host: '127.0.0.1', port: String(srv.port), port_tries: '0',
+            html_port: '', settings_port: '', root: srv.root, max_preview: '20M',
+            export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
+            security_level: '0', trusted: 'on', action: 'save', ...overrides,
+          })) form.append(key, value);
+          return form;
+        };
+        const pathA = join(multiConfigDir, 'manual-a-biome');
+        const pathB = join(multiConfigDir, 'manual-b-biome');
+        const saveA = await fetch(`${multiA.settingsUrl}/settings?__mirador=settings`, {
+          method: 'POST', headers: { cookie: sessionA.cookie },
+          body: concurrentForm(multiA, tokenA, {
+            format_paths_form: '1', plugins_revision: revisionA,
+            formatter_path_biome: pathA, security_level: '1',
+          }), redirect: 'manual',
+        });
+        check.eq('first instance saves shared plugin revision', saveA.status, 303);
+        const sharedPlugins = await readFile(join(multiConfigDir, 'plugins.toml'), 'utf8');
+        check.includes('first instance writes shared formatter path', sharedPlugins, pathA);
+        const saveB = await fetch(`${multiB.settingsUrl}/settings?__mirador=settings`, {
+          method: 'POST', headers: { cookie: sessionB.cookie },
+          body: concurrentForm(multiB, tokenB, {
+            format_paths_form: '1', plugins_revision: revisionB,
+            formatter_path_biome: pathB, security_level: '2',
+          }), redirect: 'manual',
+        });
+        check.eq('second instance stale plugin save conflicts', saveB.status, 409);
+        check.includes('second instance conflict explains refresh', await saveB.text(), '已被其他实例修改');
+        const sharedPluginsAfterConflict = await readFile(join(multiConfigDir, 'plugins.toml'), 'utf8');
+        check.includes('conflicting save keeps first instance plugin path', sharedPluginsAfterConflict.includes(pathA) && !sharedPluginsAfterConflict.includes(pathB), true);
+        const trustSaveB = await fetch(`${multiB.settingsUrl}/settings?__mirador=settings`, {
+          method: 'POST', headers: { cookie: sessionB.cookie },
+          body: concurrentForm(multiB, tokenB, { security_level: '2' }), redirect: 'manual',
+        });
+        check.eq('second instance saves global trust independently', trustSaveB.status, 303);
+        const trustText = await readFile(join(multiConfigDir, 'trust.toml'), 'utf8');
+        check.includes('trust config keeps first root entry', trustText, multiA.root);
+        check.includes('trust config adds second root entry', trustText, multiB.root);
+        check.eq('trust config keeps per-root security levels', trustText.includes('security_level = 1') && trustText.includes('security_level = 2'), true);
+
+        const restartA = await fetch(`${multiA.settingsUrl}/settings?__mirador=settings`, {
+          method: 'POST', headers: { cookie: sessionA.cookie },
+          body: concurrentForm(multiA, tokenA, { action: 'restart' }), redirect: 'manual',
+        });
+        check.eq('first concurrent instance restarts independently', restartA.status, 303);
+        await sleep(700);
+        check.eq('first concurrent instance answers after restart', await waitHttp(`${multiA.url}/`, 8000), true);
+        const stillB = await fetchText(`${multiB.url}/`);
+        check.eq('second concurrent instance keeps serving during first restart', stillB.status, 200);
+        const afterRestartInstances = spawnSync(server.binary, ['instances'], {
+          env: { ...process.env, MIRADOR_CONFIG_DIR: multiConfigDir },
+          encoding: 'utf8',
+        });
+        check.includes('restarted instance keeps same config id', afterRestartInstances.stdout, multiA.instanceDir);
+        check.includes('second instance runtime record survives first restart', afterRestartInstances.stdout, multiB.runtimeCode);
+        const stillSessionB = await fetchText(`${multiB.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: sessionB.cookie } });
+        check.eq('second instance settings session survives first restart', stillSessionB.status, 200);
+      } finally {
+        await multiB.stop();
+      }
+    } finally {
+      await multiA.stop();
+      await rm(multiConfigDir, { recursive: true, force: true }).catch(() => {});
+    }
+
     await page.goto(`${server.url}/`);
     await sleep(250);
     await page.goto(cleanUrl);
