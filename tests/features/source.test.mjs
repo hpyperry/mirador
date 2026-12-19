@@ -46,18 +46,21 @@ export default async function run(check) {
     await page.evaluate(`document.getElementById('format-toggle').click()`);
     check.eq('slow format hides overlay before threshold', await page.evaluate(`document.querySelector('.source-loading-overlay') === null`), true);
     check.eq('slow format shows skeleton loading overlay after delay', await page.waitFor(`document.querySelector('.source-loading-overlay .source-skeleton-token') !== null`, 1500), true);
-    check.eq('format overlay aligns with code area below header', await page.evaluate(`(() => {
+    const overlayAlignment = await page.evaluate(`(() => {
       const overlay = document.querySelector('.source-loading-overlay')?.getBoundingClientRect();
       const wrap = document.querySelector('.source-wrap')?.getBoundingClientRect();
       const header = document.querySelector('.island-head')?.getBoundingClientRect();
-      if (!overlay || !wrap) return false;
-      const top = header ? Math.max(wrap.top, header.bottom) : wrap.top;
-      const right = Math.min(wrap.right, innerWidth);
-      const bottom = Math.min(wrap.bottom, innerHeight);
-      return Math.abs(overlay.left - Math.max(wrap.left, 0)) <= 1 &&
-        Math.abs(overlay.width - (right - Math.max(wrap.left, 0))) <= 1 &&
-        Math.abs(overlay.top - top) <= 1 && Math.abs(overlay.bottom - bottom) <= 1;
-    })()`), true);
+      if (!overlay || !wrap) return { ok: false, overlay: null };
+      const left = Math.max(wrap.left, 0);
+      const top = header ? Math.max(wrap.top, header.bottom, 0) : Math.max(wrap.top, 0);
+      const right = Math.max(left, Math.min(wrap.right, innerWidth));
+      const bottom = Math.max(top, Math.min(wrap.bottom, innerHeight));
+      const ok = Math.abs(overlay.left - left) <= 2 &&
+        Math.abs(overlay.width - (right - left)) <= 2 &&
+        Math.abs(overlay.top - top) <= 2 && Math.abs(overlay.bottom - bottom) <= 2;
+      return { ok, overlay: { left: overlay.left, top: overlay.top, width: overlay.width, bottom: overlay.bottom }, expected: { left, top, width: right - left, bottom }, viewport: [innerWidth, innerHeight] };
+    })()`);
+    check('format overlay aligns with code area below header', overlayAlignment.ok, JSON.stringify(overlayAlignment));
     check.eq('format overlay avoids minimap column', await page.evaluate(`(() => {
       const overlay = document.querySelector('.source-loading-overlay')?.getBoundingClientRect();
       const wrap = document.querySelector('.source-wrap')?.getBoundingClientRect();

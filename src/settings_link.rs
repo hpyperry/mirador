@@ -7,6 +7,7 @@
 //! server consumes the record on the first visit, so the same link cannot be
 //! opened again.
 
+#[cfg(unix)]
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

@@ -838,19 +838,17 @@ fn split_path_env() -> Vec<PathBuf> {
 
 fn executable_path(path: &Path) -> Option<PathBuf> {
     let check = |candidate: &Path| -> bool {
-        if !candidate.is_file() {
-            return false;
-        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::metadata(candidate)
-                .map(|meta| meta.permissions().mode() & 0o111 != 0)
-                .unwrap_or(false)
+            candidate.is_file()
+                && std::fs::metadata(candidate)
+                    .map(|meta| meta.permissions().mode() & 0o111 != 0)
+                    .unwrap_or(false)
         }
         #[cfg(not(unix))]
         {
-            true
+            candidate.is_file()
         }
     };
     if check(path) {
