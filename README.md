@@ -39,6 +39,15 @@ mirador 是一个**单文件、离线、零外部请求**的只读目录/工作�
 使用手册（含每个功能的操作步骤与截图）：
 [`docs/manual/README.md`](docs/manual/README.md)。
 
+## 预编译格式化工具
+
+外部格式化探测工具（Biome、Ruff、gofmt、shfmt、StyLua、Tombi、clang-format）的
+按系统和架构分类的独立二进制归档在独立的
+[mirador-format-tools](https://github.com/mirador-projects/mirador-format-tools) 仓库，
+主仓库以 submodule 挂在 `format-tools/`，克隆时不会自动下载；需要时执行
+`git submodule update --init format-tools`。校验和、许可证与安装说明见该仓库
+README，rustfmt 与 fish_indent 的缺失原因也在其中说明。
+
 ## 手动编译与运行
 
 需要 Rust 1.93+ 与 Node.js 22+。
