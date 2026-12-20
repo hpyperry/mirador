@@ -92,10 +92,19 @@ jobs:
           pattern: mirador-*
           merge-multiple: true
           path: release
+      - name: Download format tools release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo mirador-projects/mirador-format-tools \
+            --pattern 'format-tools-*.tar.xz' \
+            --pattern 'format-tools-*.zip' \
+            --dir release \
+            --clobber
       - name: Checksums
         working-directory: release
         run: |
-          find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.zip' \) \
+          find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.tar.xz' -o -name '*.zip' \) \
             -printf '%f\n' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
           sha256sum -c SHA256SUMS
           cat SHA256SUMS
@@ -111,6 +120,7 @@ jobs:
         with:
           files: |
             release/*.tar.gz
+            release/*.tar.xz
             release/*.zip
             release/SHA256SUMS
           body_path: ${{ steps.notes.outputs.body_path }}
@@ -120,6 +130,7 @@ jobs:
         with:
           files: |
             release/*.tar.gz
+            release/*.tar.xz
             release/*.zip
             release/SHA256SUMS
           generate_release_notes: true

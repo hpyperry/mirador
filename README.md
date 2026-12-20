@@ -45,8 +45,9 @@ mirador 是一个**单文件、离线、零外部请求**的只读目录/工作�
 按系统和架构分类的独立二进制归档在独立的
 [mirador-format-tools](https://github.com/mirador-projects/mirador-format-tools) 仓库，
 主仓库以 submodule 挂在 `format-tools/`，克隆时不会自动下载；需要时执行
-`git submodule update --init format-tools`。校验和、许可证与安装说明见该仓库
-README，rustfmt 与 fish_indent 的缺失原因也在其中说明。
+`git submodule update --init format-tools`。每次 mirador Release 也会附带该仓库最新
+Release 的格式化工具归档。校验和、许可证与安装说明见子仓库 README，rustfmt 与
+fish_indent 的缺失原因也在其中说明。
 
 ## 手动编译与运行
 
