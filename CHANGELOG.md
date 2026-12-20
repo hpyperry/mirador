@@ -3,6 +3,26 @@
 > 项目自 2026-12-19 起由 `mdview` 更名为 `mirador`（不做旧名兼容）；以下 3.3.0 及
 > 更早版本记录、`docs/releases/`、`docs/archive/` 与 ADR 正文保留当时的旧名与示例。
 
+## 3.6.1（2026-12-20）
+
+### 仓库与发布流程
+
+- **格式化工具归档独立仓库**：各平台格式化探测工具预编译二进制迁到
+  `mirador-projects/mirador-format-tools`，主仓库以 submodule 挂在 `format-tools/`，
+  克隆主仓库不再下载 263 MB 二进制；按需 `git submodule update --init format-tools`。
+  该仓库已发布 `v1.0.0`，提供 macOS arm64/x64、Linux x64/arm64、Windows x64/arm64
+  归档与 `SHA256SUMS`。
+- **发布说明链接**：mirador Release 说明末尾自动附上格式化工具 Release 链接，
+  README 同步入口，不再把工具归档塞进 mirador Release 附件。
+- **CI 精简**：PR CI 只做测试、基线、依赖审计与文档验证，四平台构建、打包与
+  artifact 冒烟移到 tag 触发的 Release workflow；仅 `.github/` 与文档变更只跑
+  文档链接检查。
+- 修复 Release 说明附加链接步骤的 heredoc 缩进。
+
+### 说明
+
+- 本次不改变浏览、渲染、格式化与配置行为；自动验收基线沿用 3.6.0。
+
 ## 3.6.0（2026-12-20）
 
 ### 新增与改进
