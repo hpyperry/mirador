@@ -15,7 +15,7 @@
 - **单元/渲染**：`cargo test`，包括 `src/` 单元测试、`tests/render_compat.rs` 和 `tests/golden.rs`（32 条 golden）。适合解析器、URL/协议、缓存、Trust 配置等纯逻辑。
 - **模块 feature 测试**：`tests/features/<module>.test.mjs`，使用真实二进制 + 模块夹具 + headless Chrome。每个模块一个文件，可单独运行，也可通过 `node tests/run-feature.mjs <module>` 运行；覆盖 HTTP 路由、页面渲染、真实点击/滚动/主题/导航等。
 - **静态与发布检查**：`check-css-baseline.mjs`、`check-js-baseline.mjs`、`baseline-probe.mjs`、`format-probe.mjs`、`format-stress.mjs`、`perf-source.mjs`、`smoke-artifact.sh`、`trust-tty.sh`；`run-all.sh` 汇总核心阶段，`format-probe.mjs`、`baseline-probe.mjs` 与 `visual-walkthrough.mjs` 按需单独运行。
-- **手工视觉验收**：只在需要人眼判断布局/动画/截图时进行；报告放 `docs/testing/reports/`，截图放 `docs/testing/evidence/<YYYY-MM-DD>/`。纯自动可覆盖的功能改动不需要新建日期报告。
+- **全量后自动视觉验收（必须）**：每次功能/fix 全量测试通过后，必须用真实浏览器/自动化脚本对本次改动做截图对比；截图无法体现交互过程或动画时录制动图（GIF）。证据放 `docs/testing/evidence/<YYYY-MM-DD>/`，报告放 `docs/testing/reports/` 并登记到 `docs/testing/reports/README.md`。只有纯文档改动可跳过报告。
 
 ## 3. 夹具规则
 
@@ -57,7 +57,7 @@ CHROME=/path/to/chromium-105 node tests/baseline-probe.mjs --profile=105
 2. **改代码时**：同步更新受影响模块的夹具说明、测试断言与 `features.md` 的映射；新功能追加 `F-xx` 编号。
 3. **局部验证**：只跑受影响模块，例如 `node tests/run-feature.mjs search`；需要新场景时直接加进该模块测试文件，不要再写跨全部功能的单体探针。
 4. **全量验收**：用户确认效果后运行 `bash tests/run-all.sh`，并把结果写入 `docs/testing/selftest.md`；失败项记录可复现步骤与夹具模块。
-5. **手工截图**：需要视觉验收时用 browser-use/Computer Use 或 `node tests/visual-walkthrough.mjs`，截图放证据目录，按 `docs/testing/reports/TEMPLATE.md` 写可选报告并登记。
+5. **自动截图对比与报告（必须）**：全量通过后自己启动真实浏览器/自动化脚本，对本次改动执行截图对比验证；静态截图看不出交互/动画时录 GIF。证据放 `docs/testing/evidence/<YYYY-MM-DD>/`，按 `docs/testing/reports/TEMPLATE.md` 写日期报告，并在 `docs/testing/reports/README.md` 登记；测试用的临时配置与进程清理掉，证据和报告保留。
 
 ## 6. 手工/视觉验收注意点
 
@@ -65,4 +65,4 @@ CHROME=/path/to/chromium-105 node tests/baseline-probe.mjs --profile=105
 - 至少覆盖：页面存在、关键文案、关键交互后的状态、布局无横向溢出/遮挡、控制台无错误。
 - 瞬时状态（toast、抽屉、预览岛、导出菜单）在同一次操作序列里完成“打开 → 等待 → 截图”。
 - 发现失败记录：功能编号、模块、步骤、预期、实际、截图路径与控制台错误；修好后补对应模块自动测试。
-- 报告可选模板见 [`reports/TEMPLATE.md`](reports/TEMPLATE.md)；自动可覆盖的改动不要重复写日期报告。
+- 报告模板见 [`reports/TEMPLATE.md`](reports/TEMPLATE.md)；功能/fix 全量后必须写报告并登记，证据使用 PNG 截图或 GIF（交互/动画）。

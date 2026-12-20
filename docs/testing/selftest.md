@@ -28,8 +28,8 @@ node tests/perf-source.mjs
 bash tests/smoke-artifact.sh target/release/mirador
 ```
 
-- `cargo test`：166 单元 + 138 渲染兼容 + 32 golden 语料通过。
-- 模块 feature 测试：15 个模块，834 项断言通过（`markdown` 13、`directory` 41、`search` 16、`source` 112、`encoding` 9、`layout` 55、`navigation` 15、`html` 20、`archives` 19、`media` 16、`export` 75、`security` 21、`settings` 307、`plugins` 112、`baseline` 3）。
+- `cargo test`：168 单元 + 138 渲染兼容 + 32 golden 语料通过。
+- 模块 feature 测试：15 个模块，916 项断言通过（`markdown` 13、`directory` 41、`search` 16、`source` 112、`encoding` 9、`layout` 55、`navigation` 15、`html` 20、`archives` 19、`media` 16、`export` 75、`security` 21、`settings` 386、`plugins` 115、`baseline` 3）。
 - 文档链接、CSS/JS 基线、TTY Trust、源码页性能 4 项预算、artifact 冒烟 7 项通过。
 - 全量命令：`bash tests/run-all.sh` → `ALL LOCAL CHECKS PASSED`。
 - 独立探针复测：`format-probe.mjs` 33 个格式化夹具（含 `Sample.java`）通过；`baseline-probe.mjs --profile=111` 通过；`visual-walkthrough.mjs` 34/34 通过。
@@ -37,6 +37,6 @@ bash tests/smoke-artifact.sh target/release/mirador
 
 ## 说明
 
-- 多实例整体回归已由 `settings` 模块覆盖：同一根目录多个临时实例共存且不创建 `instances/` 目录、临时实例通过保存弹窗命名并升格为 profile（重名/格式在弹窗内预检并在服务端兜底重开弹窗，不展开设置分组）、并发创建/目录与权限失败、共享 profile 多实例并发保存、TLS 升格路径改写、10 分钟内可重复打开的设置链接与会话绑定、保存保留链接/保存并重启撤销链接、服务端渲染保存与重启状态且 URL 无查询标记、HTML 第二 origin 端口冲突与占用预检先于 TLS 写入、`instances` 列表与 `settings-link` 按运行码定位、同一浏览器双标签页设置 Cookie 隔离、全局插件保存版本冲突、Trust 双根目录合并、A 实例重启时 B 实例继续服务和会话保持、陈旧运行文件与暂存目录清理；设计见 ADR 0050/0051。
+- 多实例整体回归已由 `settings` 模块覆盖：同一根目录多个临时实例共存且不创建 `instances/` 目录、临时实例通过保存弹窗命名并升格为 profile（重名/格式在弹窗内预检并在服务端兜底重开弹窗，不展开设置分组）、并发创建/目录与权限失败、共享 profile 多实例并发保存、TLS 升格路径改写、10 分钟内可重复打开的设置链接与会话绑定、保存保留链接/保存并重启撤销链接、主服务不监听设置页端口、`settings-link` 按需启动独立设置进程、带 profile 时显式命令行参数覆盖 profile 字段并在设置页标记原值/触发保存二次确认、保存把当前生效值（含命令行覆盖与页面修改）写入 profile 并清除覆盖标记、保存并重启立即失效且只带 profile 重执行（继承工作目录与环境变量）、服务端渲染保存状态且 URL 无查询标记（保存提示位于摘要卡上方）、HTML 第二 origin 端口冲突与占用预检先于 TLS 写入、`instances` 列表与 `settings-link` 按运行码定位、同一浏览器双标签页设置 Cookie 隔离、全局插件保存版本冲突、Trust 双根目录合并、A 实例重启时 B 实例继续服务和会话保持、陈旧运行文件与暂存目录清理；设计见 ADR 0050/0051。
 - 模块级测试的夹具与断言以 `tests/fixtures/README.md` 与各模块 README 为准；旧日期报告和旧合并探针已移除。
 - `format-probe.mjs`、`visual-walkthrough.mjs` 与 `baseline-probe.mjs --profile=109|105` 属于独立/可选验证，按需单独运行，不包含在 `run-all.sh` 中。

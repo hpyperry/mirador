@@ -194,12 +194,12 @@ pub struct RuntimeSnapshot {
     pub effective: EffectiveSettings,
     pub trusted: bool,
     pub security_level: u8,
+    pub listening_tls: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SettingsFlash {
     Saved,
-    Restarting,
 }
 
 #[derive(Clone)]
@@ -207,7 +207,8 @@ pub struct SettingsSession {
     expires: Instant,
     link_hash: String,
     flash: Option<SettingsFlash>,
-    link_revoked: bool,
+    last_seen: Instant,
+    pending_lock: Option<Instant>,
 }
 
 #[derive(Clone)]
@@ -220,10 +221,10 @@ pub struct RuntimeSettings {
     pub save_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunOutcome {
     Stopped,
-    Restart,
+    Restart { profile: Option<String> },
 }
 
 #[derive(Clone)]
@@ -1251,6 +1252,7 @@ pub async fn run(
             effective,
             trusted: trust.trusted,
             security_level: trust.security_level,
+            listening_tls: tls.is_some(),
         })),
         csrf: random_nonce(),
         settings_sessions: Arc::new(Mutex::new(HashMap::new())),
@@ -1263,7 +1265,7 @@ pub async fn run(
         .with_verbose(cli.verbose)
         .with_tls(tls.is_some())
         .with_export_limits(export_max_bytes, cli.export_max_pages, cli.export_max_depth)
-        .with_runtime(runtime)
+        .with_runtime(runtime.clone())
         .with_plugins(plugins);
 
     let mut bound = None;
@@ -1298,27 +1300,23 @@ pub async fn run(
     } else {
         (None, None)
     };
-    let (settings_listener, settings_port) = bind_settings(&cli, port, html_port).await;
     state = state
         .with_html_port(html_port)
-        .with_listen_ports(port, settings_port);
+        .with_listen_ports(port, None);
 
     let app = app(state.clone());
     let html_app = html_listener.as_ref().map(|_| app_static(state.clone()));
-    let settings_app = settings_listener
-        .as_ref()
-        .map(|_| settings_app(state.clone()));
 
     let scheme = if tls.is_some() { "https" } else { "http" };
-    let link_host = match cli.host.as_str() {
-        "0.0.0.0" => "127.0.0.1",
-        "::" => "::1",
-        other => other,
-    };
-    let settings_origin = settings_port
-        .map(|port| format!("{scheme}://{}", format_addr(link_host, port)))
-        .unwrap_or_default();
     let main_origin = format!("{scheme}://{}", format_addr(&cli.host, port));
+    let (effective_snapshot, trusted_snapshot, security_snapshot) = {
+        let snapshot = runtime.snapshot.lock().unwrap();
+        (
+            snapshot.effective.clone(),
+            snapshot.trusted,
+            snapshot.security_level,
+        )
+    };
     let runtime_record = instance::RuntimeRecord {
         code: instance_ctx.code.clone(),
         kind: instance_ctx.kind(),
@@ -1337,8 +1335,13 @@ pub async fn run(
         lock_path: instance_ctx.lock_path.to_string_lossy().to_string(),
         main_origin,
         main_port: port,
-        settings_origin,
-        settings_port,
+        html_port,
+        settings_origin: String::new(),
+        settings_port: None,
+        effective: Some(effective_snapshot),
+        trusted: Some(trusted_snapshot),
+        security_level: Some(security_snapshot),
+        cli_overrides: instance_ctx.cli_overrides(),
     };
     let runtime_guard = match instance::write_runtime(&instance_ctx.base_dir, &runtime_record) {
         Ok(guard) => Some(guard),
@@ -1398,32 +1401,36 @@ pub async fn run(
             }
         });
     }
-    if let (Some(settings_listener), Some(settings_app)) = (settings_listener, settings_app) {
-        let mut rx = shutdown_tx.subscribe();
-        let acceptor = tls.clone();
-        tasks.spawn(async move {
-            if let Some(acceptor) = acceptor {
-                axum::serve(TlsListener::new(settings_listener, acceptor), settings_app)
-                    .with_graceful_shutdown(async move {
-                        let _ = rx.recv().await;
-                    })
-                    .await
-            } else {
-                axum::serve(settings_listener, settings_app)
-                    .with_graceful_shutdown(async move {
-                        let _ = rx.recv().await;
-                    })
-                    .await
-            }
-        });
-    }
-
     let mut restart_requested = false;
+    let mut restart_profile: Option<String> = None;
+    let mut restart_watch = tokio::time::interval(Duration::from_millis(100));
     tokio::select! {
         _ = shutdown_signal() => {
             let _ = shutdown_tx.send(());
         }
         _ = restart_signal.notified() => {
+            restart_requested = true;
+            let _ = shutdown_tx.send(());
+        }
+        _ = async {
+            loop {
+                restart_watch.tick().await;
+                if instance::restart_request_pending(&instance_ctx.base_dir, &instance_ctx.code) {
+                    break;
+                }
+            }
+        } => {
+            restart_profile = instance::take_restart_request(
+                &instance_ctx.base_dir,
+                &instance_ctx.code,
+            )
+            .flatten();
+            let _ = instance::update_runtime_settings_origin(
+                &instance_ctx.base_dir,
+                &instance_ctx.code,
+                "",
+                None,
+            );
             restart_requested = true;
             let _ = shutdown_tx.send(());
         }
@@ -1439,10 +1446,218 @@ pub async fn run(
     }
     drop(runtime_guard);
     Ok(if restart_requested {
-        RunOutcome::Restart
+        RunOutcome::Restart {
+            profile: restart_profile,
+        }
     } else {
         RunOutcome::Stopped
     })
+}
+
+struct SettingsProcessLock {
+    path: PathBuf,
+    file: Option<std::fs::File>,
+}
+
+impl SettingsProcessLock {
+    fn acquire(path: &Path) -> anyhow::Result<Self> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+        file.try_lock()
+            .map_err(|_| anyhow::anyhow!("已有设置页进程在运行"))?;
+        Ok(Self {
+            path: path.to_path_buf(),
+            file: Some(file),
+        })
+    }
+}
+
+impl Drop for SettingsProcessLock {
+    fn drop(&mut self) {
+        self.file.take();
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+pub async fn run_settings_process(
+    base_dir: PathBuf,
+    record: instance::RuntimeRecord,
+    ready_file: PathBuf,
+) -> anyhow::Result<()> {
+    let lock_path = instance::settings_process_lock_path(&base_dir, &record.code);
+    let _process_lock = SettingsProcessLock::acquire(&lock_path)?;
+    let effective = record
+        .effective
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("运行记录缺少当前生效配置"))?;
+    let trusted = record.trusted.unwrap_or(false);
+    let security_level = record.security_level.unwrap_or(0);
+    let root = PathBuf::from(&record.root);
+    let profile_location = match record.kind {
+        instance::InstanceKind::Profile => {
+            let config_dir = record
+                .config_dir
+                .as_ref()
+                .map(PathBuf::from)
+                .ok_or_else(|| anyhow::anyhow!("运行记录缺少 profile 配置目录"))?;
+            Some(instance::InstanceLocation {
+                config_id: record
+                    .config_id
+                    .clone()
+                    .or_else(|| record.profile.clone())
+                    .unwrap_or_else(|| "profile".to_string()),
+                config_dir,
+                profile: record.profile.clone(),
+            })
+        }
+        instance::InstanceKind::Ephemeral => None,
+    };
+    let runtime_ctx = Arc::new(RuntimeContext::new(
+        base_dir.clone(),
+        root.clone(),
+        record.code.clone(),
+        PathBuf::from(&record.lock_path),
+        profile_location.clone(),
+    ));
+    runtime_ctx.set_cli_overrides(record.cli_overrides.clone());
+    let runtime = Arc::new(RuntimeSettings {
+        snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
+            effective: effective.clone(),
+            trusted,
+            security_level,
+            listening_tls: record.main_origin.starts_with("https://"),
+        })),
+        csrf: random_nonce(),
+        settings_sessions: Arc::new(Mutex::new(HashMap::new())),
+        restart: Arc::new(tokio::sync::Notify::new()),
+        instance: runtime_ctx.clone(),
+        save_lock: Arc::new(tokio::sync::Mutex::new(())),
+    });
+    let host = effective.host.clone();
+    let (listener, settings_port) = bind_settings(
+        &host,
+        effective.settings_port,
+        record.main_port,
+        record.html_port,
+    )
+    .await
+    .ok_or_else(|| anyhow::anyhow!("无法绑定设置页端口"))?;
+    let tls_acceptor = match (&effective.tls_cert, &effective.tls_key) {
+        (Some(cert), Some(key)) => Some(load_tls(cert, key)?),
+        _ => None,
+    };
+    let scheme = if tls_acceptor.is_some() {
+        "https"
+    } else {
+        "http"
+    };
+    let link_host = match host.as_str() {
+        "0.0.0.0" => "127.0.0.1",
+        "::" => "::1",
+        other => other,
+    };
+    let settings_origin = format!("{scheme}://{}", format_addr(link_host, settings_port));
+    let max_preview_bytes =
+        crate::cli::parse_size_for(&effective.max_preview, "--max-preview").unwrap_or(0);
+    let export_max_bytes =
+        crate::cli::parse_size_for(&effective.export_max_bytes, "--export-max-bytes").unwrap_or(0);
+    let plugins = Arc::new(PluginHost::load());
+    let state = AppState::new(
+        root,
+        effective.safe,
+        effective.no_search,
+        max_preview_bytes,
+        TrustState::new(trusted, security_level),
+    )
+    .with_verbose(effective.verbose)
+    .with_tls(tls_acceptor.is_some())
+    .with_export_limits(
+        export_max_bytes,
+        effective.export_max_pages,
+        effective.export_max_depth,
+    )
+    .with_listen_ports(record.main_port, Some(settings_port))
+    .with_html_port(record.html_port)
+    .with_runtime(runtime.clone())
+    .with_plugins(plugins);
+
+    let link_path = runtime_ctx.link_path();
+    let cleanup_ctx = runtime_ctx.clone();
+    let generated = settings_link::generate_at_path(&link_path)?;
+    let generated_hash = settings_link::load_active(&link_path).map(|record| record.hash);
+    let _ = instance::update_runtime_settings_origin(
+        &base_dir,
+        &record.code,
+        &settings_origin,
+        Some(settings_port),
+    );
+    let ready_text = format!(
+        "设置页链接：{}\n有效期至：{}（{} 分钟内有效，可重复打开；保存并重启后失效）\n",
+        settings_link::link_url(&settings_origin, &generated.token),
+        generated.expires_label,
+        settings_link::LINK_TTL.as_secs() / 60
+    );
+    if let Some(parent) = ready_file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(&ready_file, ready_text)?;
+
+    let app = settings_app(state);
+    let restart = runtime.restart.clone();
+    let stop_path = instance::settings_stop_path(&base_dir, &record.code);
+    let main_lock = PathBuf::from(&record.lock_path);
+    let expires_unix = generated.expires_unix;
+    let shutdown = async move {
+        let mut tick = tokio::time::interval(Duration::from_millis(150));
+        let mut main_lock_misses = 0;
+        loop {
+            tokio::select! {
+                _ = shutdown_signal() => break,
+                _ = restart.notified() => break,
+                _ = tick.tick() => {
+                    if stop_path.exists() || settings_link::now_unix() >= expires_unix {
+                        break;
+                    }
+                    if instance::runtime_lock_held(&main_lock) {
+                        main_lock_misses = 0;
+                    } else {
+                        main_lock_misses += 1;
+                        if main_lock_misses >= 3 {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    };
+    let result = if let Some(acceptor) = tls_acceptor {
+        axum::serve(TlsListener::new(listener, acceptor), app)
+            .with_graceful_shutdown(shutdown)
+            .await
+    } else {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(shutdown)
+            .await
+    };
+    let _ = std::fs::remove_file(&ready_file);
+    let _ = std::fs::remove_file(instance::settings_stop_path(&base_dir, &record.code));
+    if let Some(expected_hash) = generated_hash.as_deref() {
+        let _ = settings_link::revoke_if_hash(&link_path, expected_hash);
+        let current_link = cleanup_ctx.link_path();
+        if current_link != link_path {
+            let _ = settings_link::revoke_if_hash(&current_link, expected_hash);
+        }
+    }
+    let _ = instance::update_runtime_settings_origin(&base_dir, &record.code, "", None);
+    result?;
+    Ok(())
 }
 
 /// The HTML origin gets its own fixed retry budget: `--port-tries` describes
@@ -1478,13 +1693,12 @@ async fn bind_html(cli: &Cli, main_port: u16) -> (Option<tokio::net::TcpListener
 const SETTINGS_PORT_TRIES: u16 = 10;
 
 async fn bind_settings(
-    cli: &Cli,
+    host: &str,
+    requested: Option<u16>,
     main_port: u16,
     html_port: Option<u16>,
-) -> (Option<tokio::net::TcpListener>, Option<u16>) {
-    let start = cli
-        .settings_port
-        .unwrap_or_else(|| main_port.saturating_add(2));
+) -> Option<(tokio::net::TcpListener, u16)> {
+    let start = requested.unwrap_or_else(|| main_port.saturating_add(2));
     for offset in 0..SETTINGS_PORT_TRIES {
         let Some(port) = start.checked_add(offset) else {
             break;
@@ -1492,20 +1706,16 @@ async fn bind_settings(
         if port == main_port || Some(port) == html_port {
             continue;
         }
-        let addr = format_addr(&cli.host, port);
+        let addr = format_addr(host, port);
         if let Ok(listener) = tokio::net::TcpListener::bind(&addr).await {
             let actual = listener
                 .local_addr()
                 .map(|addr| addr.port())
                 .unwrap_or(port);
-            return (Some(listener), Some(actual));
+            return Some((listener, actual));
         }
     }
-    eprintln!(
-        "warning: 设置页 origin 无法绑定 {}:{} 起 {} 个端口；设置页未启动",
-        cli.host, start, SETTINGS_PORT_TRIES
-    );
-    (None, None)
+    None
 }
 
 fn format_addr(host: &str, port: u16) -> String {
@@ -3106,17 +3316,9 @@ fn settings_session_state(runtime: &RuntimeSettings, headers: &HeaderMap) -> Opt
         return None;
     }
     let link_path = runtime.instance.link_path();
-    match settings_link::load_active(&link_path) {
-        Some(record) => {
-            if record.hash != session.link_hash {
-                return None;
-            }
-        }
-        None => {
-            if !session.link_revoked {
-                return None;
-            }
-        }
+    let record = settings_link::load_active(&link_path)?;
+    if record.hash != session.link_hash {
+        return None;
     }
     let remaining = session.expires.saturating_duration_since(now);
     Some((
@@ -3125,17 +3327,6 @@ fn settings_session_state(runtime: &RuntimeSettings, headers: &HeaderMap) -> Opt
             .unwrap_or(u64::MAX)
             .max(1),
     ))
-}
-
-fn clear_settings_cookie(state: &AppState, runtime: &RuntimeSettings) -> String {
-    let mut cookie = format!(
-        "{}=; Path=/settings; HttpOnly; SameSite=Strict; Max-Age=0",
-        settings_cookie_name(runtime)
-    );
-    if state.tls {
-        cookie.push_str("; Secure");
-    }
-    cookie
 }
 
 fn redirect_see_other(location: &str) -> Response {
@@ -3159,6 +3350,24 @@ fn origin_matches_host(origin: &str, host: &str) -> bool {
 fn form_checkbox(form: &HashMap<String, String>, name: &str) -> bool {
     form.get(name)
         .is_some_and(|value| matches!(value.as_str(), "on" | "1" | "true"))
+}
+
+fn split_size_display(raw: &str) -> (String, String) {
+    let text = raw.trim();
+    if text == "0" {
+        return ("0".to_string(), "B".to_string());
+    }
+    let upper = text.to_ascii_uppercase();
+    for unit in ["K", "M", "G"] {
+        if let Some(number) = upper.strip_suffix(unit) {
+            let original_number = &text[..number.len()];
+            if !original_number.is_empty() && original_number.chars().all(|ch| ch.is_ascii_digit())
+            {
+                return (original_number.to_string(), unit.to_string());
+            }
+        }
+    }
+    (text.to_string(), "B".to_string())
 }
 
 fn settings_from_form(form: &HashMap<String, String>) -> Result<StoredSettings, String> {
@@ -3206,11 +3415,39 @@ fn settings_from_form(form: &HashMap<String, String>) -> Result<StoredSettings, 
     if !root.is_dir() {
         return Err(format!("根目录不是目录：{root_raw}"));
     }
-    let max_preview = text("max_preview");
-    crate::cli::parse_size_for(&max_preview, "--max-preview").map_err(|err| err.to_string())?;
-    let export_max_bytes = text("export_max_bytes");
-    crate::cli::parse_size_for(&export_max_bytes, "--export-max-bytes")
-        .map_err(|err| err.to_string())?;
+    let size_value = |field: &str, flag: &str| -> Result<String, String> {
+        if let Some(raw_value) = form.get(&format!("{field}_value")) {
+            let number = raw_value.trim();
+            if number.is_empty() {
+                return Err(format!("{flag} 不能为空"));
+            }
+            if !number.chars().all(|ch| ch.is_ascii_digit()) {
+                return Err(format!("{flag} 必须是 0 或正整数"));
+            }
+            let unit = form
+                .get(&format!("{field}_unit"))
+                .map(|value| value.trim().to_ascii_uppercase())
+                .unwrap_or_else(|| "B".to_string());
+            if !matches!(unit.as_str(), "B" | "K" | "M" | "G") {
+                return Err(format!("{flag} 单位必须是 B/K/M/G"));
+            }
+            let combined = if number == "0" {
+                "0".to_string()
+            } else if unit == "B" {
+                number.to_string()
+            } else {
+                format!("{number}{unit}")
+            };
+            crate::cli::parse_size_for(&combined, flag).map_err(|err| err.to_string())?;
+            Ok(combined)
+        } else {
+            let raw = text(field);
+            crate::cli::parse_size_for(&raw, flag).map_err(|err| err.to_string())?;
+            Ok(raw)
+        }
+    };
+    let max_preview = size_value("max_preview", "--max-preview")?;
+    let export_max_bytes = size_value("export_max_bytes", "--export-max-bytes")?;
     let export_max_pages: u32 = text("export_max_pages")
         .parse()
         .map_err(|_| "导出最大页数必须是整数".to_string())?;
@@ -3386,6 +3623,13 @@ fn parse_tls_path_field(
         return Err(format!("{label}必须是服务器上的绝对路径"));
     }
     Ok(Some(Some(PathBuf::from(trimmed))))
+}
+
+fn remove_managed_tls_files(dir: &Path) {
+    for name in ["cert.pem", "key.pem", "cert.pem.tmp", "key.pem.tmp"] {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+    let _ = std::fs::remove_dir(dir);
 }
 
 fn resolve_tls_settings(
@@ -3978,7 +4222,7 @@ fn plugin_summary_html(state: &AppState, form: Option<&HashMap<String, String>>)
         "<details class=\"settings-group settings-disclosure settings-plugins\" id=\"settings-plugins\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">插件与能力</span>\
          <span class=\"settings-summary-desc\">核心能力、内容与预览、格式化器的启用状态与开关</span></span>\
-         <span class=\"settings-summary-actions\"><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{help}\" data-tip=\"{help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{help}\" data-tip=\"{help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
          <p class=\"settings-path\">插件开关随设置一起写入，点击“保存”或“保存并重启”后生效；核心能力不可关闭。</p>\
          {core_html}{content_html}{format_html}\
@@ -3991,6 +4235,244 @@ fn plugin_summary_html(state: &AppState, form: Option<&HashMap<String, String>>)
     )
 }
 
+fn host_mode_label(host: &str) -> String {
+    match host {
+        "127.0.0.1" => "仅本机".to_string(),
+        "0.0.0.0" => "对外开放".to_string(),
+        other => other.to_string(),
+    }
+}
+
+struct OverrideDisplay {
+    field: &'static str,
+    original: String,
+}
+
+fn bool_display(value: bool, on: &str, off: &str) -> String {
+    if value { on } else { off }.to_string()
+}
+
+fn build_override_displays(
+    explicit: &std::collections::HashSet<String>,
+    stored: &crate::settings::StoredSettings,
+    effective: &crate::settings::EffectiveSettings,
+    trusted_now: bool,
+    level_now: u8,
+    trust_original: (Option<bool>, Option<u8>),
+) -> Vec<OverrideDisplay> {
+    let has = |name: &str| explicit.contains(name);
+    let mut out = Vec::new();
+    let mut push = |field: &'static str,
+                    _label: &'static str,
+                    active: bool,
+                    _current: String,
+                    original: Option<String>,
+                    equal: bool| {
+        if active && !equal {
+            out.push(OverrideDisplay {
+                field,
+                original: original.unwrap_or_else(|| "未设置（使用默认值）".to_string()),
+            });
+        }
+    };
+    let opt_string = |current: &Option<PathBuf>| {
+        current
+            .as_ref()
+            .map(|path| path.to_string_lossy().to_string())
+    };
+    let equal = stored.host.as_deref() == Some(effective.host.as_str());
+    let current = host_mode_label(&effective.host);
+    let original = stored.host.as_deref().map(host_mode_label);
+    push("host", "监听范围", has("host"), current, original, equal);
+    let current = effective.port.to_string();
+    let original = stored.port.map(|value| value.to_string());
+    push(
+        "port",
+        "监听端口",
+        has("port"),
+        current.clone(),
+        original.clone(),
+        original.as_deref() == Some(current.as_str()),
+    );
+    let current = effective.port_tries.to_string();
+    let original = stored.port_tries.map(|value| value.to_string());
+    push(
+        "port_tries",
+        "端口回退次数",
+        has("port_tries"),
+        current.clone(),
+        original.clone(),
+        original.as_deref() == Some(current.as_str()),
+    );
+    let current = effective
+        .html_port
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "自动".to_string());
+    let original = stored
+        .html_port
+        .map(|value| value.to_string())
+        .or_else(|| Some("自动".to_string()));
+    let equal = effective.html_port == stored.html_port;
+    push(
+        "html_port",
+        "HTML 第二 origin 端口",
+        has("html_port"),
+        current,
+        original,
+        equal,
+    );
+    let current = effective
+        .settings_port
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "自动".to_string());
+    let original = stored
+        .settings_port
+        .map(|value| value.to_string())
+        .or_else(|| Some("自动".to_string()));
+    let equal = effective.settings_port == stored.settings_port;
+    push(
+        "settings_port",
+        "设置页端口",
+        has("settings_port"),
+        current,
+        original,
+        equal,
+    );
+    let current = effective.root.to_string_lossy().to_string();
+    let original = stored.root.clone();
+    let equal = original.as_deref() == Some(current.as_str());
+    push("root", "根目录", has("root"), current, original, equal);
+    let current = bool_display(effective.safe, "开启", "关闭");
+    let original = stored.safe.map(|value| bool_display(value, "开启", "关闭"));
+    push(
+        "safe",
+        "安全模式",
+        has("safe"),
+        current.clone(),
+        original.clone(),
+        original.as_deref() == Some(current.as_str()),
+    );
+    let current = effective.max_preview.clone();
+    let original = stored.max_preview.clone();
+    let equal = original.as_deref() == Some(current.as_str());
+    push(
+        "max_preview",
+        "预览上限",
+        has("max_preview"),
+        current,
+        original,
+        equal,
+    );
+    let current = bool_display(effective.no_search, "开启", "关闭");
+    let original = stored
+        .no_search
+        .map(|value| bool_display(value, "开启", "关闭"));
+    push(
+        "no_search",
+        "关闭搜索",
+        has("no_search"),
+        current.clone(),
+        original.clone(),
+        original.as_deref() == Some(current.as_str()),
+    );
+    let current = effective.export_max_bytes.clone();
+    let original = stored.export_max_bytes.clone();
+    let equal = original.as_deref() == Some(current.as_str());
+    push(
+        "export_max_bytes",
+        "导出资源上限",
+        has("export_max_bytes"),
+        current,
+        original,
+        equal,
+    );
+    let current = effective.export_max_pages.to_string();
+    let original = stored.export_max_pages.map(|value| value.to_string());
+    push(
+        "export_max_pages",
+        "导出最大页数",
+        has("export_max_pages"),
+        current.clone(),
+        original.clone(),
+        original.as_deref() == Some(current.as_str()),
+    );
+    let current = effective.export_max_depth.to_string();
+    let original = stored.export_max_depth.map(|value| value.to_string());
+    push(
+        "export_max_depth",
+        "导出最大深度",
+        has("export_max_depth"),
+        current.clone(),
+        original.clone(),
+        original.as_deref() == Some(current.as_str()),
+    );
+    let current = effective
+        .tls_cert
+        .as_ref()
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_else(|| "未配置".to_string());
+    let original = stored.tls_cert.clone();
+    let equal = stored.tls_cert.as_deref() == opt_string(&effective.tls_cert).as_deref();
+    push(
+        "tls_cert",
+        "TLS 证书",
+        has("tls_cert"),
+        current,
+        original,
+        equal,
+    );
+    let current = effective
+        .tls_key
+        .as_ref()
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_else(|| "未配置".to_string());
+    let original = stored.tls_key.clone();
+    let equal = stored.tls_key.as_deref() == opt_string(&effective.tls_key).as_deref();
+    push(
+        "tls_key",
+        "TLS 私钥",
+        has("tls_key"),
+        current,
+        original,
+        equal,
+    );
+    let current = bool_display(effective.verbose, "开启", "关闭");
+    let original = stored
+        .verbose
+        .map(|value| bool_display(value, "开启", "关闭"));
+    push(
+        "verbose",
+        "请求日志",
+        has("verbose"),
+        current.clone(),
+        original.clone(),
+        original.as_deref() == Some(current.as_str()),
+    );
+    let current = bool_display(trusted_now, "信任", "不信任");
+    let original = trust_original
+        .0
+        .map(|value| bool_display(value, "信任", "不信任"));
+    push(
+        "trusted",
+        "信任当前根目录",
+        has("trust") || has("untrusted"),
+        current.clone(),
+        original.clone(),
+        original.as_deref() == Some(current.as_str()),
+    );
+    let current = level_now.to_string();
+    let original = trust_original.1.map(|value| value.to_string());
+    push(
+        "security_level",
+        "安全级别",
+        has("security_level"),
+        current.clone(),
+        original.clone(),
+        original.as_deref() == Some(current.as_str()),
+    );
+    out
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn render_settings_page(
     state: &AppState,
@@ -4000,6 +4482,7 @@ async fn render_settings_page(
     form: Option<&HashMap<String, String>>,
     error: Option<&str>,
     dialog_error: Option<&str>,
+    confirm_error: Option<&str>,
     status: StatusCode,
 ) -> Response {
     let snapshot = runtime.snapshot.lock().unwrap().clone();
@@ -4025,7 +4508,13 @@ async fn render_settings_page(
     let root = value("root", effective.root.to_string_lossy().to_string());
     let profile_name_value = value("profile_name", String::new());
     let max_preview = value("max_preview", effective.max_preview.clone());
+    let (max_preview_default_value, max_preview_default_unit) = split_size_display(&max_preview);
+    let max_preview_value = value("max_preview_value", max_preview_default_value);
+    let max_preview_unit = value("max_preview_unit", max_preview_default_unit);
     let export_max_bytes = value("export_max_bytes", effective.export_max_bytes.clone());
+    let (export_default_value, export_default_unit) = split_size_display(&export_max_bytes);
+    let export_max_bytes_value = value("export_max_bytes_value", export_default_value);
+    let export_max_bytes_unit = value("export_max_bytes_unit", export_default_unit);
     let export_max_pages = value("export_max_pages", effective.export_max_pages.to_string());
     let export_max_depth = value("export_max_depth", effective.export_max_depth.to_string());
     let tls_clear = settings_checked(form, "tls_clear", false);
@@ -4045,11 +4534,30 @@ async fn render_settings_page(
             .map(|path| path.to_string_lossy().to_string())
             .unwrap_or_default(),
     );
-    let current_tls = match (&effective.tls_cert, &effective.tls_key) {
-        (Some(cert), Some(key)) => {
-            format!("已配置：证书 {}，私钥 {}", cert.display(), key.display())
+    let tls_configured = effective.tls_cert.is_some() && effective.tls_key.is_some();
+    let current_tls = match (
+        &effective.tls_cert,
+        &effective.tls_key,
+        snapshot.listening_tls,
+    ) {
+        (Some(cert), Some(key), true) => format!(
+            "当前监听：HTTPS。已配置证书 {}，私钥 {}。",
+            cert.display(),
+            key.display()
+        ),
+        (Some(_), Some(_), false) => {
+            "当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。".to_string()
         }
-        _ => "未配置 TLS（当前为 HTTP）。".to_string(),
+        (_, _, true) => "当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。".to_string(),
+        (_, _, false) => "当前监听：HTTP。未配置 TLS。".to_string(),
+    };
+    let tls_clear_label = if tls_configured {
+        format!(
+            "<label class=\"settings-check\"><input type=\"checkbox\" name=\"tls_clear\"{}><span>移除 TLS 配置（改回 HTTP）</span></label>",
+            if tls_clear { " checked" } else { "" }
+        )
+    } else {
+        String::new()
     };
     let safe = settings_checked(form, "safe", effective.safe);
     let no_search = settings_checked(form, "no_search", effective.no_search);
@@ -4077,8 +4585,6 @@ async fn render_settings_page(
             "<p class=\"source-note source-notice settings-error\" role=\"alert\">{}</p>",
             escape_html(error)
         )
-    } else if flash == Some(SettingsFlash::Restarting) {
-        "<p class=\"source-note source-notice settings-restart\" id=\"settings-restart-status\" role=\"status\">正在重启服务…如果修改了监听地址或端口，请使用新地址访问。</p>".to_string()
     } else if flash == Some(SettingsFlash::Saved) {
         "<p class=\"source-note source-notice settings-saved\" id=\"settings-saved-status\" role=\"status\">设置已保存，尚未重启；点击“保存并重启”后生效。</p>".to_string()
     } else {
@@ -4097,8 +4603,14 @@ async fn render_settings_page(
         settings_port.clone()
     };
     let service_help = format!(
-        "当前值：监听 {}:{}；端口回退 {} 次；HTML 第二 origin 端口 {}；设置页端口 {}；根目录 {}。",
-        host, port, port_tries, html_port_info, settings_port_info, root
+        "当前值：监听范围 {}（{}:{}）；端口回退 {} 次；HTML 第二 origin 端口 {}；设置页端口 {}；根目录 {}。",
+        host_mode_label(&host),
+        host,
+        port,
+        port_tries,
+        html_port_info,
+        settings_port_info,
+        root
     );
     let content_help = format!(
         "当前值：安全模式{}；预览上限 {}；搜索{}；当前根目录{}；安全级别 {}。",
@@ -4122,7 +4634,213 @@ async fn render_settings_page(
         },
         if verbose { "开启" } else { "关闭" }
     );
-    let ephemeral = runtime.instance.profile_location().is_none();
+    let instance_ctx = &runtime.instance;
+    let profile_location = instance_ctx.profile_location();
+    let host_local = selected(host == "127.0.0.1");
+    let host_all = selected(host == "0.0.0.0");
+    let host_custom_option = if host != "127.0.0.1" && host != "0.0.0.0" {
+        format!(
+            "<option value=\"{}\" selected>当前命令行值（{}）</option>",
+            escape_html(&host),
+            escape_html(&host)
+        )
+    } else {
+        String::new()
+    };
+    let ephemeral = profile_location.is_none();
+    let stored_profile = profile_location
+        .as_ref()
+        .map(|location| settings::load_stored_from(&location.settings_path()))
+        .unwrap_or_default();
+    let explicit_overrides: std::collections::HashSet<String> =
+        instance_ctx.cli_overrides().into_iter().collect();
+    let trust_baseline = trust::stored_for_root(&state.root);
+    let override_displays = if ephemeral {
+        Vec::new()
+    } else {
+        build_override_displays(
+            &explicit_overrides,
+            &stored_profile,
+            effective,
+            snapshot.trusted,
+            snapshot.security_level,
+            trust_baseline,
+        )
+    };
+    let mark_for = |field: &str| -> String {
+        override_displays
+            .iter()
+            .find(|entry| entry.field == field)
+            .map(|entry| {
+                format!(
+                    "<span class=\"settings-override-mark\" data-override-field=\"{}\">命令行覆盖 · 原配置值：{}</span>",
+                    entry.field,
+                    escape_html(&entry.original)
+                )
+            })
+            .unwrap_or_default()
+    };
+    let mark_host = mark_for("host");
+    let mark_port = mark_for("port");
+    let mark_port_tries = mark_for("port_tries");
+    let mark_html_port = mark_for("html_port");
+    let mark_settings_port = mark_for("settings_port");
+    let mark_root = mark_for("root");
+    let mark_safe = mark_for("safe");
+    let mark_max_preview = mark_for("max_preview");
+    let mark_no_search = mark_for("no_search");
+    let mark_trusted = mark_for("trusted");
+    let mark_security_level = mark_for("security_level");
+    let mark_export_max_bytes = mark_for("export_max_bytes");
+    let mark_export_max_pages = mark_for("export_max_pages");
+    let mark_export_max_depth = mark_for("export_max_depth");
+    let mark_tls_cert = mark_for("tls_cert");
+    let mark_tls_key = mark_for("tls_key");
+    let mark_verbose = mark_for("verbose");
+    let override_notice = if override_displays.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<p class=\"source-note source-notice settings-override-notice\" id=\"settings-override-notice\" role=\"status\">当前有 {} 项设置被命令行参数覆盖；保存后将把当前生效值写入 Profile 配置。</p>",
+            override_displays.len()
+        )
+    };
+    let mut baseline_map: std::collections::BTreeMap<String, String> =
+        std::collections::BTreeMap::new();
+    if profile_location.is_some() {
+        let bool_text = |value: bool| if value { "true" } else { "false" }.to_string();
+        baseline_map.insert(
+            "host".to_string(),
+            stored_profile
+                .host
+                .clone()
+                .unwrap_or_else(|| effective.host.clone()),
+        );
+        baseline_map.insert(
+            "port".to_string(),
+            stored_profile
+                .port
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| effective.port.to_string()),
+        );
+        baseline_map.insert(
+            "port_tries".to_string(),
+            stored_profile
+                .port_tries
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| effective.port_tries.to_string()),
+        );
+        baseline_map.insert(
+            "html_port".to_string(),
+            stored_profile
+                .html_port
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+        );
+        baseline_map.insert(
+            "settings_port".to_string(),
+            stored_profile
+                .settings_port
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+        );
+        baseline_map.insert(
+            "root".to_string(),
+            stored_profile
+                .root
+                .clone()
+                .unwrap_or_else(|| effective.root.to_string_lossy().to_string()),
+        );
+        baseline_map.insert(
+            "safe".to_string(),
+            bool_text(stored_profile.safe.unwrap_or(effective.safe)),
+        );
+        baseline_map.insert(
+            "max_preview".to_string(),
+            stored_profile
+                .max_preview
+                .clone()
+                .unwrap_or_else(|| effective.max_preview.clone()),
+        );
+        baseline_map.insert(
+            "export_max_bytes".to_string(),
+            stored_profile
+                .export_max_bytes
+                .clone()
+                .unwrap_or_else(|| effective.export_max_bytes.clone()),
+        );
+        baseline_map.insert(
+            "export_max_pages".to_string(),
+            stored_profile
+                .export_max_pages
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| effective.export_max_pages.to_string()),
+        );
+        baseline_map.insert(
+            "export_max_depth".to_string(),
+            stored_profile
+                .export_max_depth
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| effective.export_max_depth.to_string()),
+        );
+        baseline_map.insert(
+            "no_search".to_string(),
+            bool_text(stored_profile.no_search.unwrap_or(effective.no_search)),
+        );
+        baseline_map.insert(
+            "tls_cert_path".to_string(),
+            stored_profile.tls_cert.clone().unwrap_or_default(),
+        );
+        baseline_map.insert(
+            "tls_key_path".to_string(),
+            stored_profile.tls_key.clone().unwrap_or_default(),
+        );
+        baseline_map.insert(
+            "verbose".to_string(),
+            bool_text(stored_profile.verbose.unwrap_or(effective.verbose)),
+        );
+        baseline_map.insert(
+            "trusted".to_string(),
+            bool_text(trust_baseline.0.unwrap_or(false)),
+        );
+        baseline_map.insert(
+            "security_level".to_string(),
+            trust_baseline.1.unwrap_or(0).to_string(),
+        );
+    }
+    let baseline_json =
+        escape_html(&serde_json::to_string(&baseline_map).unwrap_or_else(|_| "{}".to_string()));
+    let confirm_action = match form.and_then(|form| form.get("action")).map(String::as_str) {
+        Some("restart") => "restart",
+        _ => "save",
+    };
+    let confirm_open_attr = if confirm_error.is_some() {
+        format!(" data-open-confirm=\"1\" data-confirm-action=\"{confirm_action}\"")
+    } else {
+        String::new()
+    };
+    let confirm_error_hidden = if confirm_error.is_some() {
+        ""
+    } else {
+        " hidden"
+    };
+    let confirm_error_text = escape_html(confirm_error.unwrap_or(""));
+    let confirm_dialog = format!(
+        "<dialog class=\"settings-profile-dialog settings-confirm-dialog\" id=\"settings-confirm-dialog\" aria-labelledby=\"settings-confirm-title\"{confirm_open_attr}>\
+         <form class=\"settings-profile-form\" id=\"settings-confirm-form\" method=\"dialog\">\
+         <div class=\"settings-profile-head\"><span class=\"settings-profile-icon\">{icon}</span>\
+         <div class=\"settings-profile-heading\"><h2 class=\"settings-profile-title\" id=\"settings-confirm-title\">确认保存设置</h2>\
+         <p class=\"settings-profile-desc\" id=\"settings-confirm-desc\">确认后立即写入 Profile。</p></div></div>\
+         <div class=\"settings-confirm-groups\" id=\"settings-confirm-changes-list\"></div>\
+         <p class=\"settings-profile-error\" id=\"settings-confirm-error\" role=\"alert\"{confirm_error_hidden}>{confirm_error_text}</p>\
+         <div class=\"settings-profile-actions\"><button class=\"action\" type=\"button\" id=\"settings-confirm-cancel\">取消</button>\
+         <button class=\"action primary\" type=\"button\" id=\"settings-confirm-confirm\">确认保存</button></div>\
+         </form></dialog>",
+        confirm_open_attr = confirm_open_attr,
+        icon = icon("description"),
+        confirm_error_hidden = confirm_error_hidden,
+        confirm_error_text = confirm_error_text,
+    );
     let profile_dialog = if ephemeral {
         let dialog_error_text = dialog_error.unwrap_or("");
         let dialog_error_hidden = if dialog_error.is_some() {
@@ -4148,12 +4866,12 @@ async fn render_settings_page(
             "<dialog class=\"settings-profile-dialog\" id=\"settings-profile-dialog\" aria-labelledby=\"settings-profile-title\"{dialog_open_attr}>\
              <form class=\"settings-profile-form\" id=\"settings-profile-form\" method=\"dialog\">\
              <div class=\"settings-profile-head\"><span class=\"settings-profile-icon\">{icon}</span>\
-             <div class=\"settings-profile-heading\"><h2 class=\"settings-profile-title\" id=\"settings-profile-title\">保存为持久 profile</h2>\
-             <p class=\"settings-profile-desc\">当前是临时实例，配置只保存在内存。输入 profile 名称后会创建共享配置，并在后续保存或重启时继续使用。</p></div></div>\
+             <div class=\"settings-profile-heading\"><h2 class=\"settings-profile-title\" id=\"settings-profile-title\">保存为持久 Profile</h2>\
+             <p class=\"settings-profile-desc\">当前实例为临时模式，配置仅保存在内存中。设置名称后将创建共享 Profile，用于后续启动与保存。</p></div></div>\
              <label class=\"settings-field settings-profile-field\"><span>profile 名称</span>\
              <input id=\"settings-profile-input\" value=\"{value}\" maxlength=\"64\" placeholder=\"例如 team-a\" autocomplete=\"off\" spellcheck=\"false\"></label>\
              <p class=\"settings-profile-error\" id=\"settings-profile-error\" role=\"alert\"{dialog_error_hidden}>{dialog_error_text}</p>\
-             <p class=\"settings-profile-hint\">只能包含字母、数字、-、_、.，不能以 . 结尾或使用系统保留名，也不能与已有 profile 重名。</p>\
+             <p class=\"settings-profile-hint\">名称仅支持字母、数字、-、_、.，长度不超过 64；不能以 . 结尾或使用系统保留名，且不得与已有 Profile 重名。</p>\
              <div class=\"settings-profile-actions\"><button class=\"action\" type=\"button\" id=\"settings-profile-cancel\">取消</button>\
              <button class=\"action primary\" type=\"button\" id=\"settings-profile-confirm\">{confirm_label}</button></div>\
              </form></dialog>",
@@ -4168,68 +4886,79 @@ async fn render_settings_page(
         String::new()
     };
     let form_html = format!(
-        "{notice}<form class=\"settings-form\" method=\"post\" enctype=\"multipart/form-data\" action=\"/settings?__mirador=settings\">{csrf}\
+        "<form class=\"settings-form\" method=\"post\" enctype=\"multipart/form-data\" action=\"/settings?__mirador=settings\">{csrf}\
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">服务</span>\
          <span class=\"settings-summary-desc\">监听地址、端口、HTML 第二 origin 与根目录</span></span>\
-         <span class=\"settings-summary-actions\"><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{service_help}\" data-tip=\"{service_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{service_help}\" data-tip=\"{service_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
-         <label class=\"settings-field\"><span>监听地址</span><input name=\"host\" value=\"{host}\" required></label>\
-         <label class=\"settings-field\"><span>监听端口</span><input name=\"port\" type=\"number\" min=\"0\" max=\"65535\" value=\"{port}\" required></label>\
-         <label class=\"settings-field\"><span>端口回退次数</span><input name=\"port_tries\" type=\"number\" min=\"0\" max=\"65535\" value=\"{port_tries}\" required></label>\
-         <label class=\"settings-field\"><span>HTML 第二 origin 端口</span><input name=\"html_port\" type=\"number\" min=\"0\" max=\"65535\" value=\"{html_port}\" placeholder=\"留空自动\"></label>\
-         <label class=\"settings-field\"><span>设置页端口</span><input name=\"settings_port\" type=\"number\" min=\"0\" max=\"65535\" value=\"{settings_port}\" placeholder=\"留空自动\"></label>\
-         <label class=\"settings-field\"><span>根目录（实例定位，只读）</span><input name=\"root\" value=\"{root}\" readonly required></label>\
+         <label class=\"settings-field\"><span>监听范围{mark_host}</span>\
+         <select name=\"host\" required>\
+         <option value=\"127.0.0.1\"{host_local}>仅本机（127.0.0.1）</option>\
+         <option value=\"0.0.0.0\"{host_all}>对外开放（0.0.0.0，局域网可访问）</option>\
+         {host_custom_option}</select></label>\
+         <label class=\"settings-field\"><span>监听端口{mark_port}</span><input name=\"port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port}\" required></label>\
+         <label class=\"settings-field\"><span>端口回退次数{mark_port_tries}</span><input name=\"port_tries\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port_tries}\" required></label>\
+         <label class=\"settings-field\"><span>HTML 第二 origin 端口{mark_html_port}</span><input name=\"html_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{html_port}\" placeholder=\"留空自动\"></label>\
+         <label class=\"settings-field\"><span>设置页端口{mark_settings_port}</span><input name=\"settings_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{settings_port}\" placeholder=\"留空自动\"></label>\
+         <label class=\"settings-field\"><span>根目录（实例定位，只读）{mark_root}</span><input name=\"root\" value=\"{root}\" readonly required></label>\
          </div></details>\
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">内容与预览</span>\
          <span class=\"settings-summary-desc\">安全模式、预览上限、搜索、Trust 与安全级别</span></span>\
-         <span class=\"settings-summary-actions\"><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{content_help}\" data-tip=\"{content_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{content_help}\" data-tip=\"{content_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
-         <label class=\"settings-check\"><input type=\"checkbox\" name=\"safe\"{safe}><span>安全模式（只预览 Markdown、图片与 HTML 源码）</span></label>\
-         <label class=\"settings-field\"><span>预览上限（max-preview）</span><input name=\"max_preview\" value=\"{max_preview}\" required></label>\
-         <label class=\"settings-check\"><input type=\"checkbox\" name=\"no_search\"{no_search}><span>关闭搜索</span></label>\
-         <label class=\"settings-check\"><input type=\"checkbox\" name=\"trusted\"{trusted}><span>信任当前根目录</span></label>\
-         <label class=\"settings-field\"><span>安全级别（0–3）</span><select name=\"security_level\">\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"safe\"{safe}><span>安全模式（只预览 Markdown、图片与 HTML 源码）{mark_safe}</span></label>\
+         <label class=\"settings-field\"><span>预览上限（max-preview）{mark_max_preview}</span>\
+         <input type=\"hidden\" name=\"max_preview\" value=\"{max_preview}\" data-label=\"预览上限（max-preview）\">\
+         <div class=\"settings-size-field\"><input name=\"max_preview_value\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{max_preview_value}\" aria-label=\"预览上限数值\" required>\
+         <select name=\"max_preview_unit\" aria-label=\"预览上限单位\"><option value=\"B\"{max_unit_b}>字节</option><option value=\"K\"{max_unit_k}>KB</option><option value=\"M\"{max_unit_m}>MB</option><option value=\"G\"{max_unit_g}>GB</option></select></div></label>\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"no_search\"{no_search}><span>关闭搜索{mark_no_search}</span></label>\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"trusted\"{trusted}><span>信任当前根目录{mark_trusted}</span></label>\
+         <label class=\"settings-field\"><span>安全级别（0–3）{mark_security_level}</span><select name=\"security_level\">\
          <option value=\"0\"{sel0}>0 · Strict</option><option value=\"1\"{sel1}>1 · HTTP</option>\
          <option value=\"2\"{sel2}>2 · Disable</option><option value=\"3\"{sel3}>3 · localhost HTTP</option></select></label>\
          </div></details>\
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">导出</span>\
          <span class=\"settings-summary-desc\">单文件 HTML 与离线包资源上限、页数与深度</span></span>\
-         <span class=\"settings-summary-actions\"><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{export_help}\" data-tip=\"{export_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{export_help}\" data-tip=\"{export_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
-         <label class=\"settings-field\"><span>导出资源上限</span><input name=\"export_max_bytes\" value=\"{export_max_bytes}\" required></label>\
-         <label class=\"settings-field\"><span>导出最大页数</span><input name=\"export_max_pages\" type=\"number\" min=\"0\" value=\"{export_max_pages}\" required></label>\
-         <label class=\"settings-field\"><span>导出最大深度</span><input name=\"export_max_depth\" type=\"number\" min=\"0\" value=\"{export_max_depth}\" required></label>\
+         <label class=\"settings-field\"><span>导出资源上限{mark_export_max_bytes}</span>\
+         <input type=\"hidden\" name=\"export_max_bytes\" value=\"{export_max_bytes}\" data-label=\"导出资源上限\">\
+         <div class=\"settings-size-field\"><input name=\"export_max_bytes_value\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{export_max_bytes_value}\" aria-label=\"导出资源上限数值\" required>\
+         <select name=\"export_max_bytes_unit\" aria-label=\"导出资源上限单位\"><option value=\"B\"{export_unit_b}>字节</option><option value=\"K\"{export_unit_k}>KB</option><option value=\"M\"{export_unit_m}>MB</option><option value=\"G\"{export_unit_g}>GB</option></select></div></label>\
+         <label class=\"settings-field\"><span>导出最大页数{mark_export_max_pages}</span><input name=\"export_max_pages\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{export_max_pages}\" required></label>\
+         <label class=\"settings-field\"><span>导出最大深度{mark_export_max_depth}</span><input name=\"export_max_depth\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{export_max_depth}\" required></label>\
          </div></details>\
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">TLS 与诊断</span>\
          <span class=\"settings-summary-desc\">HTTPS 证书与私钥、移除 TLS、请求日志</span></span>\
-         <span class=\"settings-summary-actions\"><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{tls_help}\" data-tip=\"{tls_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{tls_help}\" data-tip=\"{tls_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
          <p class=\"settings-path\">{current_tls}</p>\
-         <div class=\"settings-field\"><span>TLS 证书服务器路径</span><div class=\"path-picker\">\
+         <div class=\"settings-field\"><span>TLS 证书服务器路径{mark_tls_cert}</span><div class=\"path-picker\">\
          <input class=\"path-picker-input\" name=\"tls_cert_path\" value=\"{tls_cert_path}\" placeholder=\"/path/to/cert.crt\" autocomplete=\"off\" spellcheck=\"false\">\
          <label class=\"path-picker-button\" title=\"选择本机证书文件上传\"><span class=\"path-picker-label\">选择文件</span>\
          <input class=\"path-picker-file\" type=\"file\" name=\"tls_cert_file\" accept=\".crt,.pem,.cer,application/x-pem-file\" aria-label=\"上传 TLS 证书\"></label>\
          </div></div>\
-         <div class=\"settings-field\"><span>TLS 私钥服务器路径</span><div class=\"path-picker\">\
+         <div class=\"settings-field\"><span>TLS 私钥服务器路径{mark_tls_key}</span><div class=\"path-picker\">\
          <input class=\"path-picker-input\" name=\"tls_key_path\" value=\"{tls_key_path}\" placeholder=\"/path/to/key.key\" autocomplete=\"off\" spellcheck=\"false\">\
          <label class=\"path-picker-button\" title=\"选择本机私钥文件上传\"><span class=\"path-picker-label\">选择文件</span>\
          <input class=\"path-picker-file\" type=\"file\" name=\"tls_key_file\" accept=\".key,.pem,application/x-pem-file\" aria-label=\"上传 TLS 私钥\"></label>\
          </div></div>\
          <p class=\"settings-path\">可手动填写服务器绝对路径，或点击“选择文件”上传到当前实例配置目录的 <code>tls/</code>；同时提供时上传文件优先。</p>\
-         <label class=\"settings-check\"><input type=\"checkbox\" name=\"tls_clear\"{tls_clear}><span>移除 TLS 配置（改回 HTTP）</span></label>\
-         <label class=\"settings-check\"><input type=\"checkbox\" name=\"verbose\"{verbose}><span>输出请求日志</span></label>\
+         {tls_clear_label}\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"verbose\"{verbose}><span>输出请求日志{mark_verbose}</span></label>\
          </div></details>\
          {plugin_section}\
          <div class=\"settings-actions\">\
          <button class=\"action\" type=\"submit\" name=\"action\" value=\"save\">保存</button>\
          <button class=\"action primary\" type=\"submit\" name=\"action\" value=\"restart\">保存并重启</button></div></form>",
-        notice = notice,
         csrf = csrf,
-        host = escape_html(&host),
+        host_local = host_local,
+        host_all = host_all,
+        host_custom_option = host_custom_option,
         port = escape_html(&port),
         port_tries = escape_html(&port_tries),
         html_port = escape_html(&html_port),
@@ -4240,6 +4969,16 @@ async fn render_settings_page(
         export_help = escape_html(&export_help),
         tls_help = escape_html(&tls_help),
         max_preview = escape_html(&max_preview),
+        max_preview_value = escape_html(&max_preview_value),
+        max_unit_b = selected(max_preview_unit == "B"),
+        max_unit_k = selected(max_preview_unit == "K"),
+        max_unit_m = selected(max_preview_unit == "M"),
+        max_unit_g = selected(max_preview_unit == "G"),
+        export_max_bytes_value = escape_html(&export_max_bytes_value),
+        export_unit_b = selected(export_max_bytes_unit == "B"),
+        export_unit_k = selected(export_max_bytes_unit == "K"),
+        export_unit_m = selected(export_max_bytes_unit == "M"),
+        export_unit_g = selected(export_max_bytes_unit == "G"),
         safe = checked(safe),
         no_search = checked(no_search),
         trusted = checked(trusted),
@@ -4254,17 +4993,27 @@ async fn render_settings_page(
         tls_cert_path = escape_html(&tls_cert_path),
         tls_key_path = escape_html(&tls_key_path),
         chevron = chevron,
-        tls_clear = checked(tls_clear),
+        tls_clear_label = tls_clear_label,
         verbose = checked(verbose),
-        plugin_section = plugin_summary_html(state, form)
+        plugin_section = plugin_summary_html(state, form),
+        mark_host = mark_host,
+        mark_port = mark_port,
+        mark_port_tries = mark_port_tries,
+        mark_html_port = mark_html_port,
+        mark_settings_port = mark_settings_port,
+        mark_root = mark_root,
+        mark_safe = mark_safe,
+        mark_max_preview = mark_max_preview,
+        mark_no_search = mark_no_search,
+        mark_trusted = mark_trusted,
+        mark_security_level = mark_security_level,
+        mark_export_max_bytes = mark_export_max_bytes,
+        mark_export_max_pages = mark_export_max_pages,
+        mark_export_max_depth = mark_export_max_depth,
+        mark_tls_cert = mark_tls_cert,
+        mark_tls_key = mark_tls_key,
+        mark_verbose = mark_verbose
     );
-    let restarting_attr = if flash == Some(SettingsFlash::Restarting) {
-        " data-restarting=\"1\""
-    } else {
-        ""
-    };
-    let instance_ctx = &runtime.instance;
-    let profile_location = instance_ctx.profile_location();
     let copy_icon = icon("copy");
     let current_panel = match &profile_location {
         Some(location) => {
@@ -4345,9 +5094,10 @@ async fn render_settings_page(
     );
     let instance_kind_attr = if ephemeral { "ephemeral" } else { "profile" };
     let body = format!(
-        "<div class=\"content-card settings-standalone-card\" id=\"settings-page\"{restarting_attr} data-session-ms=\"{session_ms}\" data-instance-kind=\"{instance_kind_attr}\">\
+        "<div class=\"content-card settings-standalone-card\" id=\"settings-page\" data-session-ms=\"{session_ms}\" data-instance-kind=\"{instance_kind_attr}\">\
          <header class=\"settings-standalone-head\"><h1>设置</h1></header>\
-         {config_banner}{form_html}{profile_dialog}</div>"
+         {notice}{override_notice}{config_banner}{form_html}{profile_dialog}\
+         <input type=\"hidden\" id=\"settings-profile-baseline\" value=\"{baseline_json}\">{confirm_dialog}</div>"
     );
     settings_document(state, status, body, false).await
 }
@@ -4479,7 +5229,8 @@ async fn settings_page(
                     expires: now + Duration::from_secs(remaining),
                     link_hash: record.hash,
                     flash: None,
-                    link_revoked: false,
+                    last_seen: now,
+                    pending_lock: None,
                 },
             );
         }
@@ -4506,10 +5257,7 @@ async fn settings_page(
         }
         return settings_session_ended_page(
             &state,
-            &format!(
-                "设置会话已失效或尚未通过设置链接打开，请重新运行 mirador settings-link {} 生成新链接。",
-                runtime.instance.code
-            ),
+            "设置会话已失效或服务已重启，请重新运行 mirador settings-link <新运行码> 生成新链接。",
         )
         .await;
     };
@@ -4546,8 +5294,14 @@ async fn settings_page(
     let flash = {
         let mut sessions = runtime.settings_sessions.lock().unwrap();
         match sessions.get_mut(&session_token) {
-            Some(session) if session.flash == Some(SettingsFlash::Saved) => session.flash.take(),
-            Some(session) => session.flash,
+            Some(session) => {
+                session.last_seen = Instant::now();
+                if session.flash == Some(SettingsFlash::Saved) {
+                    session.flash.take()
+                } else {
+                    session.flash
+                }
+            }
             None => None,
         }
     };
@@ -4556,6 +5310,7 @@ async fn settings_page(
         &runtime,
         session_ms,
         flash,
+        None,
         None,
         None,
         None,
@@ -4584,15 +5339,36 @@ async fn settings_lock(
     if let Some(runtime) = runtime.as_ref()
         && let Some(token) = session_cookie(runtime, &headers)
     {
-        runtime.settings_sessions.lock().unwrap().remove(token);
+        let token = token.to_string();
+        let now = Instant::now();
+        let mut schedule = false;
+        {
+            let mut sessions = runtime.settings_sessions.lock().unwrap();
+            if let Some(session) = sessions.get_mut(&token) {
+                // A reload sends pagehide after the new document may already have
+                // touched the session; ignore locks for a freshly seen session.
+                if now.saturating_duration_since(session.last_seen) >= Duration::from_millis(150) {
+                    session.pending_lock = Some(now);
+                    schedule = true;
+                }
+            }
+        }
+        if schedule {
+            let runtime = runtime.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let mut sessions = runtime.settings_sessions.lock().unwrap();
+                if let Some(session) = sessions.get(&token)
+                    && session.pending_lock == Some(now)
+                    && session.last_seen <= now
+                {
+                    sessions.remove(&token);
+                }
+            });
+        }
     }
-    let clear_cookie = runtime
-        .as_ref()
-        .map(|runtime| clear_settings_cookie(&state, runtime))
-        .unwrap_or_default();
     Response::builder()
         .status(StatusCode::NO_CONTENT)
-        .header(header::SET_COOKIE, clear_cookie)
         .header(header::CACHE_CONTROL, "no-store")
         .body(Body::empty())
         .unwrap()
@@ -4751,8 +5527,9 @@ async fn settings_save(
                 session_ms,
                 None,
                 Some(&form),
-                Some(&message),
                 None,
+                None,
+                Some(&message),
                 StatusCode::BAD_REQUEST,
             )
             .await;
@@ -4765,8 +5542,9 @@ async fn settings_save(
             session_ms,
             None,
             Some(&form),
-            Some(&message),
             None,
+            None,
+            Some(&message),
             StatusCode::BAD_REQUEST,
         )
         .await;
@@ -4789,6 +5567,7 @@ async fn settings_save(
                     Some(&form),
                     None,
                     Some("请填写 profile 名称"),
+                    None,
                     StatusCode::BAD_REQUEST,
                 )
                 .await;
@@ -4805,6 +5584,7 @@ async fn settings_save(
                             Some(&form),
                             None,
                             Some(&format!("profile 名称无效：{error}")),
+                            None,
                             StatusCode::BAD_REQUEST,
                         )
                         .await;
@@ -4822,6 +5602,7 @@ async fn settings_save(
                         "profile 已存在：{}，请换一个名称",
                         final_location.display_name()
                     )),
+                    None,
                     StatusCode::CONFLICT,
                 )
                 .await;
@@ -4838,8 +5619,9 @@ async fn settings_save(
                         session_ms,
                         None,
                         Some(&form),
-                        Some(&format!("创建 profile 暂存目录失败：{error}")),
                         None,
+                        None,
+                        Some(&format!("创建 profile 暂存目录失败：{error}")),
                         StatusCode::INTERNAL_SERVER_ERROR,
                     )
                     .await;
@@ -4869,6 +5651,9 @@ async fn settings_save(
         &save_location.tls_dir(),
     ) {
         Ok((cert, key)) => {
+            if cert.is_none() && key.is_none() {
+                remove_managed_tls_files(&save_location.tls_dir());
+            }
             stored.tls_cert = cert;
             stored.tls_key = key;
         }
@@ -4879,8 +5664,9 @@ async fn settings_save(
                 session_ms,
                 None,
                 Some(&form),
-                Some(&message),
                 None,
+                None,
+                Some(&message),
                 StatusCode::BAD_REQUEST,
             )
             .await;
@@ -4911,8 +5697,9 @@ async fn settings_save(
                     session_ms,
                     None,
                     Some(&form),
-                    Some("安全级别必须是 0–3 的整数"),
                     None,
+                    None,
+                    Some("安全级别必须是 0–3 的整数"),
                     StatusCode::BAD_REQUEST,
                 )
                 .await;
@@ -4931,8 +5718,9 @@ async fn settings_save(
                     session_ms,
                     None,
                     Some(&form),
-                    Some(&message),
                     None,
+                    None,
+                    Some(&message),
                     StatusCode::BAD_REQUEST,
                 )
                 .await;
@@ -4949,8 +5737,9 @@ async fn settings_save(
             session_ms,
             None,
             Some(&form),
-            Some(&format!("保存设置失败：{error}")),
             None,
+            None,
+            Some(&format!("保存设置失败：{error}")),
             StatusCode::INTERNAL_SERVER_ERROR,
         )
         .await;
@@ -5005,8 +5794,9 @@ async fn settings_save(
                 session_ms,
                 None,
                 Some(&form),
-                Some(&format!("保存插件配置失败：{error}")),
                 None,
+                None,
+                Some(&format!("保存插件配置失败：{error}")),
                 status,
             )
             .await;
@@ -5026,6 +5816,7 @@ async fn settings_save(
                     Some(&form),
                     None,
                     Some(&message),
+                    None,
                     StatusCode::CONFLICT,
                 )
                 .await;
@@ -5036,8 +5827,9 @@ async fn settings_save(
                 session_ms,
                 None,
                 Some(&form),
-                Some(&format!("保存 profile 失败：{message}")),
                 None,
+                None,
+                Some(&format!("保存 profile 失败：{message}")),
                 StatusCode::INTERNAL_SERVER_ERROR,
             )
             .await;
@@ -5057,6 +5849,9 @@ async fn settings_save(
             eprintln!("warning: could not update runtime profile record: {error}");
         }
     }
+    runtime.instance.clear_cli_overrides();
+    let _ =
+        instance::clear_runtime_cli_overrides(&runtime.instance.base_dir, &runtime.instance.code);
     if form.get("action").map(String::as_str) == Some("save") {
         let current = {
             let snapshot = runtime.snapshot.lock().unwrap();
@@ -5101,6 +5896,24 @@ async fn settings_save(
         }
         return redirect_see_other("/settings?__mirador=settings");
     }
+    if let Err(error) = instance::request_restart(
+        &runtime.instance.base_dir,
+        &runtime.instance.code,
+        runtime.instance.profile_name().as_deref(),
+    ) {
+        return render_settings_page(
+            &state,
+            &runtime,
+            session_ms,
+            None,
+            Some(&form),
+            None,
+            None,
+            Some(&format!("请求重启服务失败：{error}")),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        )
+        .await;
+    }
     let current_link_path = runtime.instance.link_path();
     if let Err(error) = settings_link::revoke(&original_link_path) {
         eprintln!("warning: could not revoke settings link: {error}");
@@ -5110,14 +5923,7 @@ async fn settings_save(
     {
         eprintln!("warning: could not revoke settings link: {error}");
     }
-    {
-        let mut sessions = runtime.settings_sessions.lock().unwrap();
-        sessions.retain(|token, _| token == &session_token);
-        if let Some(session) = sessions.get_mut(&session_token) {
-            session.flash = Some(SettingsFlash::Restarting);
-            session.link_revoked = true;
-        }
-    }
+    runtime.settings_sessions.lock().unwrap().clear();
     let restart = runtime.restart.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(250));
@@ -7520,6 +8326,27 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
         }
     }
     let islands = islands.join(" ");
+    if let Some(runtime) = state.runtime.as_ref()
+        && let Some(record) = instance::read_runtime_record_unchecked(
+            &runtime.instance.base_dir,
+            &runtime.instance.code,
+        )
+        && record.kind == instance::InstanceKind::Profile
+        && runtime.instance.profile_location().is_none()
+        && let Some(config_dir) = record.config_dir.as_ref()
+    {
+        runtime
+            .instance
+            .set_profile_location(instance::InstanceLocation {
+                config_id: record
+                    .config_id
+                    .clone()
+                    .or_else(|| record.profile.clone())
+                    .unwrap_or_else(|| "profile".to_string()),
+                config_dir: PathBuf::from(config_dir),
+                profile: record.profile.clone(),
+            });
+    }
     let instance_info = state
         .runtime
         .as_ref()
@@ -8458,6 +9285,7 @@ mod tests {
                 ),
                 trusted: true,
                 security_level: 0,
+                listening_tls: false,
             })),
             csrf: "test-csrf".to_string(),
             settings_sessions: Arc::new(Mutex::new(HashMap::new())),
@@ -8638,6 +9466,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
 
+        tokio::time::sleep(Duration::from_millis(200)).await;
         let request = Request::builder()
             .method(Method::POST)
             .uri("/settings/lock?__mirador=settings")
@@ -8646,13 +9475,8 @@ mod tests {
             .unwrap();
         let response = app.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
-        let cleared = response
-            .headers()
-            .get(header::SET_COOKIE)
-            .unwrap()
-            .to_str()
-            .unwrap();
-        assert!(cleared.contains("Max-Age=0"), "{cleared}");
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(response.headers().get(header::SET_COOKIE).is_none());
         let (status, _, _) = get(
             app.clone(),
             "/settings?__mirador=settings".to_string(),
@@ -11550,6 +12374,71 @@ mod tests {
         if html.contains("data-source-lite=\"1\"") {
             assert!(html.contains("b.txt?download=1"), "{html}");
         }
+    }
+
+    #[test]
+    fn size_display_and_form_fields_parse_units() {
+        assert_eq!(split_size_display("0"), ("0".to_string(), "B".to_string()));
+        assert_eq!(
+            split_size_display("11K"),
+            ("11".to_string(), "K".to_string())
+        );
+        assert_eq!(
+            split_size_display("50m"),
+            ("50".to_string(), "M".to_string())
+        );
+        assert_eq!(split_size_display("2G"), ("2".to_string(), "G".to_string()));
+        assert_eq!(
+            split_size_display("512"),
+            ("512".to_string(), "B".to_string())
+        );
+
+        let dir = fixture();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let mut form = HashMap::new();
+        form.insert("host".to_string(), "127.0.0.1".to_string());
+        form.insert("port".to_string(), "8080".to_string());
+        form.insert("port_tries".to_string(), "0".to_string());
+        form.insert("root".to_string(), root.to_string_lossy().to_string());
+        form.insert("max_preview_value".to_string(), "20".to_string());
+        form.insert("max_preview_unit".to_string(), "m".to_string());
+        form.insert("export_max_bytes_value".to_string(), "0".to_string());
+        form.insert("export_max_bytes_unit".to_string(), "G".to_string());
+        form.insert("export_max_pages".to_string(), "200".to_string());
+        form.insert("export_max_depth".to_string(), "16".to_string());
+        let stored = settings_from_form(&form).expect("valid structured size fields");
+        assert_eq!(stored.max_preview.as_deref(), Some("20M"));
+        assert_eq!(stored.export_max_bytes.as_deref(), Some("0"));
+
+        form.insert("max_preview_value".to_string(), "512".to_string());
+        form.insert("max_preview_unit".to_string(), "B".to_string());
+        let stored = settings_from_form(&form).expect("bare byte size");
+        assert_eq!(stored.max_preview.as_deref(), Some("512"));
+
+        form.insert("max_preview_value".to_string(), "25Msdhjsad".to_string());
+        let error = settings_from_form(&form).expect_err("invalid numeric value");
+        assert!(error.contains("0 或正整数"), "{error}");
+        form.insert("max_preview_value".to_string(), "".to_string());
+        let error = settings_from_form(&form).expect_err("empty numeric value");
+        assert!(error.contains("不能为空"), "{error}");
+        form.insert("max_preview_value".to_string(), "12".to_string());
+        form.insert("max_preview_unit".to_string(), "T".to_string());
+        let error = settings_from_form(&form).expect_err("invalid unit");
+        assert!(error.contains("单位必须是 B/K/M/G"), "{error}");
+    }
+
+    #[test]
+    fn managed_tls_cleanup_removes_only_profile_files() {
+        let dir = fixture();
+        let tls_dir = dir.path().join("tls");
+        std::fs::create_dir_all(&tls_dir).unwrap();
+        std::fs::write(tls_dir.join("cert.pem"), "cert").unwrap();
+        std::fs::write(tls_dir.join("key.pem"), "key").unwrap();
+        std::fs::write(tls_dir.join("keep.txt"), "external").unwrap();
+        remove_managed_tls_files(&tls_dir);
+        assert!(!tls_dir.join("cert.pem").exists());
+        assert!(!tls_dir.join("key.pem").exists());
+        assert!(tls_dir.join("keep.txt").exists());
     }
 
     #[tokio::test]

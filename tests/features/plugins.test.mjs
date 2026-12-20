@@ -86,7 +86,7 @@ timeout_ms = 5000
     check.eq('settings sections are collapsible details', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure').length`), 5);
     check.eq('settings sections start collapsed', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure[open]').length`), 0);
     check.eq('settings summary shows help tooltip instead of metadata', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure > summary .settings-help[data-tip]').length`), 5);
-    check.includes('settings service help contains current values', settingsHtml, '当前值：监听 127.0.0.1:');
+    check.includes('settings service help contains current values', settingsHtml, '当前值：监听范围 仅本机（127.0.0.1:');
     await page.evaluate(`document.querySelector('#settings-page details.settings-disclosure .settings-help').click()`);
     check.eq('settings help click does not toggle section', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure[open]').length`), 0);
     await page.evaluate(`document.querySelector('#settings-plugins > summary').click()`);
@@ -165,7 +165,11 @@ timeout_ms = 5000
     await page.evaluate(`document.querySelector('button[value="restart"]').click()`);
     await page.waitFor(`document.getElementById('settings-profile-dialog')?.open === true`, 2000);
     await page.evaluate(`(() => { const input = document.getElementById('settings-profile-input'); input.value = 'plugins-main'; input.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('settings-profile-confirm').click(); })()`);
-    check.eq('settings save-and-restart renders server restarting page', await page.waitFor(`document.getElementById('settings-restart-status') !== null && location.search === '?__mirador=settings'`, 3000), true);
+    check.eq('save confirmation dialog opens for page edits', await page.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000), true);
+    check.eq('confirmation dialog lists page edits', await page.evaluate(`document.querySelectorAll('#settings-confirm-changes-list .settings-confirm-item').length >= 2`), true);
+    await page.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
+    check.eq('settings save-and-restart invalidates page immediately', await page.waitFor(`location.search === '?__mirador=settings' && document.body.innerText.includes('设置会话已失效或服务已重启')`, 3000), true);
+    check.eq('invalidated restart page hides settings form', await page.evaluate(`document.getElementById('settings-config-banner') === null && document.getElementById('settings-form') === null`), true);
     await sleep(700);
     check.eq('server answers after plugin restart', await waitHttp(`${server.url}/`, 8000), true);
     const pluginConfig = await readFile(join(server.configDir, 'plugins.toml'), 'utf8');
@@ -305,7 +309,9 @@ core-fs = false
       await page4.evaluate(`document.querySelector('button[value="restart"]').click()`);
       await page4.waitFor(`document.getElementById('settings-profile-dialog')?.open === true`, 2000);
       await page4.evaluate(`(() => { const input = document.getElementById('settings-profile-input'); input.value = 'configured-main'; input.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('settings-profile-confirm').click(); })()`);
-      check.eq('formatter path save starts restart', await page4.waitFor(`document.getElementById('settings-restart-status') !== null && location.search === '?__mirador=settings'`, 3000), true);
+      await page4.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
+      await page4.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
+      check.eq('formatter path save invalidates page for restart', await page4.waitFor(`location.search === '?__mirador=settings' && document.body.innerText.includes('设置会话已失效或服务已重启')`, 3000), true);
       await sleep(700);
       check.eq('server answers after formatter path restart', await waitHttp(`${configuredServer.url}/`, 8000), true);
       const saved = await readFile(join(configuredServer.configDir, 'plugins.toml'), 'utf8');

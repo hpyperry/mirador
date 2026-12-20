@@ -1,8 +1,9 @@
-# 手工验收报告（可选）
+# 验收报告
 
-模块级自动回归在 `tests/features/` 与 `tests/fixtures/`，日常功能改动以 `node tests/run-feature.mjs <module>` 和 `bash tests/run-all.sh` 为准。
+模块级自动回归在 `tests/features/` 与 `tests/fixtures/`，日常功能改动先跑 `node tests/run-feature.mjs <module>`，用户确认后跑 `bash tests/run-all.sh`。
 
-本目录只放**需要人工视觉/交互验收**的报告：浏览器可见改动、真实设备/旧内核验证、发布前人工复核。报告按日期命名并在此登记；截图放 `docs/testing/evidence/<YYYY-MM-DD>/`。纯自动可覆盖的改动不需要新建日期报告，只需更新 `tests/fixtures/<module>/README.md` 与对应的 `tests/features/<module>.test.mjs`。
+每次功能/fix 全量测试通过后，**必须**自己执行自动化截图对比验证并提交日期报告：用真实浏览器/脚本对比本次改动的页面与交互，截图放 `docs/testing/evidence/<YYYY-MM-DD>/`；截图体现不出的交互过程或动画录成 GIF。报告按日期命名并在此登记；纯文档改动可以只更新 `docs/testing/selftest.md`。
 
 | 日期 | 主题 | 报告 | 夹具/模块 |
 |---|---|---|---|
+| 2026-12-20 | 实例/profile 集成验收（临时实例、弹窗校验、可复用链接、共享 profile、多实例、端口预检、移动端/深色截图） | [`2026-12-20-instance-profiles-integration.md`](2026-12-20-instance-profiles-integration.md) | `tests/fixtures/settings/README.md`、`tests/features/settings.test.mjs` |

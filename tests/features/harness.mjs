@@ -162,7 +162,7 @@ export function refreshServerRecord(server) {
   return record;
 }
 
-export async function startServer({ root, mode = 'trusted', extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false } = {}) {
+export async function startServer({ root, mode = 'trusted', extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false, noSettings = false } = {}) {
   if (!root) throw new Error('startServer requires root');
   const binary = findBinary();
   let lastError = '';
@@ -199,12 +199,52 @@ export async function startServer({ root, mode = 'trusted', extraArgs = [], env 
       await sleep(50);
     }
     if (runtimeRecord) {
-      const stop = async () => {
-        try { child.kill(); } catch { /* already stopped */ }
-        await new Promise((resolve) => {
-          child.once('exit', resolve);
-          setTimeout(resolve, 1500);
+      let settingsChildStarted = false;
+      if (!noSettings) {
+        const linkRun = spawnSync(binary, ['settings-link', runtimeRecord.code], {
+          env: { ...process.env, MIRADOR_CONFIG_DIR: configDir, ...env },
+          encoding: 'utf8',
+          timeout: 10000,
         });
+        if (linkRun.status !== 0) {
+          lastError = `${linkRun.stderr || ''}${linkRun.stdout || ''}`;
+          try { child.kill(); } catch { /* already stopped */ }
+          await new Promise((resolve) => {
+            if (exited) resolve();
+            else {
+              child.once('exit', resolve);
+              setTimeout(resolve, 500);
+            }
+          });
+          if (!providedConfigDir) await rm(configDir, { recursive: true, force: true }).catch(() => {});
+          continue;
+        }
+        const match = /设置页链接：(\S+)/.exec(linkRun.stdout);
+        if (!match) {
+          lastError = `settings-link output missing link: ${linkRun.stdout}`;
+          try { child.kill(); } catch { /* already stopped */ }
+          await new Promise((resolve) => {
+            child.once('exit', resolve);
+            setTimeout(resolve, 500);
+          });
+          if (!providedConfigDir) await rm(configDir, { recursive: true, force: true }).catch(() => {});
+          continue;
+        }
+        runtimeRecord.settings_origin = new URL(match[1]).origin;
+        settingsChildStarted = true;
+      }
+      const stop = async () => {
+        const stopPath = join(configDir, 'run', `${runtimeRecord.code}.settings.stop`);
+        try { await writeFile(stopPath, ''); } catch { /* ignore */ }
+        if (!exited) {
+          try { child.kill(); } catch { /* already stopped */ }
+          await new Promise((resolve) => {
+            if (exited) { resolve(); return; }
+            child.once('exit', resolve);
+            setTimeout(resolve, 1500);
+          });
+        }
+        if (settingsChildStarted) await sleep(800);
         if (!providedConfigDir) await rm(configDir, { recursive: true, force: true }).catch(() => {});
       };
       const server = {
@@ -222,6 +262,7 @@ export async function startServer({ root, mode = 'trusted', extraArgs = [], env 
           ? join(runtimeRecord.config_dir, 'settings-link.toml')
           : join(configDir, 'run', `${runtimeRecord.code}.link.toml`),
         settingsUrl: runtimeRecord.settings_origin,
+        env,
         stop,
         log: () => log,
       };
@@ -254,7 +295,18 @@ export async function fetchText(url, opts = {}) {
   if (!headers.has('accept')) headers.set('accept', 'text/html');
   if (!headers.has('sec-fetch-mode')) headers.set('sec-fetch-mode', 'navigate');
   if (!headers.has('sec-fetch-dest')) headers.set('sec-fetch-dest', 'document');
-  const res = await fetch(url, { ...opts, headers });
+  let res;
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      res = await fetch(url, { ...opts, headers });
+      break;
+    } catch (error) {
+      lastError = error;
+      await sleep(60);
+    }
+  }
+  if (!res) throw lastError;
   return { status: res.status, headers: res.headers, text: await res.text() };
 }
 
@@ -361,13 +413,14 @@ class BrowserPage {
   }
 }
 
-export async function launchBrowser() {
+export async function launchBrowser({ ignoreCertificateErrors = false } = {}) {
   const chrome = findChrome();
   if (!chrome) throw new Error('Chrome/Chromium not found; set CHROME=/path/to/chrome');
   const profile = await mkdtemp(join(tmpdir(), 'mirador-chrome-'));
   const headless = process.env.CHROME_HEADLESS_FLAG || '--headless=new';
   const child = spawn(chrome, [
     headless, '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage',
+    ...(ignoreCertificateErrors ? ['--ignore-certificate-errors'] : []),
     '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0',
     `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -408,19 +461,32 @@ export function newSettingsLink(server) {
   const code = current?.code || server.runtimeCode;
   const args = ['settings-link', code];
   const result = spawnSync(server.binary, args, {
-    env: { ...process.env, MIRADOR_CONFIG_DIR: server.configDir },
+    env: { ...process.env, MIRADOR_CONFIG_DIR: server.configDir, ...(server.env || {}) },
     encoding: 'utf8',
+    timeout: 10000,
   });
   if (result.status !== 0) {
     throw new Error(`mirador settings-link failed: ${result.stderr || result.stdout}`);
   }
   const match = /设置页链接：(\S+)/.exec(result.stdout);
   if (!match) throw new Error(`mirador settings-link output missing link: ${result.stdout}`);
+  server.settingsUrl = new URL(match[1]).origin;
   return match[1];
 }
 
 export async function openSettingsLink(link) {
-  const response = await fetch(link, { redirect: 'manual' });
+  let response;
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      response = await fetch(link, { redirect: 'manual' });
+      break;
+    } catch (error) {
+      lastError = error;
+      await sleep(60);
+    }
+  }
+  if (!response) throw lastError;
   const setCookie = response.headers.get('set-cookie') || '';
   return {
     status: response.status,
