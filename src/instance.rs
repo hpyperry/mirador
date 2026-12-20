@@ -532,6 +532,11 @@ pub struct RuntimeRecord {
     pub started_unix: u64,
     pub version: String,
     pub root: String,
+    /// Canonical startup working directory: the default `--root` for this
+    /// instance. The settings process uses it to tell a CLI root override
+    /// apart from the built-in default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1016,6 +1021,7 @@ mod tests {
             started_unix: 1,
             version: "test".to_string(),
             root: "/tmp".to_string(),
+            default_root: None,
             config_id: None,
             config_dir: None,
             settings_path: None,

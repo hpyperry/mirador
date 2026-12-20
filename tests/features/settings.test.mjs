@@ -426,6 +426,9 @@ export default async function run(check) {
         check.includes('settings page notices CLI overrides', priorityPage.text, 'settings-override-notice');
         check.includes('root field marked as CLI override', priorityPage.text, 'data-override-field="root"');
         check.includes('override mark shows original profile root', priorityPage.text, join(FIXTURES, 'settings/root'));
+        check.eq('CLI host equal to default is not marked as override', priorityPage.text.includes('data-override-field="host"'), false);
+        check.eq('CLI port override names default value', /data-override-field="port">[^<]*默认值：8000/.test(priorityPage.text), true);
+        check.eq('override marks omit unexplained not-set placeholder', priorityPage.text.includes('未设置（使用默认值）'), false);
         check.includes('confirmation dialog lists final changes', priorityPage.text, 'settings-confirm-changes-list');
         const priorityBrowser = await browser.openPage();
         try {
@@ -442,9 +445,10 @@ export default async function run(check) {
           check.eq('size error clears after fixing value', await priorityBrowser.evaluate(`document.getElementById('settings-error-max_preview_value')?.hidden === true`), true);
           await priorityBrowser.evaluate(`document.querySelector('button[value="save"]').click()`);
           check.eq('save confirmation opens for CLI overrides', await priorityBrowser.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000), true);
-          check.eq('confirmation lists final values only once each', await priorityBrowser.evaluate(`(() => { const items = Array.from(document.querySelectorAll('#settings-confirm-changes-list .settings-confirm-item')); const text = items.map((item) => item.textContent).join('|'); return items.length === 3 && text.includes('888 KB') && !text.includes('888K') && !text.includes('777 KB') && !text.includes('fixtures/settings/root') && text.includes('fixtures/plugins/root'); })()`), true);
-          check.eq('confirmation groups final changes by settings section', await priorityBrowser.evaluate(`Array.from(document.querySelectorAll('.settings-confirm-group')).map((group) => [group.querySelector('.settings-confirm-group-title')?.textContent, group.querySelector('.settings-confirm-group-count')?.textContent].join(':')).join('|')`), '服务:1 项|内容与预览:2 项');
-          check.eq('confirmation header counts final changes', await priorityBrowser.evaluate(`document.getElementById('settings-confirm-desc')?.textContent`), '共 3 项配置将写入 Profile，确认后立即保存。');
+          check.eq('confirmation lists final values only once each', await priorityBrowser.evaluate(`(() => { const items = Array.from(document.querySelectorAll('#settings-confirm-changes-list .settings-confirm-item')); const text = items.map((item) => item.textContent).join('|'); return items.length === 5 && text.includes('888 KB') && !text.includes('888K') && !text.includes('777 KB') && !text.includes('fixtures/settings/root') && text.includes('fixtures/plugins/root'); })()`), true);
+          check.eq('confirmation lists CLI-overridden fields', await priorityBrowser.evaluate(`(() => { const text = document.getElementById('settings-confirm-changes-list').textContent; return text.includes('监听端口') && text.includes('端口回退次数'); })()`), true);
+          check.eq('confirmation groups final changes by settings section', await priorityBrowser.evaluate(`Array.from(document.querySelectorAll('.settings-confirm-group')).map((group) => [group.querySelector('.settings-confirm-group-title')?.textContent, group.querySelector('.settings-confirm-group-count')?.textContent].join(':')).join('|')`), '服务:3 项|内容与预览:2 项');
+          check.eq('confirmation header counts final changes', await priorityBrowser.evaluate(`document.getElementById('settings-confirm-desc')?.textContent`), '共 5 项配置将写入 Profile，确认后立即保存。');
           check.eq('confirmation lays out two changes per row', await priorityBrowser.evaluate(`Array.from(document.querySelectorAll('.settings-confirm-items')).every((list) => getComputedStyle(list).gridTemplateColumns.split(' ').length === 2)`), true);
           check.eq('confirmation item stacks label above value', await priorityBrowser.evaluate(`(() => { const item = document.querySelector('.settings-confirm-item'); const label = item.querySelector('.settings-confirm-field').getBoundingClientRect(); const value = item.querySelector('.settings-confirm-value').getBoundingClientRect(); return value.top >= label.bottom - 1; })()`), true);
           check.eq('confirmation dialog title resets markdown underline', await priorityBrowser.evaluate(`parseFloat(getComputedStyle(document.querySelector('.settings-profile-title')).borderBottomWidth) === 0`), true);
@@ -458,7 +462,7 @@ export default async function run(check) {
           await priorityBrowser.evaluate(`(() => { const select = document.querySelector('select[name="host"]'); select.value = '0.0.0.0'; select.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('button[value="save"]').click(); })()`);
           await priorityBrowser.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
           check.eq('confirmation shows listening scope option label', await priorityBrowser.evaluate(`(() => { const item = Array.from(document.querySelectorAll('.settings-confirm-item')).find((node) => node.querySelector('.settings-confirm-field')?.textContent === '监听范围'); return item?.querySelector('.settings-confirm-value')?.textContent === '对外开放（0.0.0.0，局域网可访问）'; })()`), true);
-          check.eq('confirmation regroups changed service fields', await priorityBrowser.evaluate(`Array.from(document.querySelectorAll('.settings-confirm-group')).map((group) => [group.querySelector('.settings-confirm-group-title')?.textContent, group.querySelector('.settings-confirm-group-count')?.textContent].join(':')).join('|')`), '服务:2 项|内容与预览:2 项');
+          check.eq('confirmation regroups changed service fields', await priorityBrowser.evaluate(`Array.from(document.querySelectorAll('.settings-confirm-group')).map((group) => [group.querySelector('.settings-confirm-group-title')?.textContent, group.querySelector('.settings-confirm-group-count')?.textContent].join(':')).join('|')`), '服务:4 项|内容与预览:2 项');
           await priorityBrowser.evaluate(`document.getElementById('settings-confirm-cancel').click()`);
           await priorityBrowser.evaluate(`(() => { const select = document.querySelector('select[name="host"]'); select.value = '127.0.0.1'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
           const blocker = net.createServer();
@@ -621,6 +625,13 @@ export default async function run(check) {
         check.eq('promoted first profile dir created', multiA.instanceDir, await realpath(join(multiConfigDir, 'instances', 'multi-a')));
         const sharedPlugins = await readFile(join(multiConfigDir, 'plugins.toml'), 'utf8');
         check.includes('first instance writes shared formatter path', sharedPlugins, pathA);
+        const readIfPresent = async (path) => (existsSync(path) ? readFile(path, 'utf8') : null);
+        const bSettingsPath = join(multiB.instanceDir, 'settings.toml');
+        const bTrustPath = join(multiConfigDir, 'trust.toml');
+        const bPluginsPath = join(multiConfigDir, 'plugins.toml');
+        const bSettingsBefore = await readIfPresent(bSettingsPath);
+        const trustBefore = await readIfPresent(bTrustPath);
+        const pluginsBefore = await readIfPresent(bPluginsPath);
         const saveB = await fetch(`${multiB.settingsUrl}/settings?__mirador=settings`, {
           method: 'POST', headers: { cookie: sessionB.cookie },
           body: concurrentForm(multiB, tokenB, {
@@ -632,6 +643,9 @@ export default async function run(check) {
         check.includes('second instance conflict explains refresh', await saveB.text(), '已被其他实例修改');
         const sharedPluginsAfterConflict = await readFile(join(multiConfigDir, 'plugins.toml'), 'utf8');
         check.includes('conflicting save keeps first instance plugin path', sharedPluginsAfterConflict.includes(pathA) && !sharedPluginsAfterConflict.includes(pathB), true);
+        check.eq('conflicting save leaves profile settings unchanged', await readIfPresent(bSettingsPath), bSettingsBefore);
+        check.eq('conflicting save leaves global trust unchanged', await readIfPresent(bTrustPath), trustBefore);
+        check.eq('conflicting save leaves shared plugins unchanged', await readIfPresent(bPluginsPath), pluginsBefore);
         const trustSaveB = await fetch(`${multiB.settingsUrl}/settings?__mirador=settings`, {
           method: 'POST', headers: { cookie: sessionB.cookie },
           body: concurrentForm(multiB, tokenB, { security_level: '2' }), redirect: 'manual',

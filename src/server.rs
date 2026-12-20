@@ -17,6 +17,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::serve::Listener;
+use clap::Parser as _;
 use percent_encoding::{
     AsciiSet, CONTROLS, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode,
 };
@@ -195,6 +196,10 @@ pub struct RuntimeSnapshot {
     pub trusted: bool,
     pub security_level: u8,
     pub listening_tls: bool,
+    /// Canonical working directory captured at startup: the default `--root`
+    /// when neither a profile value nor an explicit flag provides one. The
+    /// settings process runs separately, so it cannot read the main cwd.
+    pub default_root: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1247,12 +1252,17 @@ pub async fn run(
             eprintln!("mirador: 插件：{diagnostic}");
         }
     }
+    let default_root = std::env::current_dir()
+        .ok()
+        .and_then(|dir| std::fs::canonicalize(dir).ok())
+        .map(|dir| dir.to_string_lossy().to_string());
     let runtime = Arc::new(RuntimeSettings {
         snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
             effective,
             trusted: trust.trusted,
             security_level: trust.security_level,
             listening_tls: tls.is_some(),
+            default_root: default_root.clone(),
         })),
         csrf: random_nonce(),
         settings_sessions: Arc::new(Mutex::new(HashMap::new())),
@@ -1341,6 +1351,7 @@ pub async fn run(
         effective: Some(effective_snapshot),
         trusted: Some(trusted_snapshot),
         security_level: Some(security_snapshot),
+        default_root,
         cli_overrides: instance_ctx.cli_overrides(),
     };
     let runtime_guard = match instance::write_runtime(&instance_ctx.base_dir, &runtime_record) {
@@ -1533,6 +1544,7 @@ pub async fn run_settings_process(
             trusted,
             security_level,
             listening_tls: record.main_origin.starts_with("https://"),
+            default_root: record.default_root.clone(),
         })),
         csrf: random_nonce(),
         settings_sessions: Arc::new(Mutex::new(HashMap::new())),
@@ -4315,13 +4327,63 @@ fn host_mode_label(host: &str) -> String {
     }
 }
 
+#[derive(Debug)]
 struct OverrideDisplay {
     field: &'static str,
-    original: String,
+    /// Complete baseline text, e.g. `原配置值：777K` or `默认值：8000`.
+    baseline: String,
 }
 
 fn bool_display(value: bool, on: &str, off: &str) -> String {
     if value { on } else { off }.to_string()
+}
+
+fn size_values_equal(left: &str, right: &str) -> bool {
+    match (
+        crate::cli::parse_size_for(left, "size"),
+        crate::cli::parse_size_for(right, "size"),
+    ) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => left == right,
+    }
+}
+
+/// The value each setting would have without this run's explicit CLI flags:
+/// the profile's saved value, otherwise the built-in default. A stored
+/// `html_port` / `settings_port` of `None` means "auto", which is also the
+/// default.
+fn settings_baseline(
+    stored: &crate::settings::StoredSettings,
+    default_root: Option<&str>,
+    effective_root: &str,
+) -> crate::settings::StoredSettings {
+    let defaults = Cli::try_parse_from(["mirador"]).expect("built-in CLI defaults must parse");
+    crate::settings::StoredSettings {
+        host: stored.host.clone().or(Some(defaults.host)),
+        port: stored.port.or(Some(defaults.port)),
+        port_tries: stored.port_tries.or(Some(defaults.port_tries)),
+        html_port: stored.html_port,
+        settings_port: stored.settings_port,
+        // Older runtime records predate `default_root`; fall back to the
+        // effective root so we never invent an override.
+        root: stored
+            .root
+            .clone()
+            .or_else(|| default_root.map(str::to_string))
+            .or_else(|| Some(effective_root.to_string())),
+        safe: stored.safe.or(Some(defaults.safe)),
+        max_preview: stored.max_preview.clone().or(Some(defaults.max_preview)),
+        export_max_bytes: stored
+            .export_max_bytes
+            .clone()
+            .or(Some(defaults.export_max_bytes)),
+        export_max_pages: stored.export_max_pages.or(Some(defaults.export_max_pages)),
+        export_max_depth: stored.export_max_depth.or(Some(defaults.export_max_depth)),
+        no_search: stored.no_search.or(Some(defaults.no_search)),
+        tls_cert: stored.tls_cert.clone(),
+        tls_key: stored.tls_key.clone(),
+        verbose: stored.verbose.or(Some(defaults.verbose)),
+    }
 }
 
 fn build_override_displays(
@@ -4331,216 +4393,192 @@ fn build_override_displays(
     trusted_now: bool,
     level_now: u8,
     trust_original: (Option<bool>, Option<u8>),
+    default_root: Option<&str>,
 ) -> Vec<OverrideDisplay> {
+    let baseline = settings_baseline(stored, default_root, &effective.root.to_string_lossy());
     let has = |name: &str| explicit.contains(name);
     let mut out = Vec::new();
+    // `active` means the flag was on the command line; `differs` means the
+    // effective value is not what the profile (or built-in default) would
+    // have produced. Only both together are a real CLI override.
     let mut push = |field: &'static str,
-                    _label: &'static str,
                     active: bool,
-                    _current: String,
-                    original: Option<String>,
-                    equal: bool| {
-        if active && !equal {
-            out.push(OverrideDisplay {
-                field,
-                original: original.unwrap_or_else(|| "未设置（使用默认值）".to_string()),
-            });
+                    differs: bool,
+                    stored_display: Option<String>,
+                    default_display: Option<String>| {
+        if !active || !differs {
+            return;
         }
+        let text = match (stored_display, default_display) {
+            (Some(value), _) => format!("原配置值：{value}"),
+            (None, Some(value)) => format!("默认值：{value}"),
+            (None, None) => "默认值".to_string(),
+        };
+        out.push(OverrideDisplay {
+            field,
+            baseline: text,
+        });
     };
-    let opt_string = |current: &Option<PathBuf>| {
-        current
-            .as_ref()
-            .map(|path| path.to_string_lossy().to_string())
-    };
-    let equal = stored.host.as_deref() == Some(effective.host.as_str());
-    let current = host_mode_label(&effective.host);
-    let original = stored.host.as_deref().map(host_mode_label);
-    push("host", "监听范围", has("host"), current, original, equal);
-    let current = effective.port.to_string();
-    let original = stored.port.map(|value| value.to_string());
+    push(
+        "host",
+        has("host"),
+        baseline.host.as_deref() != Some(effective.host.as_str()),
+        stored.host.as_deref().map(host_mode_label),
+        baseline.host.as_deref().map(host_mode_label),
+    );
     push(
         "port",
-        "监听端口",
         has("port"),
-        current.clone(),
-        original.clone(),
-        original.as_deref() == Some(current.as_str()),
+        baseline.port != Some(effective.port),
+        stored.port.map(|value| value.to_string()),
+        baseline.port.map(|value| value.to_string()),
     );
-    let current = effective.port_tries.to_string();
-    let original = stored.port_tries.map(|value| value.to_string());
     push(
         "port_tries",
-        "端口回退次数",
         has("port_tries"),
-        current.clone(),
-        original.clone(),
-        original.as_deref() == Some(current.as_str()),
+        baseline.port_tries != Some(effective.port_tries),
+        stored.port_tries.map(|value| value.to_string()),
+        baseline.port_tries.map(|value| value.to_string()),
     );
-    let current = effective
-        .html_port
-        .map(|value| value.to_string())
-        .unwrap_or_else(|| "自动".to_string());
-    let original = stored
-        .html_port
-        .map(|value| value.to_string())
-        .or_else(|| Some("自动".to_string()));
-    let equal = effective.html_port == stored.html_port;
     push(
         "html_port",
-        "HTML 第二 origin 端口",
         has("html_port"),
-        current,
-        original,
-        equal,
+        baseline.html_port != effective.html_port,
+        stored.html_port.map(|value| value.to_string()),
+        Some(
+            baseline
+                .html_port
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "自动".to_string()),
+        ),
     );
-    let current = effective
-        .settings_port
-        .map(|value| value.to_string())
-        .unwrap_or_else(|| "自动".to_string());
-    let original = stored
-        .settings_port
-        .map(|value| value.to_string())
-        .or_else(|| Some("自动".to_string()));
-    let equal = effective.settings_port == stored.settings_port;
     push(
         "settings_port",
-        "设置页端口",
         has("settings_port"),
-        current,
-        original,
-        equal,
+        baseline.settings_port != effective.settings_port,
+        stored.settings_port.map(|value| value.to_string()),
+        Some(
+            baseline
+                .settings_port
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "自动".to_string()),
+        ),
     );
-    let current = effective.root.to_string_lossy().to_string();
-    let original = stored.root.clone();
-    let equal = original.as_deref() == Some(current.as_str());
-    push("root", "根目录", has("root"), current, original, equal);
-    let current = bool_display(effective.safe, "开启", "关闭");
-    let original = stored.safe.map(|value| bool_display(value, "开启", "关闭"));
+    let effective_root = effective.root.to_string_lossy();
+    push(
+        "root",
+        has("root"),
+        baseline.root.as_deref() != Some(effective_root.as_ref()),
+        stored.root.clone(),
+        baseline.root.clone(),
+    );
+    let baseline_safe = baseline.safe.unwrap_or(false);
     push(
         "safe",
-        "安全模式",
         has("safe"),
-        current.clone(),
-        original.clone(),
-        original.as_deref() == Some(current.as_str()),
+        effective.safe != baseline_safe,
+        stored.safe.map(|value| bool_display(value, "开启", "关闭")),
+        Some(bool_display(baseline_safe, "开启", "关闭")),
     );
-    let current = effective.max_preview.clone();
-    let original = stored.max_preview.clone();
-    let equal = original.as_deref() == Some(current.as_str());
+    let baseline_max_preview = baseline.max_preview.as_deref().unwrap_or("");
     push(
         "max_preview",
-        "预览上限",
         has("max_preview"),
-        current,
-        original,
-        equal,
+        !size_values_equal(baseline_max_preview, &effective.max_preview),
+        stored.max_preview.clone(),
+        Some(baseline_max_preview.to_string()),
     );
-    let current = bool_display(effective.no_search, "开启", "关闭");
-    let original = stored
-        .no_search
-        .map(|value| bool_display(value, "开启", "关闭"));
+    let baseline_no_search = baseline.no_search.unwrap_or(false);
     push(
         "no_search",
-        "关闭搜索",
         has("no_search"),
-        current.clone(),
-        original.clone(),
-        original.as_deref() == Some(current.as_str()),
+        effective.no_search != baseline_no_search,
+        stored
+            .no_search
+            .map(|value| bool_display(value, "开启", "关闭")),
+        Some(bool_display(baseline_no_search, "开启", "关闭")),
     );
-    let current = effective.export_max_bytes.clone();
-    let original = stored.export_max_bytes.clone();
-    let equal = original.as_deref() == Some(current.as_str());
+    let baseline_export_bytes = baseline.export_max_bytes.as_deref().unwrap_or("");
     push(
         "export_max_bytes",
-        "导出资源上限",
         has("export_max_bytes"),
-        current,
-        original,
-        equal,
+        !size_values_equal(baseline_export_bytes, &effective.export_max_bytes),
+        stored.export_max_bytes.clone(),
+        Some(baseline_export_bytes.to_string()),
     );
-    let current = effective.export_max_pages.to_string();
-    let original = stored.export_max_pages.map(|value| value.to_string());
     push(
         "export_max_pages",
-        "导出最大页数",
         has("export_max_pages"),
-        current.clone(),
-        original.clone(),
-        original.as_deref() == Some(current.as_str()),
+        baseline.export_max_pages != Some(effective.export_max_pages),
+        stored.export_max_pages.map(|value| value.to_string()),
+        baseline.export_max_pages.map(|value| value.to_string()),
     );
-    let current = effective.export_max_depth.to_string();
-    let original = stored.export_max_depth.map(|value| value.to_string());
     push(
         "export_max_depth",
-        "导出最大深度",
         has("export_max_depth"),
-        current.clone(),
-        original.clone(),
-        original.as_deref() == Some(current.as_str()),
+        baseline.export_max_depth != Some(effective.export_max_depth),
+        stored.export_max_depth.map(|value| value.to_string()),
+        baseline.export_max_depth.map(|value| value.to_string()),
     );
-    let current = effective
+    let effective_cert = effective
         .tls_cert
         .as_ref()
-        .map(|path| path.to_string_lossy().to_string())
-        .unwrap_or_else(|| "未配置".to_string());
-    let original = stored.tls_cert.clone();
-    let equal = stored.tls_cert.as_deref() == opt_string(&effective.tls_cert).as_deref();
+        .map(|path| path.to_string_lossy().to_string());
     push(
         "tls_cert",
-        "TLS 证书",
         has("tls_cert"),
-        current,
-        original,
-        equal,
+        baseline.tls_cert.as_deref() != effective_cert.as_deref(),
+        stored.tls_cert.clone(),
+        Some(
+            baseline
+                .tls_cert
+                .clone()
+                .unwrap_or_else(|| "未配置".to_string()),
+        ),
     );
-    let current = effective
+    let effective_key = effective
         .tls_key
         .as_ref()
-        .map(|path| path.to_string_lossy().to_string())
-        .unwrap_or_else(|| "未配置".to_string());
-    let original = stored.tls_key.clone();
-    let equal = stored.tls_key.as_deref() == opt_string(&effective.tls_key).as_deref();
+        .map(|path| path.to_string_lossy().to_string());
     push(
         "tls_key",
-        "TLS 私钥",
         has("tls_key"),
-        current,
-        original,
-        equal,
+        baseline.tls_key.as_deref() != effective_key.as_deref(),
+        stored.tls_key.clone(),
+        Some(
+            baseline
+                .tls_key
+                .clone()
+                .unwrap_or_else(|| "未配置".to_string()),
+        ),
     );
-    let current = bool_display(effective.verbose, "开启", "关闭");
-    let original = stored
-        .verbose
-        .map(|value| bool_display(value, "开启", "关闭"));
+    let baseline_verbose = baseline.verbose.unwrap_or(false);
     push(
         "verbose",
-        "请求日志",
         has("verbose"),
-        current.clone(),
-        original.clone(),
-        original.as_deref() == Some(current.as_str()),
+        effective.verbose != baseline_verbose,
+        stored
+            .verbose
+            .map(|value| bool_display(value, "开启", "关闭")),
+        Some(bool_display(baseline_verbose, "开启", "关闭")),
     );
-    let current = bool_display(trusted_now, "信任", "不信任");
-    let original = trust_original
-        .0
-        .map(|value| bool_display(value, "信任", "不信任"));
+    let baseline_trusted = trust_original.0.unwrap_or(false);
     push(
         "trusted",
-        "信任当前根目录",
         has("trust") || has("untrusted"),
-        current.clone(),
-        original.clone(),
-        original.as_deref() == Some(current.as_str()),
+        trusted_now != baseline_trusted,
+        trust_original
+            .0
+            .map(|value| bool_display(value, "信任", "不信任")),
+        Some(bool_display(baseline_trusted, "信任", "不信任")),
     );
-    let current = level_now.to_string();
-    let original = trust_original.1.map(|value| value.to_string());
+    let baseline_level = trust_original.1.unwrap_or(0);
     push(
         "security_level",
-        "安全级别",
         has("security_level"),
-        current.clone(),
-        original.clone(),
-        original.as_deref() == Some(current.as_str()),
+        level_now != baseline_level,
+        trust_original.1.map(|value| value.to_string()),
+        Some(baseline_level.to_string()),
     );
     out
 }
@@ -4695,6 +4733,7 @@ async fn render_settings_page(
             snapshot.trusted,
             snapshot.security_level,
             trust_baseline,
+            snapshot.default_root.as_deref(),
         )
     };
     let mark_for = |field: &str| -> String {
@@ -4703,9 +4742,9 @@ async fn render_settings_page(
             .find(|entry| entry.field == field)
             .map(|entry| {
                 format!(
-                    "<span class=\"settings-override-mark\" data-override-field=\"{}\">命令行覆盖 · 原配置值：{}</span>",
+                    "<span class=\"settings-override-mark\" data-override-field=\"{}\">命令行覆盖 · {}</span>",
                     entry.field,
-                    escape_html(&entry.original)
+                    escape_html(&entry.baseline)
                 )
             })
             .unwrap_or_default()
@@ -4738,96 +4777,104 @@ async fn render_settings_page(
     let mut baseline_map: std::collections::BTreeMap<String, String> =
         std::collections::BTreeMap::new();
     if profile_location.is_some() {
+        let baseline = settings_baseline(
+            &stored_profile,
+            snapshot.default_root.as_deref(),
+            &effective.root.to_string_lossy(),
+        );
         let bool_text = |value: bool| if value { "true" } else { "false" }.to_string();
+        // If a size means the same as the effective value (20M vs 20480K),
+        // keep the effective spelling so the form is not reported as edited.
+        let aligned_size = |baseline_value: &str, effective_value: &str| -> String {
+            if size_values_equal(baseline_value, effective_value) {
+                effective_value.to_string()
+            } else {
+                baseline_value.to_string()
+            }
+        };
         baseline_map.insert(
             "host".to_string(),
-            stored_profile
-                .host
-                .clone()
-                .unwrap_or_else(|| effective.host.clone()),
+            baseline.host.clone().unwrap_or_default(),
         );
         baseline_map.insert(
             "port".to_string(),
-            stored_profile
+            baseline
                 .port
                 .map(|value| value.to_string())
-                .unwrap_or_else(|| effective.port.to_string()),
+                .unwrap_or_default(),
         );
         baseline_map.insert(
             "port_tries".to_string(),
-            stored_profile
+            baseline
                 .port_tries
                 .map(|value| value.to_string())
-                .unwrap_or_else(|| effective.port_tries.to_string()),
+                .unwrap_or_default(),
         );
         baseline_map.insert(
             "html_port".to_string(),
-            stored_profile
+            baseline
                 .html_port
                 .map(|value| value.to_string())
                 .unwrap_or_default(),
         );
         baseline_map.insert(
             "settings_port".to_string(),
-            stored_profile
+            baseline
                 .settings_port
                 .map(|value| value.to_string())
                 .unwrap_or_default(),
         );
         baseline_map.insert(
             "root".to_string(),
-            stored_profile
-                .root
-                .clone()
-                .unwrap_or_else(|| effective.root.to_string_lossy().to_string()),
+            baseline.root.clone().unwrap_or_default(),
         );
         baseline_map.insert(
             "safe".to_string(),
-            bool_text(stored_profile.safe.unwrap_or(effective.safe)),
+            bool_text(baseline.safe.unwrap_or(false)),
         );
         baseline_map.insert(
             "max_preview".to_string(),
-            stored_profile
-                .max_preview
-                .clone()
-                .unwrap_or_else(|| effective.max_preview.clone()),
+            aligned_size(
+                baseline.max_preview.as_deref().unwrap_or(""),
+                &effective.max_preview,
+            ),
         );
         baseline_map.insert(
             "export_max_bytes".to_string(),
-            stored_profile
-                .export_max_bytes
-                .clone()
-                .unwrap_or_else(|| effective.export_max_bytes.clone()),
+            aligned_size(
+                baseline.export_max_bytes.as_deref().unwrap_or(""),
+                &effective.export_max_bytes,
+            ),
         );
         baseline_map.insert(
             "export_max_pages".to_string(),
-            stored_profile
+            baseline
                 .export_max_pages
                 .map(|value| value.to_string())
-                .unwrap_or_else(|| effective.export_max_pages.to_string()),
+                .unwrap_or_default(),
         );
         baseline_map.insert(
             "export_max_depth".to_string(),
-            stored_profile
+            baseline
                 .export_max_depth
                 .map(|value| value.to_string())
-                .unwrap_or_else(|| effective.export_max_depth.to_string()),
+                .unwrap_or_default(),
         );
         baseline_map.insert(
             "no_search".to_string(),
-            bool_text(stored_profile.no_search.unwrap_or(effective.no_search)),
+            bool_text(baseline.no_search.unwrap_or(false)),
         );
         baseline_map.insert(
             "tls_cert_path".to_string(),
-            stored_profile.tls_cert.clone().unwrap_or_default(),
+            baseline.tls_cert.clone().unwrap_or_default(),
         );
         baseline_map.insert(
             "tls_key_path".to_string(),
-            stored_profile.tls_key.clone().unwrap_or_default(),
+            baseline.tls_key.clone().unwrap_or_default(),
         );
         baseline_map.insert(
             "verbose".to_string(),
-            bool_text(stored_profile.verbose.unwrap_or(effective.verbose)),
+            bool_text(baseline.verbose.unwrap_or(false)),
         );
         baseline_map.insert(
             "trusted".to_string(),
@@ -5659,57 +5706,6 @@ async fn settings_save(
             staging_location
         }
     };
-    let current_tls = {
-        let snapshot = runtime.snapshot.lock().unwrap();
-        (
-            snapshot.effective.tls_cert.clone(),
-            snapshot.effective.tls_key.clone(),
-        )
-    };
-    match resolve_tls_settings(
-        &form,
-        cert_upload.as_deref(),
-        key_upload.as_deref(),
-        &current_tls,
-        &save_location.tls_dir(),
-    ) {
-        Ok((cert, key)) => {
-            if cert.is_none() && key.is_none() {
-                remove_managed_tls_files(&save_location.tls_dir());
-            }
-            stored.tls_cert = cert;
-            stored.tls_key = key;
-        }
-        Err(message) => {
-            return render_settings_page(
-                &state,
-                &runtime,
-                session_ms,
-                None,
-                Some(&form),
-                None,
-                None,
-                Some(&message),
-                StatusCode::BAD_REQUEST,
-            )
-            .await;
-        }
-    }
-    if let Some((final_location, staging)) = &new_profile {
-        for path in [&mut stored.tls_cert, &mut stored.tls_key] {
-            if let Some(raw) = path.as_deref()
-                && let Ok(relative) = Path::new(raw).strip_prefix(staging)
-            {
-                *path = Some(
-                    final_location
-                        .config_dir
-                        .join(relative)
-                        .to_string_lossy()
-                        .to_string(),
-                );
-            }
-        }
-    }
     let security_level = match form.get("security_level") {
         Some(value) => match value.parse::<u8>() {
             Ok(level) if level <= 3 => level,
@@ -5752,8 +5748,123 @@ async fn settings_save(
     } else {
         None
     };
+    let plugins_form = form_checkbox(&form, "plugins_form");
+    // Validate and stage the shared plugins.toml before any durable write.
+    // The prepared update holds the file lock until commit, so another
+    // instance cannot save between the revision check and this save.
+    let mut prepared_plugins =
+        if plugins_form || formatter_paths_update.is_some() || !formatter_uploads.is_empty() {
+            let base_dir = runtime.instance.base_dir.clone();
+            let prepared = crate::plugin::prepare_plugin_config_update(
+                form.get("plugins_revision").map(String::as_str),
+                |plugin_config| {
+                    if plugins_form {
+                        for record in &state.plugins.records {
+                            if record.descriptor.kind == crate::plugin::PluginKind::Core {
+                                continue;
+                            }
+                            let field = format!("plugin:{}", record.descriptor.id);
+                            if form_checkbox(&form, &field) {
+                                plugin_config.overrides.remove(&record.descriptor.id);
+                            } else {
+                                plugin_config
+                                    .overrides
+                                    .insert(record.descriptor.id.clone(), false);
+                            }
+                        }
+                    }
+                    if let Some(paths) = formatter_paths_update.clone() {
+                        plugin_config.formatter_paths = paths;
+                    }
+                    for (command, bytes) in &formatter_uploads {
+                        let path = save_uploaded_tool(&base_dir, command, bytes)?;
+                        plugin_config
+                            .formatter_paths
+                            .insert(command.clone(), path.to_string_lossy().to_string());
+                    }
+                    Ok(())
+                },
+            );
+            match prepared {
+                Ok(prepared) => Some(prepared),
+                Err(error) => {
+                    let status = if error.contains("已被其他实例修改") {
+                        StatusCode::CONFLICT
+                    } else {
+                        StatusCode::INTERNAL_SERVER_ERROR
+                    };
+                    return render_settings_page(
+                        &state,
+                        &runtime,
+                        session_ms,
+                        None,
+                        Some(&form),
+                        None,
+                        None,
+                        Some(&format!("保存插件配置失败：{error}")),
+                        status,
+                    )
+                    .await;
+                }
+            }
+        } else {
+            None
+        };
+    let current_tls = {
+        let snapshot = runtime.snapshot.lock().unwrap();
+        (
+            snapshot.effective.tls_cert.clone(),
+            snapshot.effective.tls_key.clone(),
+        )
+    };
+    match resolve_tls_settings(
+        &form,
+        cert_upload.as_deref(),
+        key_upload.as_deref(),
+        &current_tls,
+        &save_location.tls_dir(),
+    ) {
+        Ok((cert, key)) => {
+            if cert.is_none() && key.is_none() {
+                remove_managed_tls_files(&save_location.tls_dir());
+            }
+            stored.tls_cert = cert;
+            stored.tls_key = key;
+        }
+        Err(message) => {
+            drop(prepared_plugins.take());
+            return render_settings_page(
+                &state,
+                &runtime,
+                session_ms,
+                None,
+                Some(&form),
+                None,
+                None,
+                Some(&message),
+                StatusCode::BAD_REQUEST,
+            )
+            .await;
+        }
+    }
+    if let Some((final_location, staging)) = &new_profile {
+        for path in [&mut stored.tls_cert, &mut stored.tls_key] {
+            if let Some(raw) = path.as_deref()
+                && let Ok(relative) = Path::new(raw).strip_prefix(staging)
+            {
+                *path = Some(
+                    final_location
+                        .config_dir
+                        .join(relative)
+                        .to_string_lossy()
+                        .to_string(),
+                );
+            }
+        }
+    }
     stored.root = Some(state.root.to_string_lossy().to_string());
     if let Err(error) = settings::save_stored_to(&save_location.settings_path(), &stored) {
+        drop(prepared_plugins.take());
         return render_settings_page(
             &state,
             &runtime,
@@ -5770,60 +5881,26 @@ async fn settings_save(
     if let Err(error) = crate::trust::persist_values(&state.root, trusted, security_level) {
         eprintln!("warning: could not persist trust values: {error}");
     }
-    if form_checkbox(&form, "plugins_form")
-        || formatter_paths_update.is_some()
-        || !formatter_uploads.is_empty()
+    if let Some(prepared) = prepared_plugins.take()
+        && let Err(error) = prepared.commit()
     {
-        let plugins_form = form_checkbox(&form, "plugins_form");
-        let expected_revision = form.get("plugins_revision").map(String::as_str);
-        let base_dir = runtime.instance.base_dir.clone();
-        let update_result =
-            crate::plugin::update_plugin_config(expected_revision, |plugin_config| {
-                if plugins_form {
-                    for record in &state.plugins.records {
-                        if record.descriptor.kind == crate::plugin::PluginKind::Core {
-                            continue;
-                        }
-                        let field = format!("plugin:{}", record.descriptor.id);
-                        if form_checkbox(&form, &field) {
-                            plugin_config.overrides.remove(&record.descriptor.id);
-                        } else {
-                            plugin_config
-                                .overrides
-                                .insert(record.descriptor.id.clone(), false);
-                        }
-                    }
-                }
-                if let Some(paths) = formatter_paths_update.clone() {
-                    plugin_config.formatter_paths = paths;
-                }
-                for (command, bytes) in &formatter_uploads {
-                    let path = save_uploaded_tool(&base_dir, command, bytes)?;
-                    plugin_config
-                        .formatter_paths
-                        .insert(command.clone(), path.to_string_lossy().to_string());
-                }
-                Ok(())
-            });
-        if let Err(error) = update_result {
-            let status = if error.contains("已被其他实例修改") {
-                StatusCode::CONFLICT
-            } else {
-                StatusCode::INTERNAL_SERVER_ERROR
-            };
-            return render_settings_page(
-                &state,
-                &runtime,
-                session_ms,
-                None,
-                Some(&form),
-                None,
-                None,
-                Some(&format!("保存插件配置失败：{error}")),
-                status,
-            )
-            .await;
-        }
+        let status = if error.contains("已被其他实例修改") {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        };
+        return render_settings_page(
+            &state,
+            &runtime,
+            session_ms,
+            None,
+            Some(&form),
+            None,
+            None,
+            Some(&format!("保存插件配置失败：{error}")),
+            status,
+        )
+        .await;
     }
     if let Some((final_location, staging)) = new_profile.take() {
         if let Err(error) =
@@ -9309,6 +9386,7 @@ mod tests {
                 trusted: true,
                 security_level: 0,
                 listening_tls: false,
+                default_root: None,
             })),
             csrf: "test-csrf".to_string(),
             settings_sessions: Arc::new(Mutex::new(HashMap::new())),
@@ -12476,5 +12554,71 @@ mod tests {
         let (status, _, body) = call(app, Method::GET, "/a&amp;b.txt").await;
         assert_eq!(status, StatusCode::OK);
         assert!(String::from_utf8(body).unwrap().contains("amp"));
+    }
+
+    fn explicit(fields: &[&str]) -> HashSet<String> {
+        fields.iter().map(|field| (*field).to_string()).collect()
+    }
+
+    #[test]
+    fn override_display_compares_with_defaults_for_an_unsaved_profile() {
+        let stored = StoredSettings::default();
+        let mut cli = Cli::try_parse_from(["mirador"]).unwrap();
+        cli.port = 8123;
+        cli.port_tries = 0;
+        cli.max_preview = "20480K".to_string();
+        let effective = EffectiveSettings::from_cli(&cli, Path::new("/srv/site"));
+        let overrides = build_override_displays(
+            &explicit(&["host", "port", "port_tries", "root", "max_preview"]),
+            &stored,
+            &effective,
+            false,
+            0,
+            (None, None),
+            Some("/srv/site"),
+        );
+        let fields: Vec<&str> = overrides.iter().map(|entry| entry.field).collect();
+        assert_eq!(fields, ["port", "port_tries"], "{overrides:?}");
+        let port = overrides
+            .iter()
+            .find(|entry| entry.field == "port")
+            .unwrap();
+        assert_eq!(port.baseline, "默认值：8000");
+        let tries = overrides
+            .iter()
+            .find(|entry| entry.field == "port_tries")
+            .unwrap();
+        assert_eq!(tries.baseline, "默认值：10");
+    }
+
+    #[test]
+    fn override_display_keeps_saved_profile_value_as_baseline() {
+        let stored = StoredSettings {
+            host: Some("0.0.0.0".to_string()),
+            ..StoredSettings::default()
+        };
+        let mut cli = Cli::try_parse_from(["mirador"]).unwrap();
+        cli.host = "127.0.0.1".to_string();
+        let effective = EffectiveSettings::from_cli(&cli, Path::new("/srv/site"));
+        let overrides = build_override_displays(
+            &explicit(&["host", "root"]),
+            &stored,
+            &effective,
+            false,
+            0,
+            (None, None),
+            Some("/srv/elsewhere"),
+        );
+        assert_eq!(overrides.len(), 2, "{overrides:?}");
+        let host = overrides
+            .iter()
+            .find(|entry| entry.field == "host")
+            .unwrap();
+        assert_eq!(host.baseline, "原配置值：对外开放");
+        let root = overrides
+            .iter()
+            .find(|entry| entry.field == "root")
+            .unwrap();
+        assert_eq!(root.baseline, "默认值：/srv/elsewhere");
     }
 }

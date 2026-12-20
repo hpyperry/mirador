@@ -1,5 +1,7 @@
 # 实例/profile 集成验收报告（2026-12-20）
 
+> 历史快照说明：本报告是 PR #158 合并前的验收记录（当时分支 `fix/review-hardening`，基线 `76f1da6`，含未提交改动），合并后的提交是 `7c94b48`。文中 916/386/115 是当时的断言计数，后续计数以 [`docs/testing/selftest.md`](../selftest.md) 为准。
+
 - 关联：F-126、F-129、ADR 0050、ADR 0051
 - 模块夹具：`tests/fixtures/settings/README.md`、`tests/fixtures/plugins/README.md`
 - 自动测试：`node tests/run-feature.mjs settings plugins`、`bash tests/run-all.sh`

@@ -12,7 +12,8 @@
 // Future-only probes (light-dark/popover/@starting-style) are reported only.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
@@ -46,14 +47,23 @@ if (!chrome) {
   process.exit(2);
 }
 const headless = process.env.CHROME_HEADLESS_FLAG || '--headless';
-const run = spawnSync(chrome, [
-  headless,
-  '--no-sandbox',
-  '--disable-gpu',
-  '--disable-dev-shm-usage',
-  '--dump-dom',
-  pathToFileURL(fixture).href,
-], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, timeout: 30000 });
+// Always use a throwaway profile: without one Chrome falls back to the user's
+// real profile directory, which sandboxed/CI runs may not be allowed to write.
+const chromeProfile = mkdtempSync(join(tmpdir(), 'mirador-baseline-chrome-'));
+let run;
+try {
+  run = spawnSync(chrome, [
+    headless,
+    '--no-sandbox',
+    '--disable-gpu',
+    '--disable-dev-shm-usage',
+    `--user-data-dir=${chromeProfile}`,
+    '--dump-dom',
+    pathToFileURL(fixture).href,
+  ], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, timeout: 30000 });
+} finally {
+  rmSync(chromeProfile, { recursive: true, force: true });
+}
 if (run.status !== 0) {
   console.error(`baseline-probe: chrome failed (${run.status})\n${run.stderr || ''}`);
   process.exit(2);
