@@ -6,4 +6,5 @@
 
 | 日期 | 主题 | 报告 | 夹具/模块 |
 |---|---|---|---|
+| 2026-12-21 | 设置命令行覆盖默认值基线与保存失败原子性（#163 / #159） | [`2026-12-21-settings-cli-override-and-atomic-save.md`](2026-12-21-settings-cli-override-and-atomic-save.md) | `tests/fixtures/settings/README.md`、`tests/features/settings.test.mjs` |
 | 2026-12-20 | 实例/profile 集成验收（临时实例、弹窗校验、可复用链接、共享 profile、多实例、端口预检、移动端/深色截图） | [`2026-12-20-instance-profiles-integration.md`](2026-12-20-instance-profiles-integration.md) | `tests/fixtures/settings/README.md`、`tests/features/settings.test.mjs` |

@@ -1,0 +1,36 @@
+# 2026-12-21 settings override + settings save atomicity evidence
+ok   settings page opens for evidence scenario
+ok   after fix: host equal to default is not marked :: ["port","port_tries","root","trusted"]
+ok   after fix: default-equal host absent
+ok   after fix: only real CLI changes are marked :: ["port","port_tries","root","trusted"]
+ok   after fix: port mark reads default 8000 :: 命令行覆盖 · 默认值：8000
+ok   after fix: port_tries mark reads default 10 :: 命令行覆盖 · 默认值：10
+ok   after fix: root mark reads default root :: 命令行覆盖 · 默认值：/Users/hpy/dev/PROJECTS/vibes/md-preview
+ok   after fix: trust mark reads default untrusted :: 命令行覆盖 · 默认值：不信任
+ok   after fix: old unexplained placeholder is gone
+ok   after fix: notice count is four
+ok   confirm dialog opens for CLI overrides
+ok   confirm dialog lists CLI-changed port
+ok   confirm dialog lists CLI-changed port_tries
+ok   confirm dialog baseline matches override marks :: 服务:3 项|内容与预览:1 项
+ok   plain save completes and returns to settings page
+ok   save clears all CLI override marks :: {"marks":0,"search":"?__mirador=settings"}
+ok   saved page returns to clean settings url :: ?__mirador=settings
+ok   two independent profile settings sessions open
+ok   plugins revision is present in the form
+ok   instance B settings page loaded before stale save
+ok   instance A saves shared plugin config (303) :: 303
+ok   snapshot before B stale save: trust exists
+ok   snapshot before B stale save: plugins exists
+ok   stale page opens the confirm dialog
+ok   stale save returns the Chinese conflict error page
+ok   stale save leaves B profile settings.toml untouched :: absent -> absent
+ok   stale save leaves global trust.toml untouched :: 2d4dbf58f4373124 -> 2d4dbf58f4373124
+ok   stale save leaves shared plugins.toml untouched :: f28049dd7f819749 -> f28049dd7f819749
+
+# #159 stale plugins_revision file integrity (sha256/16)
+settings.toml (instance B): absent -> absent
+trust.toml: 2d4dbf58f4373124 -> 2d4dbf58f4373124
+plugins.toml: f28049dd7f819749 -> f28049dd7f819749
+
+ALL EVIDENCE CHECKS PASSED

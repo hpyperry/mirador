@@ -35,8 +35,9 @@ bash tests/run-all.sh
 本机 `target/` 是本地副产物，不进交付物。体积基线、清理时机与命令见
 [`docs/guides/build-hygiene.md`](docs/guides/build-hygiene.md)。
 
-必须全绿：`cargo test`（168 单元 + 138 渲染兼容 + 32 golden 语料）、916 项模块
-feature 验收（HTTP + headless Chrome）、10 项 pty 信任测试、4 项源码页性能预算。
+必须全绿：`cargo test`（含 32 golden 语料）、全部 15 个模块 feature 验收
+（HTTP + headless Chrome）、10 项 pty 信任测试、4 项源码页性能预算；具体计数
+以 `docs/testing/selftest.md` 的最近一次全量记录为准，不在这里重复维护。
 
 ## 协作流程
 
