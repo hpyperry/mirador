@@ -18,7 +18,9 @@ function mountMenu(wrap: HTMLElement, closers: Array<() => void>): void {
   button.addEventListener('click', (event) => {
     event.stopPropagation();
     window.clearTimeout(closeTimer);
-    panel!.hidden = !panel!.hidden;
+    const opening = panel!.hidden;
+    if (opening) for (const closeOther of closers) closeOther();
+    panel!.hidden = !opening;
     button!.setAttribute('aria-expanded', String(!panel!.hidden));
   });
 

@@ -331,8 +331,8 @@ export function mountMinimap(): void {
     if (window.matchMedia('(max-width: 900px)').matches) {
       host.style.display = 'none';
       scrollbar.style.display = 'none';
-      if (findPanel) findPanel.style.right = '';
-      if (totop) totop.style.right = '';
+      // 窄屏由 scrollbar 岛的窗口滚动轨道统一管理 findPanel / totop 的偏移，
+      // 这里不能清空，否则格式化等触发布局变化时回顶按钮会跳位。
       root.style.removeProperty('--minimap-reserve');
       return;
     }

@@ -41,10 +41,113 @@ export default async function run(check) {
     check.eq('scrollbar stays inside island right edge', await page.evaluate(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const rail = document.querySelector('.card-scrollbar'); const thumb = rail.querySelector('.card-scrollbar-thumb'); return rail.getBoundingClientRect().right <= card.right - 8 && thumb.getBoundingClientRect().right <= card.right - 10; })()`), true);
     check.eq('back-to-top clears scrollbar gap', await page.evaluate(`(() => { const rail = document.querySelector('.card-scrollbar').getBoundingClientRect(); const top = document.querySelector('.totop').getBoundingClientRect(); return top.right <= rail.left - 8; })()`), true);
 
+    await page.setViewport(1440, 700);
+    await page.goto(`${server.url}/`);
+    await page.evaluate(`window.__preventNav = (e) => { if (e.target.closest && e.target.closest('a')) e.preventDefault(); }; document.addEventListener('click', window.__preventNav, true);`);
+    const hoverPt = await page.evaluate(`(() => { const nm = Array.from(document.querySelectorAll('.dir-row .nm')).find((el) => el.textContent === 'b.md'); const r = nm.getBoundingClientRect(); return { x: r.x + 30, y: r.y + r.height / 2 }; })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPt.x, y: hoverPt.y });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: hoverPt.x, y: hoverPt.y, button: 'left', clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: hoverPt.x, y: hoverPt.y, button: 'left', clickCount: 1 });
+    await new Promise((r) => setTimeout(r, 80));
+    check.eq('desktop row hover keeps rounded row highlight without filename outline', await page.evaluate(`(() => {
+      const nm = Array.from(document.querySelectorAll('.dir-row .nm')).find((el) => el.textContent === 'b.md');
+      const row = nm.closest('.dir-row');
+      const s = getComputedStyle(nm);
+      const rs = getComputedStyle(row);
+      return row.matches(':hover') && rs.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.outlineStyle === 'none' && rs.outlineStyle === 'none';
+    })()`), true);
+    await page.evaluate(`document.removeEventListener('click', window.__preventNav, true)`);
     await page.setViewport(390, 600);
     await page.goto(`${server.url}/`);
-    await page.evaluate(`window.scrollTo(0, 240)`);
-    check.eq('mobile directory header sticks below topbar', await page.waitFor(`(() => { const head = document.querySelector('.dir-head').getBoundingClientRect(); const topbar = document.querySelector('.topbar').getBoundingClientRect(); return window.scrollY > 0 && head.top >= topbar.bottom - 1 && head.top <= topbar.bottom + 16; })()`, 2000), true);
+    const beforeSort = await page.evaluate(`Array.from(document.querySelectorAll('.dir-row[data-file] .nm')).map((el) => el.textContent)`);
+    const mobileDir = await page.evaluate(`(() => {
+      const style = (selector) => getComputedStyle(document.querySelector(selector));
+      const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+      const longRow = Array.from(document.querySelectorAll('.dir-row')).find((row) => (row.dataset.file || '').includes('非常非常长'));
+      const nm = longRow?.querySelector('.nm');
+      return {
+        sizeDisplay: style('.dir-row .meta-size').display,
+        timeDisplay: style('.dir-row .meta-time').display,
+        headSizeDisplay: style('.dir-head .head-size').display,
+        headTimeDisplay: style('.dir-head .head-time').display,
+        sortSizeW: rect('.dir-head [data-sort="size"]').width,
+        sortTimeW: rect('.dir-head [data-sort="time"]').width,
+        labelsVisible: Array.from(document.querySelectorAll('.dir-row > .row-actions .dl-label')).every((el) => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0),
+        labelCount: document.querySelectorAll('.dir-row > .row-actions .dl-label').length,
+        longName: nm?.textContent,
+        longFits: Boolean(nm && nm.scrollHeight <= nm.clientHeight + 1 && nm.scrollWidth <= nm.clientWidth + 1),
+        overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+      };
+    })()`);
+    check.eq('mobile directory keeps size and time visible', mobileDir.sizeDisplay !== 'none' && mobileDir.timeDisplay !== 'none', true);
+    check.eq('mobile directory keeps size/time sort controls visible', mobileDir.headSizeDisplay !== 'none' && mobileDir.headTimeDisplay !== 'none' && mobileDir.sortSizeW > 0 && mobileDir.sortTimeW > 0, true);
+    check.eq('mobile row actions show text labels', mobileDir.labelCount >= 10 && mobileDir.labelsVisible, true);
+    check.eq('mobile long filename wraps without clipping', mobileDir.longName?.includes('非常非常长') && mobileDir.longFits, true);
+    check.eq('mobile directory has no horizontal overflow', mobileDir.overflow, true);
+    await page.evaluate(`document.querySelector('.dir-head [data-sort="size"]').click()`);
+    const afterSort = await page.evaluate(`Array.from(document.querySelectorAll('.dir-row[data-file] .nm')).map((el) => el.textContent)`);
+    check.eq('mobile size sort reorders rows', JSON.stringify(beforeSort) !== JSON.stringify(afterSort), true);
+    check.eq('mobile size sort marks header', await page.evaluate(`document.querySelector('.dir-head .head-size')?.getAttribute('aria-sort')`), 'ascending');
+    await page.evaluate(`(() => { const card = document.querySelector('.content-card'); card.scrollTop = 240; })()`);
+    check.eq('mobile directory header sticks at island top', await page.waitFor(`(() => { const card = document.querySelector('.content-card'); const head = document.querySelector('.dir-head').getBoundingClientRect(); const cr = card.getBoundingClientRect(); return card.scrollTop > 0 && Math.abs(head.top - (cr.top + card.clientTop)) <= 0.5; })()`, 2000), true);
+    check.eq('mobile directory scrollbar stays inside island without page bounce', await page.waitFor(`(() => {
+      const rail = document.querySelector('.card-scrollbar');
+      const cardEl = document.querySelector('.content-card');
+      const cs = getComputedStyle(cardEl);
+      if (!rail || !rail.classList.contains('is-scrolling')) return false;
+      const card = cardEl.getBoundingClientRect();
+      const rr = rail.getBoundingClientRect();
+      const thumb = rail.querySelector('.card-scrollbar-thumb').getBoundingClientRect();
+      return cs.overflowY === 'auto' && cs.overscrollBehaviorY === 'none' && getComputedStyle(rail).display !== 'none' &&
+        rr.right <= card.right - 8 && rr.left >= card.left + 8 && thumb.right <= card.right - 10 &&
+        rr.top >= card.top + 4 && rr.bottom <= card.bottom - 4;
+    })()`, 2000), true);
+    await page.goto(`${server.url}/`);
+    await page.evaluate(`Array.from(document.querySelectorAll('.dir-row')).find((row) => row.dataset.kind === 'dir').querySelector('.meta-size').click()`);
+    check.eq('mobile folder row metadata opens folder', await page.waitFor(`location.pathname.endsWith('/alpha/')`, 3000), true);
+    await page.goto(`${server.url}/`);
+    await page.evaluate(`Array.from(document.querySelectorAll('.dir-row')).find((row) => row.dataset.file === 'a.md').querySelector('.file-icon').click()`);
+    check.eq('mobile file row icon opens file', await page.waitFor(`location.pathname.endsWith('/a.md')`, 3000), true);
+    await page.goto(`${server.url}/`);
+    await page.evaluate(`Array.from(document.querySelectorAll('.dir-row')).find((row) => row.dataset.file === 'b.md').querySelector('.meta-time').click()`);
+    check.eq('mobile file row metadata opens file', await page.waitFor(`location.pathname.endsWith('/b.md')`, 3000), true);
+    await page.goto(`${server.url}/sub/`);
+    await page.evaluate(`document.querySelector('.dir-row[data-file="index.html"] .row-actions a[href*="?raw=1"]').click()`);
+    check.eq('mobile row source action keeps its own target', await page.waitFor(`location.pathname.endsWith('/sub/index.html') && location.search.includes('raw=1')`, 3000), true);
+    await page.setViewport(390, 600);
+    await page.goto(`${server.url}/`);
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    await page.evaluate(`window.__preventNav = (e) => { if (e.target.closest && e.target.closest('a')) e.preventDefault(); }; document.addEventListener('click', window.__preventNav, true);`);
+    const pressPt = await page.evaluate(`(() => { const row = Array.from(document.querySelectorAll('.dir-row')).find((r) => r.dataset.kind === 'dir'); const r = row.querySelector('.meta-size').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pressPt.x, y: pressPt.y, id: 1, force: 1 }] });
+    await new Promise((r) => setTimeout(r, 80));
+    check.eq('mobile row press shows whole-row highlight', await page.evaluate(`(() => { const row = Array.from(document.querySelectorAll('.dir-row')).find((r) => r.dataset.kind === 'dir'); return row.classList.contains('is-pressed') && getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)'; })()`), true);
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await new Promise((r) => setTimeout(r, 120));
+    check.eq('mobile row press highlight stays briefly after release', await page.evaluate(`Array.from(document.querySelectorAll('.dir-row')).find((r) => r.dataset.kind === 'dir').classList.contains('is-pressed')`), true);
+    await new Promise((r) => setTimeout(r, 500));
+    check.eq('mobile row press highlight clears if navigation is blocked', await page.evaluate(`!Array.from(document.querySelectorAll('.dir-row')).find((r) => r.dataset.kind === 'dir').classList.contains('is-pressed')`), true);
+    await page.evaluate(`document.removeEventListener('click', window.__preventNav, true)`);
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await page.setViewport(320, 640);
+    await page.goto(`${server.url}/`);
+    check.eq('320 directory keeps fields and stays within viewport', await page.evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1 && getComputedStyle(document.querySelector('.dir-row .meta-size')).display !== 'none' && getComputedStyle(document.querySelector('.dir-row .meta-time')).display !== 'none' && document.querySelector('.dir-head .head-size').getBoundingClientRect().width > 0`), true);
+    await page.setViewport(512, 600);
+    await page.goto(`${server.url}/beta/inner/note.txt`);
+    check.eq('mobile short source island fills viewport', await page.waitFor(`(() => {
+      const card = document.querySelector('.content-card').getBoundingClientRect();
+      const foot = document.querySelector('.app-foot').getBoundingClientRect();
+      return card.width >= window.innerWidth - 24 && card.bottom >= foot.top - 12 && card.height >= window.innerHeight * 0.65;
+    })()`, 2000), true);
+    await page.evaluate(`document.querySelector('.island-more .more-btn').click()`);
+    check.eq('mobile more menu is not clipped by short island', await page.waitFor(`(() => {
+      const panel = document.querySelector('.island-more .more-panel');
+      const card = document.querySelector('.content-card').getBoundingClientRect();
+      if (!panel || panel.hidden) return false;
+      const actions = Array.from(panel.querySelectorAll('.action'));
+      const last = actions[actions.length - 1]?.getBoundingClientRect();
+      return Boolean(last) && last.bottom <= card.bottom && last.bottom <= window.innerHeight;
+    })()`, 2000), true);
     await page.close();
   } finally {
     await browser.close();

@@ -29,6 +29,15 @@ export default async function run(check) {
     const scopedHtml = scoped.text;
     check.eq('current directory results rank before other results', scopedHtml.indexOf('nested/child.md') >= 0 && scopedHtml.indexOf('nested/child.md') < scopedHtml.indexOf('doc.md'), true);
     check.includes('search form uses marker', await page.evaluate(`document.querySelector('form')?.querySelector('input[name="__mirador"]')?.value`), 'search');
+    await page.setViewport(390, 844);
+    await page.goto(`${server.url}/search?__mirador=search&q=needle`);
+    const mobileSearch = await page.evaluate(`(() => {
+      const head = document.querySelector('.search-head h1').getBoundingClientRect();
+      const form = document.querySelector('.search-page-form').getBoundingClientRect();
+      const inner = document.querySelector('.search-head .head-inner');
+      return { overflow: document.documentElement.scrollWidth <= window.innerWidth + 1, align: getComputedStyle(inner).alignItems, leftDelta: Math.abs(head.left - form.left), headWidth: head.width };
+    })()`);
+    check.eq('mobile search header stays left aligned', mobileSearch.overflow && mobileSearch.align === 'stretch' && mobileSearch.leftDelta <= 1 && mobileSearch.headWidth > 250, true);
     await page.close();
   } finally {
     await browser.close();

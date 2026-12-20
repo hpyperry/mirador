@@ -474,7 +474,7 @@ function MediaViewer() {
       {item ? (
         <div class="media-panel" ref={panelRef}>
           <div class="media-inner" ref={innerRef}>
-          <div class="media-toolbar">
+          <div class={`media-toolbar${playlist && playlist.length > 1 ? ' has-nav' : ''}`}>
             <span class="media-name" title={item.name}>{item.name}</span>
             {playlist && playlist.length > 1 ? (
               <div class="media-nav">

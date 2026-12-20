@@ -9,11 +9,20 @@ export default async function run(check) {
     await page.setViewport(1440, 900);
     await page.goto(`${server.url}/doc.md`);
     check.eq('topbar shows filename', await page.evaluate(`document.querySelector('.topbar-title h1')?.textContent`), 'doc.md');
+    check.eq('desktop file preview avoids blank fade-in frame', await page.evaluate(`getComputedStyle(document.querySelector('.content-card')).animationName === 'none'`), true);
     check.eq('gap breadcrumb present', await page.evaluate(`document.querySelector('.gap-crumb .crumbs') !== null`), true);
     check.eq('island head is sticky', await page.evaluate(`getComputedStyle(document.querySelector('.island-head')).position`), 'sticky');
     check.eq('toc island visible at 1440', await page.waitFor(`document.body?.dataset.hasToc === '1' && getComputedStyle(document.getElementById('toc-island')).display !== 'none'`, 3000), true);
     check.eq('toc lists headings', await page.evaluate(`document.querySelectorAll('#toc-island .toc-link').length >= 6`), true);
     check.eq('reading width capped at 1200', await page.evaluate(`document.querySelector('.markdown-body').getBoundingClientRect().width <= 1201`), true);
+    check.eq('desktop keeps metadata inline without info button', await page.evaluate(`(() => {
+      const menu = document.querySelector('.island-meta-menu');
+      const meta = document.querySelector('.island-meta');
+      const chips = Array.from(meta.children);
+      return getComputedStyle(menu).display === 'none' && meta.parentElement.classList.contains('island-head') &&
+        !document.querySelector('.island-head').classList.contains('is-meta-collapsed') &&
+        chips.length >= 5 && chips.every((chip) => chip.getBoundingClientRect().width > 0);
+    })()`), true);
     check.eq('blockquote padding symmetric', await page.evaluate(`(() => { const q = document.querySelector('.markdown-body blockquote'); const s = getComputedStyle(q); return s.paddingTop === s.paddingBottom && parseFloat(s.paddingTop) > 0; })()`), true);
     await page.setViewport(1200, 900);
     await page.goto(`${server.url}/doc.md`);
@@ -24,6 +33,124 @@ export default async function run(check) {
     await page.setViewport(390, 844);
     await page.goto(`${server.url}/doc.md`);
     check.eq('no horizontal overflow on mobile', await page.evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`), true);
+    check.eq('mobile main island spans app width', await page.evaluate(`document.querySelector('.content-card').getBoundingClientRect().width >= window.innerWidth - 24`), true);
+    check.eq('mobile file preview avoids blank fade-in frame', await page.evaluate(`getComputedStyle(document.querySelector('.content-card')).animationName === 'none'`), true);
+    const mobileMeta = await page.evaluate(`(() => {
+      const head = document.querySelector('.island-head');
+      const moreBtn = document.querySelector('.island-more .more-btn');
+      const infoBtn = document.querySelector('.island-meta-menu .more-btn');
+      const moreLabel = document.querySelector('.island-more .more-label');
+      const infoLabel = document.querySelector('.island-meta-menu .more-label');
+      const panel = document.querySelector('.island-meta-menu .meta-panel');
+      const rect = (el) => el.getBoundingClientRect();
+      const chips = Array.from(document.querySelectorAll('.island-meta-item'));
+      return {
+        count: chips.length,
+        metaParent: document.querySelector('.island-meta')?.parentElement?.className,
+        panelHidden: panel?.hidden,
+        moreCollapsed: head.classList.contains('is-collapsed'),
+        metaCollapsed: head.classList.contains('is-meta-collapsed'),
+        moreVisible: rect(moreBtn).width > 0,
+        infoVisible: rect(infoBtn).width > 0,
+        aligned: Math.abs(rect(moreBtn).top - rect(infoBtn).top) <= 0.5 && Math.abs(rect(moreBtn).height - rect(infoBtn).height) <= 0.5 && Math.abs(rect(moreBtn).width - rect(infoBtn).width) <= 0.5,
+        labels: Boolean(moreLabel && infoLabel && getComputedStyle(moreLabel).display !== 'none' && getComputedStyle(infoLabel).display !== 'none'),
+        tap: getComputedStyle(document.documentElement).webkitTapHighlightColor,
+        chipWidths: chips.map((chip) => Math.round(rect(chip).width)),
+      };
+    })()`);
+    check.eq('mobile doc collapses metadata behind labeled info button', mobileMeta.count >= 5 && mobileMeta.metaCollapsed && mobileMeta.metaParent === 'meta-panel-body' && mobileMeta.panelHidden, true);
+    check.eq('mobile more and info buttons share one row', mobileMeta.moreCollapsed && mobileMeta.moreVisible && mobileMeta.infoVisible && mobileMeta.aligned && mobileMeta.labels, true);
+    check.eq('mobile tap highlight is disabled globally', mobileMeta.tap === 'rgba(0, 0, 0, 0)', true);
+    await page.evaluate(`document.querySelector('.island-meta-menu .more-btn').click()`);
+    check.eq('mobile info menu keeps every metadata chip visible', await page.waitFor(`(() => { const panel = document.querySelector('.island-meta-menu .meta-panel'); if (!panel || panel.hidden) return false; const chips = Array.from(panel.querySelectorAll('.island-meta-item')); const rect = panel.getBoundingClientRect(); return chips.length >= 5 && chips.every((chip) => getComputedStyle(chip).display !== 'none' && chip.getBoundingClientRect().width > 0) && chips.some((chip) => chip.classList.contains('doc-encoding')) && rect.left >= 0 && rect.right <= window.innerWidth + 0.5; })()`, 2000), true);
+    await page.evaluate(`document.querySelector('.island-more .more-btn').click()`);
+    check.eq('mobile more menu lists labeled actions', await page.waitFor(`(() => { const panel = document.querySelector('.island-more .more-panel'); const infoPanel = document.querySelector('.island-meta-menu .meta-panel'); if (!panel || panel.hidden || !infoPanel || !infoPanel.hidden) return false; const labels = Array.from(panel.querySelectorAll('.action')).map((el) => el.textContent.trim()); return ['搜索', '复制', '下载', '源码', '导出图片', '导出 PDF', '导出 HTML'].every((label) => labels.includes(label)) && panel.querySelectorAll('.action')[0].getBoundingClientRect().width > 0; })()`, 2000), true);
+    await page.send('Network.enable');
+    await page.send('Network.setBlockedURLs', { urls: ['*/_assets/app.js*'] });
+    await page.goto(`${server.url}/doc.md`);
+    const preBoot = await page.evaluate(`(() => {
+      const head = document.querySelector('.island-head');
+      const direct = (sel) => getComputedStyle(document.querySelector(sel)).display;
+      return {
+        headHeight: Math.round(head.getBoundingClientRect().height),
+        actions: direct('.island-head > .island-actions'),
+        meta: direct('.island-head > .island-meta'),
+        more: direct('.island-head > .island-more'),
+        info: direct('.island-head > .island-meta-menu'),
+        proseTop: Math.round(document.querySelector('.doc-prose').getBoundingClientRect().top),
+      };
+    })()`);
+    check.eq('mobile pre-JS island head already renders collapsed row', preBoot.headHeight <= 64 && preBoot.actions === 'none' && preBoot.meta === 'none' && preBoot.more === 'flex' && preBoot.info === 'flex', true);
+    await page.send('Network.setBlockedURLs', { urls: [] });
+    await page.goto(`${server.url}/doc.md`);
+    check.eq('mobile post-JS island head keeps same layout', await page.evaluate(`Math.round(document.querySelector('.island-head').getBoundingClientRect().height) === ${preBoot.headHeight} && Math.round(document.querySelector('.doc-prose').getBoundingClientRect().top) === ${preBoot.proseTop}`), true);
+    await page.goto(`${server.url}/search?__mirador=search&q=Layout`);
+    check.eq('mobile search header is left aligned', await page.evaluate(`(() => { const h = document.querySelector('.search-head h1').getBoundingClientRect(); const form = document.querySelector('.search-page-form').getBoundingClientRect(); const inner = document.querySelector('.search-head .head-inner'); return getComputedStyle(inner).alignItems === 'stretch' && Math.abs(h.left - form.left) <= 1 && h.width > 250 && document.documentElement.scrollWidth <= innerWidth + 1; })()`), true);
+    const longPath = '/非常长的目录名称用来验证移动端面包屑自动换行/another-very-long-directory-name/very-long-document-name-for-breadcrumb.md';
+    const longUrl = `${server.url}${longPath.split('/').map(encodeURIComponent).join('/')}`;
+    await page.goto(longUrl);
+    const mobileCrumb = await page.evaluate(`(() => {
+      const gap = document.querySelector('.gap-crumb').getBoundingClientRect();
+      const crumb = document.querySelector('.crumbs').getBoundingClientRect();
+      const current = document.querySelector('.crumbs .current').getBoundingClientRect();
+      const card = document.querySelector('.content-card').getBoundingClientRect();
+      return {
+        gapHeight: Math.round(gap.height),
+        hasFullName: document.querySelector('.crumbs .current').textContent.includes('very-long-document-name-for-breadcrumb.md'),
+        currentInside: current.top >= gap.top - 0.5 && current.bottom <= gap.bottom + 0.5 && crumb.bottom <= gap.bottom + 0.5,
+        noOverlap: gap.bottom <= card.top + 0.5,
+        overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+      };
+    })()`);
+    check.eq('mobile long breadcrumb grows instead of clipping', mobileCrumb.gapHeight > 38 && mobileCrumb.hasFullName && mobileCrumb.currentInside && mobileCrumb.noOverlap && mobileCrumb.overflow, true);
+    await page.goto(`${server.url}/long.md`);
+    await page.evaluate(`(() => { const card = document.querySelector('.content-card'); card.scrollTop = 400; })()`);
+    check.eq('mobile inner scrollbar appears inside island', await page.waitFor(`(() => {
+      const rail = document.querySelector('.card-scrollbar');
+      const cardEl = document.querySelector('.content-card');
+      const cs = getComputedStyle(cardEl);
+      if (!rail || !rail.classList.contains('is-scrolling')) return false;
+      const card = cardEl.getBoundingClientRect();
+      const rr = rail.getBoundingClientRect();
+      const thumb = rail.querySelector('.card-scrollbar-thumb').getBoundingClientRect();
+      const top = document.querySelector('.totop').getBoundingClientRect();
+      return cs.overflowY === 'auto' && cs.overscrollBehaviorY === 'none' &&
+        getComputedStyle(rail).display !== 'none' && getComputedStyle(rail).opacity === '1' &&
+        rr.right <= card.right - 8 && rr.left >= card.left + 8 && thumb.right <= card.right - 10 &&
+        rr.top >= card.top + 4 && rr.bottom <= card.bottom - 4 && top.right <= rr.left - 8;
+    })()`, 2000), true);
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    await page.goto(`${server.url}/doc.md`);
+    await page.waitFor('document.readyState === "complete"');
+    await new Promise((r) => setTimeout(r, 300));
+    check.eq('touch device disables hover styles', await page.evaluate(`window.matchMedia('(hover: none)').matches && !window.matchMedia('(hover: hover)').matches`), true);
+    const tapPoint = await page.evaluate(`(() => { const r = document.querySelector('.island-more .more-btn').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tapPoint.x, y: tapPoint.y, id: 1, force: 1 }] });
+    await new Promise((r) => setTimeout(r, 60));
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await new Promise((r) => setTimeout(r, 120));
+    check.eq('touch tap opens menu without sticky tooltip', await page.evaluate(`(() => { const btn = document.querySelector('.island-more .more-btn'); const panel = document.querySelector('.island-more .more-panel'); return !panel.hidden && getComputedStyle(btn, '::after').opacity === '0'; })()`), true);
+    const totopBefore = await page.evaluate(`getComputedStyle(document.querySelector('.totop')).boxShadow`);
+    const topPoint = await page.evaluate(`(() => { const r = document.querySelector('.totop').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: topPoint.x, y: topPoint.y, id: 1, force: 1 }] });
+    await new Promise((r) => setTimeout(r, 60));
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await new Promise((r) => setTimeout(r, 150));
+    check.eq('touch tap does not leave hover shadow on back-to-top', await page.evaluate(`getComputedStyle(document.querySelector('.totop')).boxShadow`) === totopBefore, true);
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await page.setViewport(320, 640);
+    await page.goto(`${server.url}/doc.md`);
+    check.eq('320 doc collapses metadata in one aligned row', await page.evaluate(`(() => {
+      const head = document.querySelector('.island-head');
+      const more = document.querySelector('.island-more .more-btn').getBoundingClientRect();
+      const info = document.querySelector('.island-meta-menu .more-btn').getBoundingClientRect();
+      return document.documentElement.scrollWidth <= innerWidth + 1 && head.classList.contains('is-meta-collapsed') &&
+        Math.abs(more.top - info.top) <= 0.5 && Math.abs(more.height - info.height) <= 0.5;
+    })()`), true);
+    await page.evaluate(`document.querySelector('.island-meta-menu .more-btn').click()`);
+    check.eq('320 info menu keeps every metadata chip', await page.waitFor(`(() => { const panel = document.querySelector('.island-meta-menu .meta-panel'); if (!panel || panel.hidden) return false; const chips = Array.from(panel.querySelectorAll('.island-meta-item')); return chips.length >= 5 && chips.every((chip) => getComputedStyle(chip).display !== 'none' && chip.getBoundingClientRect().width > 0) && document.documentElement.scrollWidth <= innerWidth + 1; })()`, 2000), true);
+    await page.goto(longUrl);
+    check.eq('320 long breadcrumb stays above content', await page.evaluate(`(() => { const gap = document.querySelector('.gap-crumb').getBoundingClientRect(); const card = document.querySelector('.content-card').getBoundingClientRect(); return gap.height > 38 && gap.bottom <= card.top + 0.5 && document.documentElement.scrollWidth <= innerWidth + 1; })()`), true);
     await page.setViewport(1440, 900);
     await page.goto(`${server.url}/doc.md`);
     await page.evaluate(`document.getElementById('appearance-toggle').click()`);

@@ -10,6 +10,8 @@ pub const ROBOTO_MONO: &[u8] =
     include_bytes!("../assets/fonts/roboto-mono-latin-wght-normal.woff2");
 pub const MATERIAL_SYMBOLS_FONT: &[u8] =
     include_bytes!("../assets/fonts/material-symbols-rounded.woff2");
+pub const MATERIAL_SYMBOLS_UI_FONT: &[u8] =
+    include_bytes!("../assets/fonts/material-symbols-rounded-ui.woff2");
 pub const HIGHLIGHT_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/highlight.css"));
 pub const MARKDOWN_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/markdown.css"));
 pub const APP_JS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.js"));
@@ -48,6 +50,7 @@ pub fn asset_version() -> &'static str {
             ROBOTO_ITALIC,
             ROBOTO_MONO,
             MATERIAL_SYMBOLS_FONT,
+            MATERIAL_SYMBOLS_UI_FONT,
         ] {
             for &byte in bytes {
                 hash ^= u64::from(byte);
@@ -78,6 +81,8 @@ mod tests {
         assert!(ROBOTO_MONO.starts_with(b"wOF2"));
         assert!(MATERIAL_SYMBOLS_FONT.starts_with(b"wOF2"));
         assert!(MATERIAL_SYMBOLS_FONT.len() > 4_000_000);
+        assert!(MATERIAL_SYMBOLS_UI_FONT.starts_with(b"wOF2"));
+        assert!(MATERIAL_SYMBOLS_UI_FONT.len() < 200_000);
     }
 
     #[test]
@@ -86,6 +91,7 @@ mod tests {
         assert!(!css.contains("__MIRADOR_ASSET_VERSION__"));
         assert!(css.contains(&format!("v={}", asset_version())));
         assert!(css.contains("/_assets/material-symbols-rounded.woff2"));
+        assert!(css.contains("/_assets/material-symbols-rounded-ui.woff2"));
     }
 
     #[test]

@@ -199,6 +199,52 @@ export default async function run(check) {
     check.eq('minimap scrollbar stays inside island', await page.evaluate(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const rail = document.querySelector('.card-scrollbar'); const thumb = rail.querySelector('.card-scrollbar-thumb'); return getComputedStyle(rail).display !== 'none' && rail.getBoundingClientRect().right <= card.right - 8 && thumb.getBoundingClientRect().right <= card.right - 10; })()`), true);
     check.eq('minimap blends with card surface without border', await page.evaluate(`(() => { const s = getComputedStyle(document.querySelector('.minimap')); return s.backgroundColor === 'rgba(0, 0, 0, 0)' && parseFloat(s.borderLeftWidth) === 0; })()`), true);
     check.eq('minimap back-to-top clears scrollbar', await page.evaluate(`(() => { const rail = document.querySelector('.card-scrollbar').getBoundingClientRect(); const top = document.querySelector('.totop').getBoundingClientRect(); return getComputedStyle(document.querySelector('.totop')).display !== 'none' && top.right <= rail.left - 8; })()`), true);
+    await page.setViewport(320, 640);
+    await page.goto(`${server.url}/minimap.rs`);
+    const mobileSource = await page.evaluate(`(() => {
+      const head = document.querySelector('.island-head');
+      const more = document.querySelector('.island-more .more-btn').getBoundingClientRect();
+      const info = document.querySelector('.island-meta-menu .more-btn').getBoundingClientRect();
+      return {
+        overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        collapsed: head.classList.contains('is-collapsed') && head.classList.contains('is-meta-collapsed'),
+        aligned: Math.abs(more.top - info.top) <= 0.5 && Math.abs(more.height - info.height) <= 0.5,
+        chipCount: document.querySelectorAll('.island-meta-item').length,
+      };
+    })()`);
+    check.eq('320 source collapses actions and metadata into aligned rows', mobileSource.overflow && mobileSource.collapsed && mobileSource.aligned && mobileSource.chipCount >= 5, true);
+    await page.evaluate(`document.querySelector('.island-meta-menu .more-btn').click()`);
+    check.eq('320 source info menu keeps all metadata chips', await page.waitFor(`(() => { const panel = document.querySelector('.island-meta-menu .meta-panel'); if (!panel || panel.hidden) return false; const chips = Array.from(panel.querySelectorAll('.island-meta-item')); return chips.length >= 5 && chips.every((chip) => getComputedStyle(chip).display !== 'none' && chip.getBoundingClientRect().width > 0) && chips.some((chip) => chip.classList.contains('source-encoding')); })()`, 2000), true);
+    await page.evaluate(`document.querySelector('.island-more .more-btn')?.click()`);
+    check.eq('320 source more menu shows labeled actions', await page.waitFor(`(() => { const panel = document.querySelector('.island-more .more-panel'); if (!panel || panel.hidden) return false; const labels = Array.from(panel.querySelectorAll('.action')).map((el) => el.textContent.trim()); return labels.includes('搜索') && labels.includes('复制'); })()`, 2000), true);
+    await page.evaluate(`(() => { const card = document.querySelector('.content-card'); card.scrollTop = 300; })()`);
+    check.eq('320 source scrollbar stays inside island without page bounce', await page.waitFor(`(() => {
+      const rail = Array.from(document.querySelectorAll('.card-scrollbar')).find((el) => getComputedStyle(el).display !== 'none');
+      if (!rail) return false;
+      const cardEl = document.querySelector('.content-card');
+      const card = cardEl.getBoundingClientRect();
+      const rr = rail.getBoundingClientRect();
+      const thumb = rail.querySelector('.card-scrollbar-thumb').getBoundingClientRect();
+      return getComputedStyle(cardEl).overflowY === 'auto' && getComputedStyle(cardEl).overscrollBehaviorY === 'none' &&
+        rr.right <= card.right - 8 && rr.left >= card.left + 8 && thumb.right <= card.right - 10 &&
+        rr.top >= card.top + 4 && rr.bottom <= card.bottom - 4;
+    })()`, 2000), true);
+    await page.goto(`${server.url}/format/data.json`);
+    await page.waitFor(`document.getElementById('format-toggle') !== null`, 2000);
+    const topBeforeFormat = await page.evaluate(`(() => {
+      const top = document.querySelector('.totop').getBoundingClientRect();
+      const rail = Array.from(document.querySelectorAll('.card-scrollbar')).find((el) => getComputedStyle(el).display !== 'none');
+      return { right: Math.round(top.right), railLeft: Math.round(rail.getBoundingClientRect().left) };
+    })()`);
+    await page.evaluate(`document.getElementById('format-toggle').click()`);
+    await page.waitFor(`document.body.dataset.sourceFormatted === '1'`, 6000);
+    await new Promise((r) => setTimeout(r, 300));
+    const topAfterFormat = await page.evaluate(`(() => {
+      const top = document.querySelector('.totop').getBoundingClientRect();
+      const rail = Array.from(document.querySelectorAll('.card-scrollbar')).find((el) => getComputedStyle(el).display !== 'none');
+      return { right: Math.round(top.right), railLeft: Math.round(rail.getBoundingClientRect().left) };
+    })()`);
+    check.eq('320 format keeps back-to-top position and scrollbar gap', topBeforeFormat.right === topAfterFormat.right && topAfterFormat.right <= topAfterFormat.railLeft - 8, true);
     await page.close();
   } finally {
     await browser.close();
