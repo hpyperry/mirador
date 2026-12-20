@@ -104,7 +104,16 @@ jobs:
         run: |
           file="docs/releases/${GITHUB_REF_NAME}.md"
           if [ ! -f "$file" ]; then file="docs/releases/${GITHUB_REF_NAME#v}.md"; fi
-          if [ -f "$file" ]; then echo "body_path=$file" >> "$GITHUB_OUTPUT"; fi
+          if [ -f "$file" ]; then
+            cp "$file" release-notes.md
+            cat >> release-notes.md <<'EOF'
+
+## 格式化工具归档
+
+各平台格式化工具预编译二进制见 [mirador-format-tools Release](https://github.com/mirador-projects/mirador-format-tools/releases/latest)。
+EOF
+            echo "body_path=release-notes.md" >> "$GITHUB_OUTPUT"
+          fi
       - name: Publish with notes
         if: steps.notes.outputs.body_path != ''
         uses: softprops/action-gh-release@v2
