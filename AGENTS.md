@@ -35,7 +35,7 @@ bash tests/run-all.sh
 本机 `target/` 是本地副产物，不进交付物。体积基线、清理时机与命令见
 [`docs/guides/build-hygiene.md`](docs/guides/build-hygiene.md)。
 
-必须全绿：`cargo test`（166 单元 + 138 渲染兼容 + 32 golden 语料）、834 项模块
+必须全绿：`cargo test`（168 单元 + 138 渲染兼容 + 32 golden 语料）、916 项模块
 feature 验收（HTTP + headless Chrome）、10 项 pty 信任测试、4 项源码页性能预算。
 
 ## 协作流程
@@ -45,6 +45,7 @@ feature 验收（HTTP + headless Chrome）、10 项 pty 信任测试、4 项源�
 1. **先确认方案**：收到开发点后，先用整体方案、改动范围和验证方式回复用户，不改代码；用户明确允许后再继续。用户不满意就修改方案，直到确认。
 2. **局部验证并交付预览**：实现完成后只跑与本轮改动直接相关的测试；没有对应测试时先构建并启动服务，用浏览器让用户看到实际效果。能启动才交付预览，启动不了先修复。预览阶段不跑全量测试。
 3. **用户确认后再全量测试**：等用户明确表示对效果满意后，才更新必要断言/夹具/报告/证据并运行 `tests/run-all.sh` 全量验收。
+4. **全量后自动截图验收并出报告（必须）**：`tests/run-all.sh` 全绿后，必须自己用真实浏览器/自动化脚本对本次改动做截图对比验证；截图无法体现交互过程或动画时录制动图（GIF）。证据放 `docs/testing/evidence/<YYYY-MM-DD>/`，按 `docs/testing/reports/TEMPLATE.md` 写验收报告放到 `docs/testing/reports/` 并登记 `docs/testing/reports/README.md`。功能/fix 改动不再允许省略这一步；只有纯文档改动可只更新 `docs/testing/selftest.md`。
 
 1. **需求先建 Issue**：写清目标、范围与验收标准；Issue 是需求的唯一入口。
 2. **从 main 拉分支**：分支名用 `feat/…`、`fix/…`、`docs/…`、`chore/…` 或
@@ -57,9 +58,10 @@ feature 验收（HTTP + headless Chrome）、10 项 pty 信任测试、4 项源�
    - 模块自动测试：`tests/features/<module>.test.mjs`，覆盖该功能的真实 HTTP 与
      headless Chrome 断言；运行 `node tests/run-feature.mjs <module>`。新模块同时更新
      `tests/fixtures/README.md`；
-   - 需要人工视觉/交互验收时，按 `docs/testing/reports/TEMPLATE.md` 在
-     `docs/testing/reports/` 写报告（可选）并在 `docs/testing/reports/README.md` 登记，
-     截图放 `docs/testing/evidence/<YYYY-MM-DD>/`；纯自动可覆盖的改动不强制日期报告；
+   - 全量验收后按上一步必须完成浏览器截图/动图对比，并按
+     `docs/testing/reports/TEMPLATE.md` 在 `docs/testing/reports/` 写报告、在
+     `docs/testing/reports/README.md` 登记；截图放 `docs/testing/evidence/<YYYY-MM-DD>/`，
+     截图体现不出的交互/动画放 GIF；
    - PR 描述、受影响 `F-xx` 的测试映射与夹具 README 互相链接；`docs/testing/selftest.md`
      只记录最近一次全量结果。纯文档改动可以只更新 `docs/testing/selftest.md`。
 4. **PR 关联 Issue**：PR 描述写 `Closes #N`；CI 全绿、required checks 通过后合并。
@@ -306,6 +308,10 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     `prefers-reduced-motion` 下关闭动画；不要把 `.totop` 等 fixed 元素塞进
     `position: relative` 的状态层选择器列表。
 
+26. **弹窗校验**：任何弹窗/对话框（设置页 profile 命名弹窗、保存二次确认弹窗及后续新增弹窗）内的校验与提交错误都必须显示在当前弹窗内部并保持弹窗打开，不得把错误移到页面外层、关闭弹窗或让用户失去上下文。客户端先校验，服务端错误通过渲染带 `data-open` / `data-open-confirm` 的同一弹窗、保留表单值、错误信息和待执行动作来兜底；当前弹窗错误优先于页面顶部提示。
+
+27. **设置表单前端校验**：端口、整数、大小、路径等字段必须具备输入级与失焦（blur）级校验，提交/保存前执行整体校验并展开定位首个错误字段；`max-preview` 与导出资源上限必须拆分数值输入 + B/K/M/G 单位选择，不得让用户自由填写 `25Msdhjsad` 这类非法大小；错误显示在对应字段下方并阻止无效提交。
+
 ## 改哪里
 
 | 需求 | 落点 |
@@ -493,14 +499,16 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
   版本号、Issue 或旧版页面命名；大文件/批量语料/证书在测试临时目录生成，入库只放
   必要的小型源文件与二进制样例。索引由 [`tests/fixtures/README.md`](tests/fixtures/README.md)
   维护。
-- **人工报告**：只有需要人眼判断视觉/交互/平台时才写日期报告，模板见
-  [`docs/testing/reports/TEMPLATE.md`](docs/testing/reports/TEMPLATE.md)，截图放
-  `docs/testing/evidence/<YYYY-MM-DD>/`；纯自动覆盖的功能改动不强制新建日期报告。
+- **验收报告（必须）**：每次功能/fix 全量测试通过后，都必须自己执行自动化截图对比验证并写日期报告，模板见
+  [`docs/testing/reports/TEMPLATE.md`](docs/testing/reports/TEMPLATE.md)，截图与 GIF 放
+  `docs/testing/evidence/<YYYY-MM-DD>/`；截图体现不出的交互/动画录 GIF；报告登记到
+  `docs/testing/reports/README.md`。
 - 纯文档改动可以只更新 `docs/testing/selftest.md`，不需要夹具/报告。
 - 全量本地验收跑 `bash tests/run-all.sh`；文档移动/改链接后先跑
   `node tests/check-doc-links.mjs`。
 - 浏览器/视觉验收遵循 [`docs/testing/agent-guide.md`](docs/testing/agent-guide.md)：
-  browser-use/Computer Use + 截图证据；模块自动测试与视觉验收不能互相替代。
+  全量测试后自动执行真实浏览器截图对比（必要时 GIF）并交付日期报告；browser-use/Computer Use
+  + 截图证据；模块自动测试与视觉验收不能互相替代。
 - 断言与实现冲突时，先核对 ADR；accepted deviation 必须在测试名/注释里写明。
 - 修 bug 时先写能复现的断言，再修。
 - 性能断言只拦平方级退化，上界故意宽松（debug 构建也要过）。

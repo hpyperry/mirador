@@ -10,7 +10,7 @@ import net from 'node:net';
 
 export default async function run(check) {
   const server = await startServer({ root: join(FIXTURES, 'settings/root') });
-  const browser = await launchBrowser();
+  const browser = await launchBrowser({ ignoreCertificateErrors: true });
   try {
     const page = await browser.openPage();
     await page.goto(`${server.url}/`);
@@ -25,8 +25,8 @@ export default async function run(check) {
     const closed = await fetchText(cleanUrl);
     check.eq('settings page requires one-time link', closed.status, 404);
     check.eq('settings content hidden without link', closed.text.includes('settings-form'), false);
-    check.includes('expired settings page explains session state', closed.text, '设置会话已失效或尚未通过设置链接打开');
-    check.includes('expired settings page gives settings-link command', closed.text, `mirador settings-link ${server.runtimeCode}`);
+    check.includes('expired settings page explains session state', closed.text, '设置会话已失效或服务已重启');
+    check.includes('expired settings page gives settings-link command', closed.text, 'mirador settings-link &lt;新运行码&gt;');
     check.eq('settings origin unmarked settings is 404', (await fetch(`${server.settingsUrl}/settings`)).status, 404);
     check.eq('removed unlock endpoint is gone', (await fetch(`${server.settingsUrl}/settings/unlock?__mirador=settings`)).status, 404);
     check.eq('unmarked settings path on main is a file path', (await fetch(`${server.url}/settings`)).status, 404);
@@ -71,10 +71,15 @@ export default async function run(check) {
     check.includes('settings CSP blocks framing', settingsPage.headers.get('content-security-policy') || '', "frame-ancestors 'none'");
     check.eq('settings sends X-Frame-Options DENY', settingsPage.headers.get('x-frame-options'), 'DENY');
     check.includes('settings form rendered', settingsHtml, 'name="max_preview"');
+    check.includes('settings shows current HTTP TLS state', settingsHtml, '当前监听：HTTP。未配置 TLS。');
+    check.eq('settings hides TLS clear checkbox when HTTP', settingsHtml.includes('name="tls_clear"'), false);
+    check.eq('size fields default to numeric value and selected unit', /name="max_preview_value"[^>]*value="20"/.test(settingsHtml) && /name="max_preview_unit"[^>]*>[\s\S]*?<option value="M" selected>MB/.test(settingsHtml), true);
+    check.eq('listen scope uses two-option select', /<select name="host"[^>]*>[\s\S]*?<option value="127\.0\.0\.1"[^>]*>仅本机[\s\S]*?<option value="0\.0\.0\.0"[^>]*>对外开放/.test(settingsHtml), true);
     check.includes('settings form exposes settings port', settingsHtml, 'name="settings_port"');
     check.includes('settings shows prominent config file banner', settingsHtml, 'id="settings-config-banner"');
     check.includes('settings banner shows ephemeral instance', settingsHtml, '临时实例');
-    check.includes('settings banner shows ephemeral setup hint', settingsHtml, '保存时会要求填写 profile 名称并创建共享 profile');
+    check.includes('settings banner ephemeral config file shows none', settingsHtml, '<dt>配置文件</dt><dd><span class=\"settings-config-state is-pending\">无</span></dd>');
+    check.includes('settings banner ephemeral config source is memory', settingsHtml, '<dt>配置来源</dt><dd><span class=\"settings-config-state is-pending\">内存</span></dd>');
     check.includes('settings banner shows global shared config', settingsHtml, '全局共享配置');
     check.eq('ephemeral instance has no config dir', server.instanceDir, null);
     check.eq('ephemeral instance has no settings.toml path', server.settingsPath, null);
@@ -123,7 +128,8 @@ export default async function run(check) {
     check.includes('instances lists ephemeral type', instancesCli.stdout, '临时');
     check.includes('instances lists ephemeral config marker', instancesCli.stdout, '无（内存配置）');
     check.eq('instances omits ephemeral config dir', instancesCli.stdout.includes('instances/'), false);
-    check.includes('settings config path marked read-only', settingsHtml, 'settings-config-badge">只读');
+    check.eq('settings config banner omits caption badge and shared note', settingsHtml.includes('settings-config-caption') || settingsHtml.includes('settings-config-badge') || settingsHtml.includes('所有实例共用'), false);
+    check.eq('ephemeral config banner omits explanatory footnote', settingsHtml.includes('临时实例只保存在内存，退出即丢失'), false);
     check.eq('settings removes old subtitle text', settingsHtml.includes('设置保存到配置文件，重启服务后生效'), false);
     check.eq('settings removes old meta text', settingsHtml.includes('命令行的持久化配置'), false);
     check.includes('settings form uploads multipart', settingsHtml, 'enctype="multipart/form-data"');
@@ -243,6 +249,7 @@ export default async function run(check) {
     const savedPage = await fetchText(cleanUrl, { headers: { cookie } });
     check.eq('save without restart keeps session alive', savedPage.status, 200);
     check.includes('save without restart shows server-rendered saved notice', savedPage.text, '设置已保存，尚未重启');
+    check.eq('saved notice renders above config banner', savedPage.text.indexOf('settings-saved-status') < savedPage.text.indexOf('settings-config-banner'), true);
     const savedReload = await fetchText(cleanUrl, { headers: { cookie } });
     check.eq('saved notice is one-shot on reload', savedReload.text.includes('设置已保存，尚未重启'), false);
     check.eq('saved notice does not use query flags', savedPage.text.includes('saved=1'), false);
@@ -269,9 +276,9 @@ export default async function run(check) {
     check.includes('restart applied max-preview', after.text, 'data-source-lite="1"');
     const configText = await readFile(server.settingsPath, 'utf8');
     check.includes('settings persisted to config file', configText, 'max_preview = "1K"');
-    check.eq('save-and-restart revokes the settings link', (await openSettingsLink(cliLink)).status, 404);
-    check.eq('old session invalid after restart', (await fetchText(cleanUrl, { headers: { cookie } })).status, 404);
-    check.eq('old session ping invalid after restart', (await fetch(`${cleanUrl}&ping=1`, { headers: { cookie } })).status, 404);
+    check.eq('save-and-restart revokes and closes the old settings link', await openSettingsLink(cliLink).then((r) => r.status === 404).catch(() => true), true);
+    check.eq('old session invalid after restart', await fetchText(cleanUrl, { headers: { cookie } }).then((r) => r.status === 404).catch(() => true), true);
+    check.eq('old session ping invalid after restart', await fetch(`${cleanUrl}&ping=1`, { headers: { cookie } }).then((r) => r.status === 404).catch(() => true), true);
     refreshServerRecord(server);
     check.eq('restart keeps promoted profile identity', server.instanceConfigId, 'main');
     const reopenedLink = newSettingsLink(server);
@@ -297,12 +304,14 @@ export default async function run(check) {
       headers: { cookie },
     });
     check.eq('main origin has no settings lock route', lock.status, 405);
+    await sleep(200);
     const settingsLock = await fetch(`${server.settingsUrl}/settings/lock?__mirador=settings`, {
       method: 'POST',
       headers: { cookie },
     });
     check.eq('leave lock endpoint returns no content', settingsLock.status, 204);
-    check.includes('leave lock clears cookie', settingsLock.headers.get('set-cookie') || '', 'Max-Age=0');
+    check.eq('leave lock does not rely on clearing cookie during reloads', settingsLock.headers.get('set-cookie') || '', '');
+    await sleep(450);
     check.eq('locked session loses settings access', (await fetchText(cleanUrl, { headers: { cookie } })).status, 404);
     const reentered = await openSettingsLink(thirdLink);
     check.eq('same link can re-enter after leaving settings', reentered.status, 303);
@@ -320,6 +329,9 @@ export default async function run(check) {
     check.eq('browser settings page is on settings origin', await page.evaluate(`location.origin`), server.settingsUrl);
     check.eq('browser settings page has no site topbar', await page.evaluate(`document.querySelector('.topbar') === null`), true);
     check.eq('browser settings page has heading', await page.evaluate(`document.querySelector('.settings-standalone-head h1')?.textContent`), '设置');
+    check.eq('browser size field reflects saved value and unit', await page.evaluate(`(() => { const value = document.querySelector('input[name="max_preview_value"]'); const unit = document.querySelector('select[name="max_preview_unit"]'); return value?.value === '1' && unit?.value === 'K' && Array.from(unit.options).map((option) => option.value).join(',') === 'B,K,M,G'; })()`), true);
+    check.eq('browser listen scope defaults to local only', await page.evaluate(`document.querySelector('select[name="host"]')?.value`), '127.0.0.1');
+    check.eq('browser hides TLS removal when no TLS configured', await page.evaluate(`document.querySelector('input[name="tls_clear"]') === null`), true);
     await page.reload();
     check.eq('settings reload keeps session', await page.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
     check.eq('settings reload stays on settings origin', await page.evaluate(`location.origin`), server.settingsUrl);
@@ -395,6 +407,93 @@ export default async function run(check) {
     } finally {
       await profileServer.stop();
       await rm(customProfileDir, { recursive: true, force: true }).catch(() => {});
+    }
+
+    const overrideProfileDir = await mkdtemp(join(tmpdir(), 'mirador-profile-priority-'));
+    try {
+      await writeFile(join(overrideProfileDir, 'settings.toml'), `root = "${join(FIXTURES, 'settings/root')}"\nmax_preview = "777K"\n`);
+      const priorityServer = await startServer({
+        root: join(FIXTURES, 'plugins/root'),
+        mode: 'trusted',
+        configDir: server.configDir,
+        extraArgs: ['--profile', overrideProfileDir],
+      });
+      try {
+        check.eq('explicit CLI root overrides profile root', (await fetchText(`${priorityServer.url}/small.txt`)).status, 404);
+        const prioritySession = await openSettingsLink(newSettingsLink(priorityServer));
+        const priorityPage = await fetchText(`${priorityServer.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: prioritySession.cookie } });
+        check.includes('profile settings still apply when not overridden', priorityPage.text, 'value="777K"');
+        check.includes('settings page notices CLI overrides', priorityPage.text, 'settings-override-notice');
+        check.includes('root field marked as CLI override', priorityPage.text, 'data-override-field="root"');
+        check.includes('override mark shows original profile root', priorityPage.text, join(FIXTURES, 'settings/root'));
+        check.includes('confirmation dialog lists final changes', priorityPage.text, 'settings-confirm-changes-list');
+        const priorityBrowser = await browser.openPage();
+        try {
+          await priorityBrowser.goto(newSettingsLink(priorityServer));
+          check.eq('override profile settings opens in browser', await priorityBrowser.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
+          check.eq('collapsed groups mark CLI overrides', await priorityBrowser.evaluate(`document.querySelectorAll('[data-summary-flags] .settings-summary-flag.is-override').length > 0`), true);
+          check.eq('numeric fields use text numeric input', await priorityBrowser.evaluate(`(() => { const input = document.querySelector('input[name="port"]'); return input.type === 'text' && input.inputMode === 'numeric'; })()`), true);
+          check.eq('size fields use number input and unit select', await priorityBrowser.evaluate(`(() => { const value = document.querySelector('input[name="max_preview_value"]'); const unit = document.querySelector('select[name="max_preview_unit"]'); return value?.value === '777' && unit?.value === 'K' && Array.from(unit.options).map((o) => o.value).join(',') === 'B,K,M,G'; })()`), true);
+          await priorityBrowser.evaluate(`(() => { const input = document.querySelector('input[name="max_preview_value"]'); input.value = '25Msdhjsad'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); })()`);
+          check.eq('blur validation shows inline size error', await priorityBrowser.evaluate(`(() => { const error = document.getElementById('settings-error-max_preview_value'); return error && error.hidden === false && error.textContent.includes('0 或正整数') && document.querySelector('input[name="max_preview_value"]').getAttribute('aria-invalid') === 'true'; })()`), true);
+          await priorityBrowser.evaluate(`document.querySelector('button[value="save"]').click()`);
+          check.eq('save blocks on client validation error', await priorityBrowser.evaluate(`document.getElementById('settings-confirm-dialog')?.open === false && document.getElementById('settings-error-max_preview_value')?.hidden === false && location.search === '?__mirador=settings'`), true);
+          await priorityBrowser.evaluate(`(() => { const input = document.querySelector('input[name="max_preview_value"]'); input.value = '888'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); })()`);
+          check.eq('size error clears after fixing value', await priorityBrowser.evaluate(`document.getElementById('settings-error-max_preview_value')?.hidden === true`), true);
+          await priorityBrowser.evaluate(`document.querySelector('button[value="save"]').click()`);
+          check.eq('save confirmation opens for CLI overrides', await priorityBrowser.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000), true);
+          check.eq('confirmation lists final values only once each', await priorityBrowser.evaluate(`(() => { const items = Array.from(document.querySelectorAll('#settings-confirm-changes-list .settings-confirm-item')); const text = items.map((item) => item.textContent).join('|'); return items.length === 3 && text.includes('888 KB') && !text.includes('888K') && !text.includes('777 KB') && !text.includes('fixtures/settings/root') && text.includes('fixtures/plugins/root'); })()`), true);
+          check.eq('confirmation groups final changes by settings section', await priorityBrowser.evaluate(`Array.from(document.querySelectorAll('.settings-confirm-group')).map((group) => [group.querySelector('.settings-confirm-group-title')?.textContent, group.querySelector('.settings-confirm-group-count')?.textContent].join(':')).join('|')`), '服务:1 项|内容与预览:2 项');
+          check.eq('confirmation header counts final changes', await priorityBrowser.evaluate(`document.getElementById('settings-confirm-desc')?.textContent`), '共 3 项配置将写入 Profile，确认后立即保存。');
+          check.eq('confirmation lays out two changes per row', await priorityBrowser.evaluate(`Array.from(document.querySelectorAll('.settings-confirm-items')).every((list) => getComputedStyle(list).gridTemplateColumns.split(' ').length === 2)`), true);
+          check.eq('confirmation item stacks label above value', await priorityBrowser.evaluate(`(() => { const item = document.querySelector('.settings-confirm-item'); const label = item.querySelector('.settings-confirm-field').getBoundingClientRect(); const value = item.querySelector('.settings-confirm-value').getBoundingClientRect(); return value.top >= label.bottom - 1; })()`), true);
+          check.eq('confirmation dialog title resets markdown underline', await priorityBrowser.evaluate(`parseFloat(getComputedStyle(document.querySelector('.settings-profile-title')).borderBottomWidth) === 0`), true);
+          check.eq('confirmation dialog widened', await priorityBrowser.evaluate(`parseFloat(getComputedStyle(document.getElementById('settings-confirm-dialog')).width) >= 700`), true);
+          await priorityBrowser.setViewport(390, 844);
+          check.eq('confirmation collapses to one column on narrow screens', await priorityBrowser.evaluate(`(() => { const list = document.querySelector('.settings-confirm-items'); const dialog = document.getElementById('settings-confirm-dialog'); const rect = dialog.getBoundingClientRect(); return getComputedStyle(list).gridTemplateColumns.split(' ').length === 1 && rect.left >= 0 && rect.right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1; })()`), true);
+          await priorityBrowser.setViewport(1440, 900);
+          check.eq('collapsed group marks page edits', await priorityBrowser.evaluate(`document.querySelectorAll('[data-summary-flags] .settings-summary-flag.is-dirty').length >= 1`), true);
+          await priorityBrowser.evaluate(`document.getElementById('settings-confirm-cancel').click()`);
+          check.eq('cancel confirmation keeps settings page and overrides', await priorityBrowser.evaluate(`document.getElementById('settings-confirm-dialog')?.open === false && location.search === '?__mirador=settings' && document.getElementById('settings-override-notice') !== null`), true);
+          await priorityBrowser.evaluate(`(() => { const select = document.querySelector('select[name="host"]'); select.value = '0.0.0.0'; select.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('button[value="save"]').click(); })()`);
+          await priorityBrowser.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
+          check.eq('confirmation shows listening scope option label', await priorityBrowser.evaluate(`(() => { const item = Array.from(document.querySelectorAll('.settings-confirm-item')).find((node) => node.querySelector('.settings-confirm-field')?.textContent === '监听范围'); return item?.querySelector('.settings-confirm-value')?.textContent === '对外开放（0.0.0.0，局域网可访问）'; })()`), true);
+          check.eq('confirmation regroups changed service fields', await priorityBrowser.evaluate(`Array.from(document.querySelectorAll('.settings-confirm-group')).map((group) => [group.querySelector('.settings-confirm-group-title')?.textContent, group.querySelector('.settings-confirm-group-count')?.textContent].join(':')).join('|')`), '服务:2 项|内容与预览:2 项');
+          await priorityBrowser.evaluate(`document.getElementById('settings-confirm-cancel').click()`);
+          await priorityBrowser.evaluate(`(() => { const select = document.querySelector('select[name="host"]'); select.value = '127.0.0.1'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+          const blocker = net.createServer();
+          await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
+          const blockedPort = blocker.address().port;
+          let validationErrorText = '';
+          try {
+            await priorityBrowser.evaluate(`(() => { const input = document.querySelector('input[name="port"]'); input.value = '${blockedPort}'; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('button[value="save"]').click(); })()`);
+            await priorityBrowser.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
+            await priorityBrowser.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
+            check.eq('server validation error stays inside confirm dialog', await priorityBrowser.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true && document.getElementById('settings-confirm-error')?.hidden === false && document.getElementById('settings-confirm-error').textContent.includes('无法监听')`, 5000), true);
+            validationErrorText = await priorityBrowser.evaluate(`document.getElementById('settings-confirm-error')?.textContent || ''`);
+            check.eq('server reopened confirmation keeps grouped final values', await priorityBrowser.evaluate(`(() => { const groups = Array.from(document.querySelectorAll('.settings-confirm-group')); return groups.length >= 2 && groups.every((group) => group.querySelectorAll('.settings-confirm-item').length > 0) && document.querySelectorAll('.settings-confirm-item').length >= 3 && document.getElementById('settings-confirm-desc')?.textContent.startsWith('共 '); })()`), true);
+            check.eq('confirm validation error does not show outside dialog', await priorityBrowser.evaluate(`document.getElementById('settings-confirm-dialog').open === true && document.querySelector('.settings-error') === null && location.search === '?__mirador=settings'`), true);
+          } finally {
+            await new Promise((resolve) => blocker.close(resolve));
+          }
+          check.includes('validation error uses formal Chinese message', validationErrorText, '无法监听');
+          await priorityBrowser.evaluate(`document.getElementById('settings-confirm-cancel').click()`);
+          await priorityBrowser.evaluate(`(() => { const input = document.querySelector('input[name="port"]'); input.value = '${priorityServer.port}'; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('button[value="save"]').click(); })()`);
+          await priorityBrowser.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
+          await priorityBrowser.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
+          check.eq('confirmed save persists CLI overrides', await priorityBrowser.waitFor(`location.search === '?__mirador=settings' && document.getElementById('settings-saved-status') !== null && document.getElementById('settings-override-notice') === null`, 5000), true);
+          const overrideSaved = await readFile(join(overrideProfileDir, 'settings.toml'), 'utf8');
+          check.includes('saved profile receives CLI port override', overrideSaved, `port = ${priorityServer.port}`);
+          check.includes('saved profile receives CLI root override', overrideSaved, join(FIXTURES, 'plugins/root'));
+          check.includes('saved profile receives page edit', overrideSaved, 'max_preview = "888K"');
+        } finally {
+          await priorityBrowser.close();
+        }
+      } finally {
+        await priorityServer.stop();
+      }
+    } finally {
+      await rm(overrideProfileDir, { recursive: true, force: true }).catch(() => {});
     }
 
     const sameRootEphemeral = await startServer({
@@ -812,12 +911,67 @@ export default async function run(check) {
       await rm(modalConfigDir, { recursive: true, force: true }).catch(() => {});
     }
 
+    const onDemandConfig = await mkdtemp(join(tmpdir(), 'mirador-ondemand-'));
+    const onDemand = await startServer({
+      root: join(FIXTURES, 'settings/root'),
+      mode: 'trusted',
+      configDir: onDemandConfig,
+      noSettings: true,
+    });
+    try {
+      const record = (await readRuntimeRecords(onDemandConfig)).find((item) => item.code === onDemand.runtimeCode);
+      check.eq('main-only startup records no settings origin', record?.settings_origin || '', '');
+      const settingsPort = onDemand.port + 2;
+      check.eq('main-only startup does not listen on settings port', await fetch(`http://127.0.0.1:${settingsPort}/settings?__mirador=settings`).then(() => false).catch(() => true), true);
+      const onDemandLink = newSettingsLink(onDemand);
+      check.eq('settings-link uses a separate settings origin on demand', new URL(onDemandLink).origin !== onDemand.url, true);
+      check.eq('on-demand settings process serves link', (await openSettingsLink(onDemandLink)).status, 303);
+      const onDemandUrl = onDemand.settingsUrl;
+      await onDemand.stop();
+      await sleep(250);
+      check.eq('settings process exits after main stops', await fetch(`${onDemandUrl}/settings?__mirador=settings`).then(() => false).catch(() => true), true);
+    } finally {
+      await onDemand.stop().catch(() => {});
+      await rm(onDemandConfig, { recursive: true, force: true }).catch(() => {});
+    }
+
+    const portMoveConfig = await mkdtemp(join(tmpdir(), 'mirador-port-move-'));
+    const portMove = await startServer({
+      root: join(FIXTURES, 'settings/root'),
+      mode: 'trusted',
+      configDir: portMoveConfig,
+    });
+    try {
+      const portSession = await openSettingsLink(newSettingsLink(portMove));
+      const portPage = await fetchText(`${portMove.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: portSession.cookie } });
+      const portToken = (/name="csrf" value="([^"]+)"/.exec(portPage.text) || [])[1] || '';
+      const nextPort = await freePort();
+      const portForm = new FormData();
+      for (const [key, value] of Object.entries({
+        csrf: portToken, host: '127.0.0.1', port: String(nextPort), port_tries: '0',
+        html_port: '', settings_port: '', root: portMove.root, profile_name: 'portmove',
+        max_preview: '20M', export_max_bytes: '50M', export_max_pages: '200',
+        export_max_depth: '16', security_level: '0', trusted: 'on', action: 'restart',
+      })) portForm.append(key, value);
+      const portSave = await fetch(`${portMove.settingsUrl}/settings?__mirador=settings`, {
+        method: 'POST', headers: { cookie: portSession.cookie }, body: portForm, redirect: 'manual',
+      });
+      check.eq('saved port change restart redirects cleanly', portSave.status, 303);
+      const movedUrl = `http://127.0.0.1:${nextPort}`;
+      check.eq('restart with changed port listens on new port', await waitHttp(`${movedUrl}/`, 8000), true);
+      check.eq('old port no longer serves after saved port change', await fetchText(`${portMove.url}/`).then(() => false).catch(() => true), true);
+      check.eq('new port serves main page', (await fetchText(`${movedUrl}/`)).status, 200);
+    } finally {
+      await portMove.stop().catch(() => {});
+      await rm(portMoveConfig, { recursive: true, force: true }).catch(() => {});
+    }
+
     await page.goto(`${server.url}/`);
-    await sleep(250);
+    await sleep(500);
     await page.goto(cleanUrl);
     const afterLeave = await page.html();
     check.eq('leaving settings page invalidates session', afterLeave.includes('id="settings-page"'), false);
-    check.includes('leaving settings page shows clear expired message', afterLeave, '设置会话已失效或尚未通过设置链接打开');
+    check.includes('leaving settings page shows clear expired message', afterLeave, '设置会话已失效或服务已重启');
 
     if (hasCommand('openssl')) {
       const dir = await mkdtemp(join(tmpdir(), 'mirador-settings-tls-'));
@@ -888,6 +1042,7 @@ export default async function run(check) {
         check.eq('TLS files written under config dir', storedTls.includes('cert.pem') && storedTls.includes('key.pem'), true);
         const configWithTls = await readFile(server.settingsPath, 'utf8');
         check.includes('settings config points at stored TLS files', configWithTls, 'tls_cert =');
+        newSettingsLink(server);
         const tlsOrigin = new URL(server.settingsUrl);
         const tlsUp = await new Promise((resolve) => {
           const req = https.get({
@@ -904,6 +1059,96 @@ export default async function run(check) {
           req.on('timeout', () => { req.destroy(); resolve(false); });
         });
         check.eq('server restarted with https settings origin', tlsUp, true);
+
+        const tlsLink = newSettingsLink(server);
+        const tlsPage = await browser.openPage();
+        try {
+          await tlsPage.goto(tlsLink);
+          check.eq('TLS settings page opens over https', await tlsPage.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
+          check.eq('TLS settings page shows actual HTTPS listener', await tlsPage.evaluate(`document.body.textContent.includes('当前监听：HTTPS')`), true);
+          check.eq('TLS removal checkbox shown when TLS configured', await tlsPage.evaluate(`(() => { const box = document.querySelector('input[name="tls_clear"]'); return Boolean(box) && box.checked === false; })()`), true);
+          await tlsPage.evaluate(`(() => { const box = document.querySelector('input[name="tls_clear"]'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+          check.eq('checking TLS removal disables cert and key inputs', await tlsPage.evaluate(`(() => { const cert = document.querySelector('input[name="tls_cert_path"]'); const key = document.querySelector('input[name="tls_key_path"]'); return cert?.disabled === true && key?.disabled === true && cert.closest('.path-picker')?.classList.contains('is-disabled'); })()`), true);
+          await tlsPage.evaluate(`(() => { const box = document.querySelector('input[name="tls_clear"]'); box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+          check.eq('unchecking TLS removal re-enables cert and key inputs', await tlsPage.evaluate(`document.querySelector('input[name="tls_cert_path"]')?.disabled === false && document.querySelector('input[name="tls_key_path"]')?.disabled === false`), true);
+          await tlsPage.evaluate(`(() => { const box = document.querySelector('input[name="tls_clear"]'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('button[value="save"]').click(); })()`);
+          check.eq('TLS removal opens grouped confirmation', await tlsPage.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000), true);
+          check.eq('TLS removal confirmation lists TLS section', await tlsPage.evaluate(`(() => { const group = Array.from(document.querySelectorAll('.settings-confirm-group')).find((node) => node.querySelector('.settings-confirm-group-title')?.textContent === 'TLS 与诊断'); return group?.querySelectorAll('.settings-confirm-item').length === 1 && group.textContent.includes('移除 TLS 配置（改回 HTTP）') && group.textContent.includes('开启'); })()`), true);
+          await tlsPage.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
+          check.eq('save-only TLS removal warns HTTPS listener stays until restart', await tlsPage.waitFor(`location.search === '?__mirador=settings' && document.getElementById('settings-saved-status') !== null && document.body.textContent.includes('当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。')`, 5000), true);
+          const clearedConfig = await readFile(server.settingsPath, 'utf8');
+          check.eq('save-only TLS removal clears stored TLS paths', clearedConfig.includes('tls_cert') || clearedConfig.includes('tls_key'), false);
+          check.eq('save-only TLS removal deletes managed profile TLS files', existsSync(join(server.instanceDir, 'tls', 'cert.pem')), false);
+          check.eq('save-only TLS removal hides clearing controls and paths', await tlsPage.evaluate(`document.querySelector('input[name="tls_clear"]') === null && document.querySelector('input[name="tls_cert_path"]')?.value === '' && document.querySelector('input[name="tls_key_path"]')?.value === ''`), true);
+          const stillHttps = await new Promise((resolve) => {
+            const req = https.get({
+              host: '127.0.0.1',
+              port: server.port,
+              path: '/',
+              rejectUnauthorized: false,
+              timeout: 2000,
+            }, (res) => { res.resume(); resolve(res.statusCode === 200); });
+            req.on('error', () => resolve(false));
+            req.on('timeout', () => { req.destroy(); resolve(false); });
+          });
+          check.eq('save-only TLS removal keeps HTTPS listener running', stillHttps, true);
+          await tlsPage.evaluate(`document.querySelector('button[value="restart"]').click()`);
+          check.eq('restart after TLS removal switches main listener to HTTP', await waitHttp(`${server.url}/`, 8000), true);
+          check.eq('plain HTTP main page serves after TLS removal restart', (await fetchText(`${server.url}/`)).status, 200);
+          const afterRemovalSession = await openSettingsLink(newSettingsLink(server));
+          const afterRemovalPage = await fetchText(`${server.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: afterRemovalSession.cookie } });
+          check.eq('settings link after HTTP restart uses plain HTTP origin', new URL(server.settingsUrl).protocol, 'http:');
+          check.eq('settings page after TLS removal shows HTTP state', afterRemovalSession.status === 303 && afterRemovalPage.status === 200 && afterRemovalPage.text.includes('当前监听：HTTP。未配置 TLS。') && !afterRemovalPage.text.includes('name="tls_clear"'), true);
+        } finally {
+          await tlsPage.close();
+        }
+
+        const manualTlsProfileDir = await mkdtemp(join(tmpdir(), 'mirador-manual-tls-'));
+        const manualTlsServer = await startServer({
+          root: join(FIXTURES, 'settings/root'),
+          mode: 'trusted',
+          configDir: server.configDir,
+          extraArgs: ['--profile', manualTlsProfileDir],
+        });
+        try {
+          const manualPage = await browser.openPage();
+          try {
+            await manualPage.goto(newSettingsLink(manualTlsServer));
+            check.eq('manual TLS settings page opens over HTTP', await manualPage.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
+            check.eq('manual TLS profile starts without clear checkbox', await manualPage.evaluate(`document.querySelector('input[name="tls_clear"]') === null`), true);
+            await manualPage.evaluate(`(() => {
+              const cert = document.querySelector('input[name="tls_cert_path"]');
+              const key = document.querySelector('input[name="tls_key_path"]');
+              cert.value = ${JSON.stringify(certPath)};
+              key.value = ${JSON.stringify(keyPath)};
+              cert.dispatchEvent(new Event('input', { bubbles: true }));
+              key.dispatchEvent(new Event('input', { bubbles: true }));
+              document.querySelector('button[value="save"]').click();
+            })()`);
+            await manualPage.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
+            check.eq('manual TLS confirmation shows long path group', await manualPage.evaluate(`(() => { const group = Array.from(document.querySelectorAll('.settings-confirm-group')).find((node) => node.querySelector('.settings-confirm-group-title')?.textContent === 'TLS 与诊断'); const values = Array.from(group?.querySelectorAll('.settings-confirm-value') || []); return group?.querySelectorAll('.settings-confirm-item').length === 2 && values.every((node) => node.classList.contains('is-path') && node.querySelectorAll('wbr').length > 0) && values.some((node) => node.textContent === ${JSON.stringify(certPath)}) && values.some((node) => node.textContent === ${JSON.stringify(keyPath)}); })()`), true);
+            await manualPage.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
+            check.eq('save-only manual TLS shows saved config waits for restart', await manualPage.waitFor(`location.search === '?__mirador=settings' && document.getElementById('settings-saved-status') !== null && document.body.textContent.includes('当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。')`, 5000), true);
+            const manualStored = await readFile(join(manualTlsServer.instanceDir, 'settings.toml'), 'utf8');
+            check.includes('manual TLS path stored without copying cert', manualStored, certPath);
+            check.includes('manual TLS key path stored without copying key', manualStored, keyPath);
+            check.eq('manual TLS paths do not create profile tls dir', existsSync(join(manualTlsServer.instanceDir, 'tls')), false);
+            check.eq('saved manual TLS keeps clear checkbox visible', await manualPage.evaluate(`Boolean(document.querySelector('input[name="tls_clear"]'))`), true);
+            await manualPage.evaluate(`(() => { const box = document.querySelector('input[name="tls_clear"]'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('button[value="save"]').click(); })()`);
+            await manualPage.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
+            await manualPage.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
+            check.eq('clearing manual TLS shows HTTP state', await manualPage.waitFor(`location.search === '?__mirador=settings' && document.getElementById('settings-saved-status') !== null && document.body.textContent.includes('当前监听：HTTP。未配置 TLS。')`, 5000), true);
+            const manualCleared = await readFile(join(manualTlsServer.instanceDir, 'settings.toml'), 'utf8');
+            check.eq('clearing manual TLS removes stored paths', manualCleared.includes('tls_cert') || manualCleared.includes('tls_key'), false);
+            check.eq('clearing manual TLS leaves external cert and key untouched', existsSync(certPath) && existsSync(keyPath), true);
+            check.eq('clearing manual TLS creates no profile tls dir', existsSync(join(manualTlsServer.instanceDir, 'tls')), false);
+          } finally {
+            await manualPage.close();
+          }
+        } finally {
+          await manualTlsServer.stop();
+          await rm(manualTlsProfileDir, { recursive: true, force: true }).catch(() => {});
+        }
 
         const ephemeralTlsConfig = await mkdtemp(join(tmpdir(), 'mirador-ephemeral-tls-'));
         const ephemeralTls = await startServer({

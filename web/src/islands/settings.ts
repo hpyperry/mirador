@@ -59,8 +59,527 @@ export function mountSettings(): void {
   const profileError = document.getElementById('settings-profile-error');
   const profileConfirm = document.getElementById('settings-profile-confirm') as HTMLButtonElement | null;
   const profileCancel = document.getElementById('settings-profile-cancel');
+  const confirmDialog = document.getElementById('settings-confirm-dialog') as HTMLDialogElement | null;
+  const confirmDialogForm = document.getElementById('settings-confirm-form');
+  const confirmChangesList = document.getElementById('settings-confirm-changes-list');
+  const confirmDesc = document.getElementById('settings-confirm-desc');
+  const baselineInput = document.getElementById('settings-profile-baseline') as HTMLInputElement | null;
+  let baselineValues: Record<string, string> = {};
+  try {
+    const parsed = JSON.parse(baselineInput?.value || '{}') as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      baselineValues = parsed as Record<string, string>;
+    }
+  } catch {
+    baselineValues = {};
+  }
+  const confirmCancel = document.getElementById('settings-confirm-cancel');
+  const confirmConfirm = document.getElementById('settings-confirm-confirm') as HTMLButtonElement | null;
+  const confirmError = document.getElementById('settings-confirm-error');
   let pendingSubmitter: HTMLButtonElement | null = null;
   let profileConfirmed = false;
+  let changesConfirmed = false;
+
+  type FieldState = { value: string; checked?: boolean };
+  const ignoredFieldNames = new Set([
+    'csrf',
+    'action',
+    'profile_name',
+    'plugins_revision',
+    'plugins_form',
+    'format_paths_form',
+    'max_preview_value',
+    'max_preview_unit',
+    'export_max_bytes_value',
+    'export_max_bytes_unit',
+  ]);
+  function editableFields(): Array<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement> {
+    if (!form) return [];
+    const elements = Array.from(form.elements);
+    const fields: Array<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement> = [];
+    for (const element of elements) {
+      if (
+        !(
+          element instanceof HTMLInputElement ||
+          element instanceof HTMLSelectElement ||
+          element instanceof HTMLTextAreaElement
+        )
+      ) {
+        continue;
+      }
+      if (!element.name || ignoredFieldNames.has(element.name)) continue;
+      if (element instanceof HTMLInputElement && element.type === 'file') continue;
+      fields.push(element);
+    }
+    return fields;
+  }
+  function fieldState(element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): FieldState {
+    if (element instanceof HTMLInputElement && element.type === 'checkbox') {
+      return { value: '', checked: element.checked };
+    }
+    return { value: element.value };
+  }
+  function formatSizeDisplay(raw: string): string {
+    const text = raw.trim();
+    if (text === '0') return '0（不限制）';
+    const match = /^(\d+)([KkMmGg])?$/.exec(text);
+    if (!match) return text;
+    const number = match[1];
+    const unit = match[2]?.toUpperCase();
+    if (!unit) return `${number} 字节`;
+    const labels: Record<string, string> = { K: 'KB', M: 'MB', G: 'GB' };
+    return `${number} ${labels[unit] ?? unit}`;
+  }
+  function fieldDisplay(
+    element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
+    state: FieldState,
+  ): string {
+    if (element instanceof HTMLInputElement && element.type === 'checkbox') {
+      return state.checked ? '开启' : '关闭';
+    }
+    if (element instanceof HTMLSelectElement) {
+      const option = Array.from(element.options).find((candidate) => candidate.value === state.value);
+      const text = option?.textContent?.trim();
+      if (text) return text;
+    }
+    if (element.name === 'max_preview' || element.name === 'export_max_bytes') {
+      return formatSizeDisplay(state.value);
+    }
+    return state.value === '' ? '（空）' : state.value;
+  }
+  function fieldLabel(element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): string {
+    const explicit = element.dataset.label?.trim();
+    if (explicit) return explicit;
+    const card = element.closest<HTMLElement>('.plugin-card');
+    if (card) {
+      const name = card.querySelector<HTMLElement>('.plugin-name')?.textContent?.trim();
+      if (name) {
+        return element.name.startsWith('formatter_path_') ? `${name} 路径` : name;
+      }
+    }
+    const label = element.closest<HTMLElement>('label, .settings-field');
+    const span = label?.querySelector<HTMLElement>('span');
+    if (span) {
+      const clone = span.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('.settings-override-mark').forEach((node) => node.remove());
+      const text = clone.textContent?.trim();
+      if (text) return text;
+    }
+    return element.name;
+  }
+  const initialFields = new Map<string, FieldState>();
+  for (const element of editableFields()) {
+    initialFields.set(element.name, fieldState(element));
+  }
+  type FieldEdit = {
+    element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+    label: string;
+    before: string;
+    after: string;
+  };
+  function collectFieldEdits(): FieldEdit[] {
+    const edits: FieldEdit[] = [];
+    for (const element of editableFields()) {
+      const initial = initialFields.get(element.name);
+      if (!initial) continue;
+      const now = fieldState(element);
+      if (initial.value === now.value && initial.checked === now.checked) continue;
+      edits.push({
+        element,
+        label: fieldLabel(element),
+        before: fieldDisplay(element, initial),
+        after: fieldDisplay(element, now),
+      });
+    }
+    return edits;
+  }
+  type FinalChange = { label: string; value: string; section: string };
+  function fieldSection(element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): string {
+    const group = element.closest<HTMLDetailsElement>('details.settings-group');
+    const title = group?.querySelector<HTMLElement>('.settings-summary-title')?.textContent?.trim();
+    return title || '其他';
+  }
+  function collectFinalChanges(): FinalChange[] {
+    const changes: FinalChange[] = [];
+    for (const element of editableFields()) {
+      const initial = initialFields.get(element.name);
+      if (!initial) continue;
+      let baseline = initial;
+      if (Object.prototype.hasOwnProperty.call(baselineValues, element.name)) {
+        const raw = String(baselineValues[element.name] ?? '');
+        baseline =
+          element instanceof HTMLInputElement && element.type === 'checkbox'
+            ? { value: '', checked: raw === 'true' }
+            : { value: raw };
+      }
+      const now = fieldState(element);
+      if (baseline.value === now.value && baseline.checked === now.checked) continue;
+      changes.push({
+        label: fieldLabel(element),
+        value: fieldDisplay(element, now),
+        section: fieldSection(element),
+      });
+    }
+    return changes;
+  }
+  const summarySections = Array.from(
+    document.querySelectorAll<HTMLDetailsElement>('details.settings-group'),
+  );
+  function updateSummaryFlags(): void {
+    const edits = collectFieldEdits();
+    for (const section of summarySections) {
+      const slot = section.querySelector<HTMLElement>('[data-summary-flags]');
+      if (!slot) continue;
+      slot.replaceChildren();
+      const editCount = edits.filter(
+        (edit) => edit.element.closest<HTMLElement>('details.settings-group') === section,
+      ).length;
+      const overrideCount = section.querySelectorAll('[data-override-field]').length;
+      if (editCount > 0) {
+        const flag = document.createElement('span');
+        flag.className = 'settings-summary-flag is-dirty';
+        flag.textContent = `已修改 ${editCount} 项`;
+        slot.appendChild(flag);
+      }
+      if (overrideCount > 0) {
+        const flag = document.createElement('span');
+        flag.className = 'settings-summary-flag is-override';
+        flag.textContent = `命令行覆盖 ${overrideCount} 项`;
+        slot.appendChild(flag);
+      }
+    }
+  }
+  function sizeFieldElements(name: string) {
+    const valueInput = form?.querySelector<HTMLInputElement>(`input[name="${name}_value"]`) ?? null;
+    const unitSelect = form?.querySelector<HTMLSelectElement>(`select[name="${name}_unit"]`) ?? null;
+    const hiddenInput = form?.querySelector<HTMLInputElement>(`input[name="${name}"]`) ?? null;
+    return { valueInput, unitSelect, hiddenInput };
+  }
+  function combineSizeValue(name: string): string {
+    const { valueInput, unitSelect } = sizeFieldElements(name);
+    const number = valueInput?.value.trim() ?? '';
+    const unit = unitSelect?.value || 'B';
+    if (number === '0') return '0';
+    return unit === 'B' ? number : `${number}${unit}`;
+  }
+  function syncSizeInputs(): void {
+    for (const name of ['max_preview', 'export_max_bytes']) {
+      const { hiddenInput } = sizeFieldElements(name);
+      if (hiddenInput) hiddenInput.value = combineSizeValue(name);
+    }
+  }
+  function setFieldError(
+    element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
+    message: string,
+  ): void {
+    element.setAttribute('aria-invalid', message ? 'true' : 'false');
+    const errorId = `settings-error-${element.name}`;
+    let errorEl = document.getElementById(errorId) as HTMLElement | null;
+    if (!message) {
+      if (errorEl) {
+        errorEl.textContent = '';
+        errorEl.hidden = true;
+      }
+      return;
+    }
+    if (!errorEl) {
+      errorEl = document.createElement('span');
+      errorEl.id = errorId;
+      errorEl.className = 'settings-field-error';
+      errorEl.setAttribute('role', 'alert');
+      const field = element.closest<HTMLElement>('.settings-field');
+      const check = element.closest<HTMLElement>('.settings-check');
+      if (field) field.appendChild(errorEl);
+      else if (check) check.insertAdjacentElement('afterend', errorEl);
+      else element.insertAdjacentElement('afterend', errorEl);
+    }
+    errorEl.textContent = message;
+    errorEl.hidden = false;
+  }
+  function validateSizeField(name: string): string {
+    const { valueInput, unitSelect } = sizeFieldElements(name);
+    if (!valueInput) return '';
+    const label = name === 'max_preview' ? '预览上限' : '导出资源上限';
+    const number = valueInput.value.trim();
+    if (!number) return `${label}不能为空`;
+    if (!/^[0-9]+$/.test(number)) return `${label}必须是 0 或正整数`;
+    const unit = unitSelect?.value || 'B';
+    if (!['B', 'K', 'M', 'G'].includes(unit)) return `${label}单位无效`;
+    if (number === '0') return '';
+    const multiplier = unit === 'B' ? 1n : unit === 'K' ? 1024n : unit === 'M' ? 1048576n : 1073741824n;
+    try {
+      if (BigInt(number) * multiplier > 18446744073709551615n) return `${label}数值过大`;
+    } catch {
+      return `${label}必须是 0 或正整数`;
+    }
+    return '';
+  }
+  function validateFieldElement(
+    element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
+  ): string {
+    const name = element.name;
+    const value = element.value.trim();
+    const isAbsPath = (raw: string): boolean => /^(\/|[A-Za-z]:[\\/])/.test(raw);
+    if (name === 'host') {
+      if (!value) return '监听地址不能为空';
+      if (/\s/.test(value)) return '监听地址不能包含空白字符';
+      return '';
+    }
+    if (name === 'port' || name === 'port_tries' || name === 'html_port' || name === 'settings_port') {
+      const labels: Record<string, string> = {
+        port: '监听端口',
+        port_tries: '端口回退次数',
+        html_port: 'HTML 第二 origin 端口',
+        settings_port: '设置页端口',
+      };
+      const label = labels[name];
+      const required = name === 'port' || name === 'port_tries';
+      if (!value) return required ? `${label}不能为空` : '';
+      if (!/^[0-9]+$/.test(value)) return `${label}必须是 0–65535 的整数`;
+      const number = Number(value);
+      if (!Number.isSafeInteger(number) || number < 0 || number > 65535) {
+        return `${label}必须是 0–65535 的整数`;
+      }
+      return '';
+    }
+    if (name === 'max_preview_value') return validateSizeField('max_preview');
+    if (name === 'export_max_bytes_value') return validateSizeField('export_max_bytes');
+    if (name === 'export_max_pages' || name === 'export_max_depth') {
+      const label = name === 'export_max_pages' ? '导出最大页数' : '导出最大深度';
+      if (!value) return `${label}不能为空`;
+      if (!/^[0-9]+$/.test(value) || Number(value) > 4294967295) {
+        return `${label}必须是非负整数`;
+      }
+      return '';
+    }
+    if (name === 'tls_cert_path' || name === 'tls_key_path') {
+      if (value && !isAbsPath(value)) return 'TLS 路径必须是服务器上的绝对路径';
+      return '';
+    }
+    if (name.startsWith('formatter_path_') && value && !isAbsPath(value)) {
+      return '格式化器路径必须是服务器上的绝对路径';
+    }
+    return '';
+  }
+  function sizeInputFor(element: Element): HTMLInputElement | null {
+    const name = (element as HTMLInputElement | HTMLSelectElement).name || '';
+    if (name === 'max_preview_value' || name === 'max_preview_unit') {
+      return sizeFieldElements('max_preview').valueInput;
+    }
+    if (name === 'export_max_bytes_value' || name === 'export_max_bytes_unit') {
+      return sizeFieldElements('export_max_bytes').valueInput;
+    }
+    return null;
+  }
+  function validationElements(): Array<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement> {
+    const fields = editableFields().filter(
+      (element) => !(element instanceof HTMLInputElement && element.type === 'hidden'),
+    );
+    for (const name of ['max_preview', 'export_max_bytes']) {
+      const { valueInput } = sizeFieldElements(name);
+      if (valueInput) fields.push(valueInput);
+    }
+    return fields;
+  }
+  function revealField(element: HTMLElement): void {
+    let details = element.closest<HTMLDetailsElement>('details');
+    while (details) {
+      details.open = true;
+      details = details.parentElement?.closest<HTMLDetailsElement>('details') ?? null;
+    }
+    element.scrollIntoView({ block: 'center' });
+  }
+  function validateAll(showErrors = true): string {
+    let firstInvalid: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null = null;
+    let firstMessage = '';
+    for (const element of validationElements()) {
+      const message = validateFieldElement(element);
+      if (showErrors) setFieldError(element, message);
+      if (message && !firstInvalid) {
+        firstInvalid = element;
+        firstMessage = message;
+      }
+    }
+    const portInput = form?.querySelector<HTMLInputElement>('input[name="port"]') ?? null;
+    const htmlPortInput = form?.querySelector<HTMLInputElement>('input[name="html_port"]') ?? null;
+    const settingsPortInput = form?.querySelector<HTMLInputElement>('input[name="settings_port"]') ?? null;
+    const numeric = (input: HTMLInputElement | null): number | null => {
+      if (!input) return null;
+      const raw = input.value.trim();
+      if (!/^[0-9]+$/.test(raw)) return null;
+      const parsed = Number(raw);
+      return parsed >= 0 && parsed <= 65535 ? parsed : null;
+    };
+    const port = numeric(portInput);
+    const htmlPort = numeric(htmlPortInput);
+    const settingsPort = numeric(settingsPortInput);
+    if (port !== null && htmlPort !== null && htmlPort === port && htmlPortInput) {
+      const message = 'HTML 第二 origin 端口不能与监听端口相同';
+      if (showErrors) setFieldError(htmlPortInput, message);
+      if (!firstInvalid) { firstInvalid = htmlPortInput; firstMessage = message; }
+    }
+    if (port !== null && settingsPort !== null && settingsPort === port && settingsPortInput) {
+      const message = '设置页端口不能与监听端口相同';
+      if (showErrors) setFieldError(settingsPortInput, message);
+      if (!firstInvalid) { firstInvalid = settingsPortInput; firstMessage = message; }
+    }
+    if (htmlPort !== null && settingsPort !== null && htmlPort === settingsPort && settingsPortInput) {
+      const message = '设置页端口不能与 HTML 第二 origin 端口相同';
+      if (showErrors) setFieldError(settingsPortInput, message);
+      if (!firstInvalid) { firstInvalid = settingsPortInput; firstMessage = message; }
+    }
+    if (firstInvalid) {
+      if (showErrors) {
+        revealField(firstInvalid);
+        firstInvalid.focus();
+      }
+      return firstMessage || '请检查表单填写';
+    }
+    return '';
+  }
+  function syncTlsClearState(): void {
+    const clear = form?.querySelector<HTMLInputElement>('input[name="tls_clear"]') ?? null;
+    if (!clear) return;
+    for (const name of ['tls_cert_path', 'tls_key_path', 'tls_cert_file', 'tls_key_file']) {
+      const input = form?.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+      if (!input) continue;
+      input.disabled = clear.checked;
+      input.closest<HTMLElement>('.path-picker')?.classList.toggle('is-disabled', clear.checked);
+    }
+  }
+  form?.querySelector<HTMLInputElement>('input[name="tls_clear"]')?.addEventListener('change', syncTlsClearState);
+  syncTlsClearState();
+  updateSummaryFlags();
+  form?.addEventListener('input', (event) => {
+    syncSizeInputs();
+    updateSummaryFlags();
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement)) return;
+    if (target.type === 'hidden' || target.type === 'file') return;
+    if (target.getAttribute('aria-invalid') === 'true') {
+      const sizeInput = sizeInputFor(target);
+      const element = sizeInput ?? target;
+      setFieldError(element, sizeInput ? validateSizeField(target.name.startsWith('max_preview') ? 'max_preview' : 'export_max_bytes') : validateFieldElement(target));
+    }
+  });
+  form?.addEventListener('change', (event) => {
+    syncSizeInputs();
+    updateSummaryFlags();
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement)) return;
+    if (target.type === 'hidden' || target.type === 'file' || target.type === 'checkbox') return;
+    const sizeInput = sizeInputFor(target);
+    const element = sizeInput ?? target;
+    setFieldError(element, sizeInput ? validateSizeField(target.name.startsWith('max_preview') ? 'max_preview' : 'export_max_bytes') : validateFieldElement(target));
+  });
+  form?.addEventListener('focusout', (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement)) return;
+    if (target.type === 'hidden' || target.type === 'file' || target.type === 'checkbox') return;
+    const sizeInput = sizeInputFor(target);
+    const element = sizeInput ?? target;
+    setFieldError(element, sizeInput ? validateSizeField(target.name.startsWith('max_preview') ? 'max_preview' : 'export_max_bytes') : validateFieldElement(target));
+  });
+
+  function showConfirmError(message: string): void {
+    if (!confirmError) return;
+    confirmError.textContent = message;
+    confirmError.hidden = !message;
+  }
+  function appendDisplayValue(container: HTMLElement, value: string): void {
+    if (!/[\\/]/.test(value) || value.length < 24) {
+      container.textContent = value;
+      return;
+    }
+    let start = 0;
+    for (let index = 0; index < value.length; index += 1) {
+      const char = value[index];
+      if (char !== '/' && char !== '\\') continue;
+      container.appendChild(document.createTextNode(value.slice(start, index + 1)));
+      container.appendChild(document.createElement('wbr'));
+      start = index + 1;
+    }
+    if (start < value.length) container.appendChild(document.createTextNode(value.slice(start)));
+  }
+  function renderConfirmChanges(changes: FinalChange[]): void {
+    if (!confirmChangesList) return;
+    confirmChangesList.replaceChildren();
+    if (confirmDesc) {
+      confirmDesc.textContent =
+        changes.length > 0
+          ? `共 ${changes.length} 项配置将写入 Profile，确认后立即保存。`
+          : '确认后立即写入 Profile。';
+    }
+    const groups = new Map<string, FinalChange[]>();
+    for (const change of changes) {
+      const group = groups.get(change.section);
+      if (group) group.push(change);
+      else groups.set(change.section, [change]);
+    }
+    for (const [section, groupChanges] of groups) {
+      const group = document.createElement('section');
+      group.className = 'settings-confirm-group';
+      const head = document.createElement('div');
+      head.className = 'settings-confirm-group-head';
+      const title = document.createElement('h3');
+      title.className = 'settings-confirm-group-title';
+      title.textContent = section;
+      const count = document.createElement('span');
+      count.className = 'settings-confirm-group-count';
+      count.textContent = `${groupChanges.length} 项`;
+      head.append(title, count);
+      const list = document.createElement('ul');
+      list.className = 'settings-confirm-items';
+      for (const change of groupChanges) {
+        const item = document.createElement('li');
+        item.className = 'settings-confirm-item';
+        const label = document.createElement('span');
+        label.className = 'settings-confirm-field';
+        label.textContent = change.label;
+        const value = document.createElement('span');
+        value.className = 'settings-confirm-value';
+        if (/[\\/]/.test(change.value) && change.value.length >= 24) value.classList.add('is-path');
+        appendDisplayValue(value, change.value);
+        item.append(label, value);
+        list.appendChild(item);
+      }
+      group.append(head, list);
+      confirmChangesList.appendChild(group);
+    }
+  }
+  function openConfirmDialog(submitter: HTMLButtonElement | null, changes: FinalChange[]): void {
+    if (!confirmDialog) return;
+    pendingSubmitter = submitter;
+    showConfirmError('');
+    if (confirmConfirm) {
+      confirmConfirm.textContent = submitter?.value === 'restart' ? '确认保存并重启' : '确认保存';
+    }
+    renderConfirmChanges(changes);
+    if (typeof confirmDialog.showModal === 'function') {
+      if (!confirmDialog.open) confirmDialog.showModal();
+    } else {
+      confirmDialog.setAttribute('open', '');
+    }
+  }
+  function closeConfirmDialog(): void {
+    pendingSubmitter = null;
+    showConfirmError('');
+    if (confirmDialog?.open) confirmDialog.close();
+  }
+  function confirmChanges(): void {
+    if (!form) return;
+    const validationMessage = validateAll();
+    if (validationMessage) {
+      if (confirmDialog?.open) showConfirmError(validationMessage);
+      return;
+    }
+    changesConfirmed = true;
+    const submitter = pendingSubmitter;
+    pendingSubmitter = null;
+    if (confirmDialog?.open) confirmDialog.close();
+    if (submitter && form.contains(submitter)) form.requestSubmit(submitter);
+    else form.requestSubmit();
+  }
 
   function profileNameError(raw: string): string {
     const name = raw.trim();
@@ -146,22 +665,46 @@ export function mountSettings(): void {
 
   form?.addEventListener('submit', (event) => {
     keepUnlocked = true;
-    if (!profileDialog || !profileInput || profileConfirmed) return;
-    event.preventDefault();
-    const submitter = (event as SubmitEvent).submitter;
-    pendingSubmitter = submitter instanceof HTMLButtonElement ? submitter : null;
-    const restarting = pendingSubmitter?.value === 'restart';
-    if (profileConfirm) profileConfirm.textContent = restarting ? '创建并重启' : '创建并保存';
-    showProfileError('');
-    if (typeof profileDialog.showModal === 'function') {
-      if (!profileDialog.open) profileDialog.showModal();
-    } else {
-      profileDialog.setAttribute('open', '');
+    syncSizeInputs();
+    if (form && validateAll()) {
+      event.preventDefault();
+      return;
     }
-    window.setTimeout(() => {
-      profileInput?.focus();
-      profileInput?.select();
-    }, 0);
+    const submitter = (event as SubmitEvent).submitter;
+    const buttonSubmitter = submitter instanceof HTMLButtonElement ? submitter : null;
+    if (profileDialog && profileInput && !profileConfirmed) {
+      event.preventDefault();
+      pendingSubmitter = buttonSubmitter;
+      const restarting = pendingSubmitter?.value === 'restart';
+      if (profileConfirm) profileConfirm.textContent = restarting ? '创建并重启' : '创建并保存';
+      showProfileError('');
+      if (typeof profileDialog.showModal === 'function') {
+        if (!profileDialog.open) profileDialog.showModal();
+      } else {
+        profileDialog.setAttribute('open', '');
+      }
+      window.setTimeout(() => {
+        profileInput?.focus();
+        profileInput?.select();
+      }, 0);
+      return;
+    }
+    if (confirmDialog && confirmDialogForm && !changesConfirmed) {
+      const changes = collectFinalChanges();
+      if (changes.length > 0) {
+        event.preventDefault();
+        openConfirmDialog(buttonSubmitter, changes);
+      }
+    }
+  });
+  confirmDialogForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    confirmChanges();
+  });
+  confirmCancel?.addEventListener('click', closeConfirmDialog);
+  confirmConfirm?.addEventListener('click', confirmChanges);
+  confirmDialog?.addEventListener('cancel', () => {
+    pendingSubmitter = null;
   });
   profileDialogForm?.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -188,6 +731,18 @@ export function mountSettings(): void {
       profileInput?.focus();
       profileInput?.select();
     }, 0);
+  }
+  if (confirmDialog?.dataset.openConfirm === '1') {
+    const action = confirmDialog.dataset.confirmAction === 'restart' ? 'restart' : 'save';
+    pendingSubmitter =
+      form?.querySelector<HTMLButtonElement>(`button[type="submit"][value="${action}"]`) ?? null;
+    if (confirmConfirm) confirmConfirm.textContent = action === 'restart' ? '确认保存并重启' : '确认保存';
+    renderConfirmChanges(collectFinalChanges());
+    if (typeof confirmDialog.showModal === 'function') {
+      if (!confirmDialog.open) confirmDialog.showModal();
+    } else {
+      confirmDialog.setAttribute('open', '');
+    }
   }
   window.addEventListener('pagehide', lock);
   window.addEventListener('pageshow', (event) => {
@@ -224,32 +779,21 @@ export function mountSettings(): void {
       }
     });
   });
+  document.querySelectorAll<HTMLInputElement>('form.settings-form input[inputmode="numeric"]').forEach((input) => {
+    input.addEventListener('focus', () => {
+      window.requestAnimationFrame(() => {
+        if (document.activeElement !== input) return;
+        if (input.selectionStart === 0) {
+          const end = input.value.length;
+          input.setSelectionRange(end, end);
+        }
+      });
+    });
+  });
   document.querySelectorAll<HTMLElement>('.settings-help').forEach((help) => {
     help.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
     });
   });
-  if (page.dataset.restarting !== '1') return;
-  const status = document.getElementById('settings-restart-status');
-  let attempts = 0;
-  const poll = (): void => {
-    fetch('/settings?__mirador=settings&ping=1', { cache: 'no-store', credentials: 'same-origin' })
-      .then((response) => {
-        if (!response.ok) {
-          showSessionEnded('服务已重启，设置会话已失效；请重新运行 mirador settings-link 生成新链接。');
-          return;
-        }
-        window.location.replace('/settings?__mirador=settings');
-      })
-      .catch(() => {
-        attempts += 1;
-        if (attempts < 30) {
-          window.setTimeout(poll, 300);
-        } else if (status) {
-          status.textContent = '服务尚未在旧地址恢复；如果修改了监听地址或端口，请使用新地址访问。';
-        }
-      });
-  };
-  window.setTimeout(poll, 250);
 }

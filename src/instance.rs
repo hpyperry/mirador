@@ -82,6 +82,7 @@ pub struct RuntimeContext {
     pub code: String,
     pub lock_path: PathBuf,
     location: Mutex<Option<InstanceLocation>>,
+    cli_overrides: Mutex<Vec<String>>,
 }
 
 impl RuntimeContext {
@@ -98,7 +99,20 @@ impl RuntimeContext {
             code,
             lock_path,
             location: Mutex::new(location),
+            cli_overrides: Mutex::new(Vec::new()),
         }
+    }
+
+    pub fn set_cli_overrides(&self, fields: Vec<String>) {
+        *self.cli_overrides.lock().unwrap() = fields;
+    }
+
+    pub fn cli_overrides(&self) -> Vec<String> {
+        self.cli_overrides.lock().unwrap().clone()
+    }
+
+    pub fn clear_cli_overrides(&self) {
+        self.cli_overrides.lock().unwrap().clear();
     }
 
     pub fn kind(&self) -> InstanceKind {
@@ -326,6 +340,114 @@ pub fn ephemeral_link_path(base: &Path, code: &str) -> PathBuf {
     run_dir(base).join(format!("{code}.link.toml"))
 }
 
+pub fn settings_stop_path(base: &Path, code: &str) -> PathBuf {
+    run_dir(base).join(format!("{code}.settings.stop"))
+}
+
+pub fn settings_ready_path(base: &Path, code: &str) -> PathBuf {
+    run_dir(base).join(format!("{code}.settings.ready"))
+}
+
+pub fn settings_process_lock_path(base: &Path, code: &str) -> PathBuf {
+    locks_dir(base).join(format!("settings-{code}.lock"))
+}
+
+pub fn restart_request_path(base: &Path, code: &str) -> PathBuf {
+    run_dir(base).join(format!("{code}.restart.toml"))
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RestartRequest {
+    #[serde(default)]
+    pub profile: Option<String>,
+}
+
+pub fn request_restart(base: &Path, code: &str, profile: Option<&str>) -> Result<()> {
+    let path = restart_request_path(base, code);
+    let temp = path.with_extension("toml.tmp");
+    let request = RestartRequest {
+        profile: profile.map(str::to_string),
+    };
+    let text = toml::to_string(&request).context("无法序列化重启请求")?;
+    write_private(&temp, &text)?;
+    if std::fs::rename(&temp, &path).is_err() {
+        write_private(&path, &text)?;
+        let _ = std::fs::remove_file(&temp);
+    }
+    Ok(())
+}
+
+pub fn restart_request_pending(base: &Path, code: &str) -> bool {
+    restart_request_path(base, code).exists()
+}
+
+pub fn take_restart_request(base: &Path, code: &str) -> Option<Option<String>> {
+    let path = restart_request_path(base, code);
+    let text = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    let request: RestartRequest = toml::from_str(&text).unwrap_or_default();
+    Some(request.profile)
+}
+
+pub fn runtime_lock_held(lock_path: &Path) -> bool {
+    lock_held(lock_path)
+}
+
+pub fn read_runtime_record_unchecked(base: &Path, code: &str) -> Option<RuntimeRecord> {
+    if !code_is_valid(code) {
+        return None;
+    }
+    let path = run_dir(base).join(format!("{code}.toml"));
+    let text = std::fs::read_to_string(path).ok()?;
+    toml::from_str(&text).ok()
+}
+
+pub fn update_runtime_settings_origin(
+    base: &Path,
+    code: &str,
+    origin: &str,
+    port: Option<u16>,
+) -> Result<()> {
+    let dir = run_dir(base);
+    let path = dir.join(format!("{code}.toml"));
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let Ok(mut record) = toml::from_str::<RuntimeRecord>(&text) else {
+        return Ok(());
+    };
+    record.settings_origin = origin.to_string();
+    record.settings_port = port;
+    let temp = dir.join(format!("{code}.toml.tmp"));
+    let text = toml::to_string_pretty(&record).context("无法序列化实例运行信息")?;
+    write_private(&temp, &text)?;
+    if std::fs::rename(&temp, &path).is_err() {
+        write_private(&path, &text)?;
+        let _ = std::fs::remove_file(&temp);
+    }
+    Ok(())
+}
+
+pub fn clear_runtime_cli_overrides(base: &Path, code: &str) -> Result<()> {
+    let dir = run_dir(base);
+    let path = dir.join(format!("{code}.toml"));
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let Ok(mut record) = toml::from_str::<RuntimeRecord>(&text) else {
+        return Ok(());
+    };
+    record.cli_overrides.clear();
+    let temp = dir.join(format!("{code}.toml.tmp"));
+    let text = toml::to_string_pretty(&record).context("无法序列化实例运行信息")?;
+    write_private(&temp, &text)?;
+    if std::fs::rename(&temp, &path).is_err() {
+        write_private(&path, &text)?;
+        let _ = std::fs::remove_file(&temp);
+    }
+    Ok(())
+}
+
 pub fn link_path_for_record(base: &Path, record: &RuntimeRecord) -> Result<PathBuf> {
     match record.kind {
         InstanceKind::Ephemeral => Ok(ephemeral_link_path(base, &record.code)),
@@ -419,8 +541,18 @@ pub struct RuntimeRecord {
     pub lock_path: String,
     pub main_origin: String,
     pub main_port: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub html_port: Option<u16>,
     pub settings_origin: String,
     pub settings_port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective: Option<crate::settings::EffectiveSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trusted: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub security_level: Option<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cli_overrides: Vec<String>,
 }
 
 pub struct RuntimeFileGuard {
@@ -890,8 +1022,13 @@ mod tests {
             lock_path: lock_path.to_string_lossy().to_string(),
             main_origin: "http://127.0.0.1:1".to_string(),
             main_port: 1,
+            html_port: None,
             settings_origin: String::new(),
             settings_port: None,
+            effective: None,
+            trusted: None,
+            security_level: None,
+            cli_overrides: Vec::new(),
         };
         let _guard = write_runtime(base.path(), &record).unwrap();
         let location = location_for_new_profile(base.path(), "saved").unwrap();

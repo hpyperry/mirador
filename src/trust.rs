@@ -118,6 +118,16 @@ fn save_config_to(path: &Path, config: &TrustConfig) -> Result<()> {
     Ok(())
 }
 
+/// Original stored trust/security values for a root, if any.
+pub fn stored_for_root(root: &Path) -> (Option<bool>, Option<u8>) {
+    let key = root.to_string_lossy().to_string();
+    let config = load_config();
+    match config.roots.get(&key) {
+        Some(entry) => (entry.trusted, entry.security_level),
+        None => (None, None),
+    }
+}
+
 /// Persist explicit trust and security level values for the root (settings page).
 pub fn persist_values(root: &Path, trusted: bool, security_level: u8) -> Result<()> {
     let key = root.to_string_lossy().to_string();

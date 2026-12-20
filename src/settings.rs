@@ -80,7 +80,7 @@ pub struct StoredSettings {
     pub verbose: Option<bool>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EffectiveSettings {
     pub host: String,
     pub port: u16,

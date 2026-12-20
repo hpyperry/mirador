@@ -102,6 +102,13 @@ pub enum Commands {
     },
     /// 列出本机正在运行的 mirador 实例
     Instances,
+    /// 内部：按需运行的设置页服务进程
+    #[command(hide = true, name = "__settings-serve")]
+    SettingsServe {
+        code: String,
+        #[arg(long)]
+        ready_file: PathBuf,
+    },
 }
 
 impl Cli {

@@ -3,7 +3,7 @@
 - 关联：Issue #N / PR #N / F-xx
 - 模块夹具：`tests/fixtures/<module>/README.md`
 - 自动测试：`node tests/run-feature.mjs <module>`
-- 类型：browser（视觉/交互）或 manual（人工）
+- 类型：browser（全量后自动截图/动图对比，必须）
 
 ## 环境
 
@@ -19,7 +19,7 @@
 
 | 编号 | 场景 | 操作 | 预期 | 结果 | 证据 |
 |---|---|---|---|---|---|
-| F-xx | ... | ... | ... | 通过/失败 | `docs/testing/evidence/<YYYY-MM-DD>/...png` 或命令输出 |
+| F-xx | ... | ... | ... | 通过/失败 | `docs/testing/evidence/<YYYY-MM-DD>/...png` 或 `.gif`（静态截图无法体现交互/动画时） |
 
 ## 覆盖缺口与结论
 

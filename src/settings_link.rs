@@ -107,6 +107,26 @@ pub fn validate_active(path: &Path, supplied: &str) -> Option<LinkRecord> {
     Some(record)
 }
 
+/// Remove a link only when it still belongs to the expected token hash, so an
+/// exiting older settings process cannot delete a newer process's link.
+pub fn revoke_if_hash(path: &Path, expected_hash: &str) -> Result<bool> {
+    let _lock = acquire_lock(path)?;
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Ok(false);
+    };
+    let Ok(record) = toml::from_str::<LinkRecord>(&text) else {
+        return Ok(false);
+    };
+    if record.hash != expected_hash {
+        return Ok(false);
+    }
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error).with_context(|| format!("无法移除设置链接 {}", path.display())),
+    }
+}
+
 /// Remove the active link so it cannot be reopened. Used by "save and restart".
 pub fn revoke(path: &Path) -> Result<()> {
     let _lock = acquire_lock(path)?;
