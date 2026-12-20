@@ -1119,48 +1119,86 @@ fn lock_plugin_config_dir(dir: &Path) -> Result<std::fs::File, String> {
     Ok(file)
 }
 
-fn write_plugin_config_unlocked(dir: &Path, config: &PluginConfig) -> Result<(), String> {
-    let path = dir.join("plugins.toml");
-    let file = PluginConfigFile {
-        plugins: config.overrides.clone(),
-        formatter_paths: config.formatter_paths.clone(),
-    };
-    let text =
-        toml::to_string_pretty(&file).map_err(|error| format!("无法序列化插件配置：{error}"))?;
-    let temp = dir.join("plugins.toml.tmp");
-    std::fs::write(&temp, &text)
-        .map_err(|error| format!("无法写入 {}：{error}", temp.display()))?;
-    if std::fs::rename(&temp, &path).is_err() {
-        std::fs::write(&path, text)
-            .map_err(|error| format!("无法写入 {}：{error}", path.display()))?;
-        let _ = std::fs::remove_file(&temp);
-    }
-    Ok(())
+/// A validated `plugins.toml` update whose new contents are already written to
+/// the lock-protected temp file but are not visible yet.
+///
+/// The config file lock stays held until [`commit`](Self::commit) (or drop),
+/// so a concurrent instance cannot save between the revision check and the
+/// settings save that calls commit.
+pub struct PreparedPluginConfigUpdate {
+    lock: Option<std::fs::File>,
+    temp: PathBuf,
+    path: PathBuf,
+    committed: bool,
 }
 
-/// Update the shared `plugins.toml` under a file lock. `expected_revision`
-/// is the revision rendered into the settings form; if another instance saved
-/// in the meantime the update is rejected so changes are not clobbered.
-pub fn update_plugin_config(
+impl PreparedPluginConfigUpdate {
+    pub fn commit(mut self) -> Result<(), String> {
+        if std::fs::rename(&self.temp, &self.path).is_err() {
+            let text = std::fs::read_to_string(&self.temp)
+                .map_err(|error| format!("无法读取 {}：{error}", self.temp.display()))?;
+            std::fs::write(&self.path, text)
+                .map_err(|error| format!("无法写入 {}：{error}", self.path.display()))?;
+            let _ = std::fs::remove_file(&self.temp);
+        }
+        self.committed = true;
+        drop(self.lock.take());
+        Ok(())
+    }
+}
+
+impl Drop for PreparedPluginConfigUpdate {
+    fn drop(&mut self) {
+        if !self.committed {
+            let _ = std::fs::remove_file(&self.temp);
+        }
+    }
+}
+
+/// Validate the revision and stage the shared `plugins.toml` update under a
+/// file lock without making it visible. `expected_revision` is the revision
+/// rendered into the settings form; if another instance saved in the meantime
+/// the prepare is rejected so changes are not clobbered.
+pub fn prepare_plugin_config_update(
     expected_revision: Option<&str>,
     update: impl FnOnce(&mut PluginConfig) -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<PreparedPluginConfigUpdate, String> {
     let Some(dir) = crate::settings::config_dir() else {
         return Err("配置目录不可用".to_string());
     };
     let lock = lock_plugin_config_dir(&dir)?;
-    let result = (|| {
-        if let Some(expected) = expected_revision
-            && expected != plugin_config_revision_in(&dir)
-        {
-            return Err("插件配置已被其他实例修改，请刷新设置页后重试".to_string());
-        }
-        let (mut config, _) = load_plugin_config();
-        update(&mut config)?;
-        write_plugin_config_unlocked(&dir, &config)
-    })();
-    let _ = lock.unlock();
-    result
+    if let Some(expected) = expected_revision
+        && expected != plugin_config_revision_in(&dir)
+    {
+        return Err("插件配置已被其他实例修改，请刷新设置页后重试".to_string());
+    }
+    let (mut config, _) = load_plugin_config();
+    update(&mut config)?;
+    let file = PluginConfigFile {
+        plugins: config.overrides,
+        formatter_paths: config.formatter_paths,
+    };
+    let text =
+        toml::to_string_pretty(&file).map_err(|error| format!("无法序列化插件配置：{error}"))?;
+    let path = dir.join("plugins.toml");
+    let temp = dir.join("plugins.toml.tmp");
+    std::fs::write(&temp, text).map_err(|error| format!("无法写入 {}：{error}", temp.display()))?;
+    Ok(PreparedPluginConfigUpdate {
+        lock: Some(lock),
+        temp,
+        path,
+        committed: false,
+    })
+}
+
+/// Update the shared `plugins.toml` under a file lock. Kept as the
+/// prepare-and-commit shortcut for callers that do not need to stage other
+/// files in the same transaction.
+pub fn update_plugin_config(
+    expected_revision: Option<&str>,
+    update: impl FnOnce(&mut PluginConfig) -> Result<(), String>,
+) -> Result<(), String> {
+    prepare_plugin_config_update(expected_revision, update)?.commit()
 }
 
 fn compose(
