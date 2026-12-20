@@ -29,7 +29,7 @@ bash tests/smoke-artifact.sh target/release/mirador
 ```
 
 - `cargo test`：168 单元 + 138 渲染兼容 + 32 golden 语料通过。
-- 模块 feature 测试：15 个模块，916 项断言通过（`markdown` 13、`directory` 41、`search` 16、`source` 112、`encoding` 9、`layout` 55、`navigation` 15、`html` 20、`archives` 19、`media` 16、`export` 75、`security` 21、`settings` 386、`plugins` 115、`baseline` 3）。
+- 模块 feature 测试：15 个模块，922 项断言通过（`markdown` 13、`directory` 41、`search` 16、`source` 112、`encoding` 9、`layout` 55、`navigation` 15、`html` 20、`archives` 19、`media` 16、`export` 75、`security` 21、`settings` 388、`plugins` 119、`baseline` 3）。
 - 文档链接、CSS/JS 基线、TTY Trust、源码页性能 4 项预算、artifact 冒烟 7 项通过。
 - 全量命令：`bash tests/run-all.sh` → `ALL LOCAL CHECKS PASSED`。
 - 独立探针复测：`format-probe.mjs` 33 个格式化夹具（含 `Sample.java`）通过；`baseline-probe.mjs --profile=111` 通过；`visual-walkthrough.mjs` 34/34 通过。
