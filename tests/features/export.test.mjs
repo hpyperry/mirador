@@ -195,6 +195,7 @@ export default async function run(check) {
 
     // Partial single-file exports ask for confirmation before downloading.
     const warnPage = await browser.openPage();
+    await warnPage.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await warnPage.setViewport(1440, 900);
     const attemptSingleFrom = async (url, decision) => {
       await warnPage.goto(url);

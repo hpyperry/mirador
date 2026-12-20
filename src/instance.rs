@@ -853,6 +853,7 @@ mod tests {
         assert!(location_for_new_profile(base.path(), "COM0").is_ok());
     }
 
+    #[cfg(unix)]
     #[test]
     fn stale_staging_directories_are_reclaimed() {
         let base = tempfile::tempdir().unwrap();
