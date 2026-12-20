@@ -52,6 +52,13 @@ jobs:
         env:
           MIRADOR_WEB_PREBUILT: web/dist
         run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Artifact smoke
+        if: matrix.target != 'aarch64-unknown-linux-musl'
+        shell: bash
+        run: |
+          bin="target/${{ matrix.target }}/release/mirador"
+          [ -x "$bin" ] || bin="$bin.exe"
+          bash tests/smoke-artifact.sh "$bin"
       - name: Package (unix)
         if: runner.os != 'Windows'
         shell: bash
