@@ -45,7 +45,10 @@ nchk() {
   if printf '%s' "$haystack" | grep -Fq -- "$needle"; then bad "$name (unexpected: $needle)"; else ok "$name"; fi
 }
 
-command -v expect >/dev/null 2>&1 || { echo "  (skip) expect(1) unavailable"; exit 0; }
+if ! command -v expect >/dev/null 2>&1; then
+  echo "  (FAIL) expect(1) is required for TTY trust acceptance" >&2
+  exit 1
+fi
 
 ROOT="$TMP/root"
 mkdir -p "$ROOT"

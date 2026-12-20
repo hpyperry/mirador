@@ -323,7 +323,7 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
   插件开关一起随“保存并重启”生效；每个外部二进制对应一个可开关插件（Biome 的
   Web/文档与 JSON 打印模式共享同一个 `biome` 路径）。
 - 设置页运行在单独的 settings origin（默认主端口 +2，`--settings-port` 可覆盖），
-  主 origin 不注册设置路由；只能通过 `mirador settings-link <运行码>` 生成的一次性
+  主 origin 不注册设置路由；只能通过 `mirador settings-link <运行码>` 生成的 10 分钟设置
   链接换取进程内会话进入。不提供上传清单、编辑插件目录或触发布局/命令执行的表单；
   表单提供“保存”（仅落盘并保持会话）与“保存并重启”按钮，要求 CSRF 令牌与同源 `Origin`；配置目录隔离
   通过 `MIRADOR_CONFIG_DIR`。v1 不展示 manifest 版本/优先级矩阵或 profile 生效结果。
@@ -585,7 +585,7 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
   保持通过；新增系统工具探测与 manifest 命令提供者用例，覆盖“提供者未发现时
   按钮不渲染、发现时渲染、执行失败不切换第二个命令”。
 - **设置页与能力清单**：能力面板展示活跃/未激活/失败原因、来源与格式化提供者；
-  设置页独立 settings origin、一次性链接、单按钮保存重启与 CSRF/Origin 断言不退化。
+  设置页独立 settings origin、10 分钟可复用链接、单按钮保存重启与 CSRF/Origin 断言不退化。
 - **回归与夹具约定**：现有 15 个模块 feature 套件（含新增 `plugins`）、Rust 单测、渲染兼容/golden、
   浏览器探针、性能预算与 artifact 冒烟保持全绿；按仓库规则新增模块夹具使用
   `tests/fixtures/<module>/README.md` + `root/` 与 `tests/features/<module>.test.mjs`

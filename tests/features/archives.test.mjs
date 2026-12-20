@@ -17,7 +17,7 @@ export default async function run(check) {
     check.eq('archive image inline', img.status, 200);
     const html = await fetchText(`${server.url}/sample.zip/docs/page.html`);
     check.includes('archive trusted html raw', html.text, 'html');
-    const xhtml = await fetchText(`${server.url}/docs/page.xhtml`);
+    const xhtml = await fetchText(`${server.url}/sample.epub/OEBPS/chapter1.xhtml`);
     check.includes('archive xhtml source page', xhtml.text, 'class="source-wrap"');
     const dl = await fetch(`${server.url}/sample.zip?download=1`);
     check.eq('archive download status', dl.status, 200);

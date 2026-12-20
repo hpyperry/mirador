@@ -87,14 +87,22 @@ if (/content-visibility\s*:\s*auto/.test(appCssText)) {
     });
   }
 }
-// Material 3 单一风格保留两份深色（系统偏好 + 手动切换），必须逐项一致。
-const palettes = [
-  {
-    label: 'Material',
-    system: /@media\s*screen\s*and\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*html:not\(\[data-theme="light"\]\)\s*\{([\s\S]*?)\}\s*\}/,
-    manual: /@media\s*screen\s*\{\s*html\[data-theme="dark"\]\s*\{([\s\S]*?)\}\s*\}/,
-  },
-];
+// Default fog plus five explicit palettes each keep two dark copies (system
+// preference and manual toggle) token-for-token identical.
+const paletteAttrs = ['', 'moss', 'tide', 'clay', 'dusk', 'rose'];
+const palettes = paletteAttrs.map((attr) => {
+  const paletteAttr = attr ? `\\[data-palette="${attr}"\\]` : '';
+  const label = attr || 'fog';
+  return {
+    label,
+    system: new RegExp(
+      `@media\\s*screen\\s*and\\s*\\(\\s*prefers-color-scheme:\\s*dark\\s*\\)\\s*\\{\\s*html:not\\(\\[data-theme="light"\\]\\)${paletteAttr}\\s*\\{([\\s\\S]*?)\\}\\s*\\}`,
+    ),
+    manual: new RegExp(
+      `@media\\s*screen\\s*\\{\\s*html\\[data-theme="dark"\\]${paletteAttr}\\s*\\{([\\s\\S]*?)\\}\\s*\\}`,
+    ),
+  };
+});
 
 function tokens(block) {
   const map = new Map();

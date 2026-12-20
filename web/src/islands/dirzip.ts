@@ -50,7 +50,11 @@ export function mountDirZip(): void {
     const run = ++currentRun;
     const active = new AbortController();
     controller = active;
-    const runTimer = window.setTimeout(() => active.abort(), ZIP_TIMEOUT);
+    let timedOut = false;
+    const runTimer = window.setTimeout(() => {
+      timedOut = true;
+      active.abort();
+    }, ZIP_TIMEOUT);
     timer = runTimer;
     show('正在压缩文件夹…', true);
 
@@ -75,12 +79,20 @@ export function mountDirZip(): void {
         anchor.remove();
       })
       .catch((error: unknown) => {
-        if (active.signal.aborted || run !== currentRun) {
+        if (run !== currentRun) {
+          hide();
+          return;
+        }
+        if (active.signal.aborted && !timedOut) {
           hide();
           return;
         }
         show(
-          error instanceof Error ? error.message : '压缩失败，请稍后重试',
+          timedOut
+            ? '压缩超时，请重试'
+            : error instanceof Error
+              ? error.message
+              : '压缩失败，请稍后重试',
           true,
         );
       })

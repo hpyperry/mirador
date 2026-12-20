@@ -196,12 +196,25 @@ pub struct RuntimeSnapshot {
     pub security_level: u8,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SettingsFlash {
+    Saved,
+    Restarting,
+}
+
+#[derive(Clone)]
+pub struct SettingsSession {
+    expires: Instant,
+    link_hash: String,
+    flash: Option<SettingsFlash>,
+    link_revoked: bool,
+}
+
 #[derive(Clone)]
 pub struct RuntimeSettings {
     pub snapshot: Arc<Mutex<RuntimeSnapshot>>,
     pub csrf: String,
-    pub settings_sessions: Arc<Mutex<HashMap<String, Instant>>>,
-    pub settings_link_path: Option<PathBuf>,
+    pub settings_sessions: Arc<Mutex<HashMap<String, SettingsSession>>>,
     pub restart: Arc<tokio::sync::Notify>,
     pub instance: Arc<RuntimeContext>,
     pub save_lock: Arc<tokio::sync::Mutex<()>>,
@@ -657,7 +670,10 @@ fn loggable_uri(uri: &Uri) -> String {
             Some((name, value)) => (name, Some(value)),
             None => (part, None),
         };
-        if name.eq_ignore_ascii_case("open") || name.eq_ignore_ascii_case("token") {
+        if name.eq_ignore_ascii_case("open")
+            || name.eq_ignore_ascii_case("token")
+            || name.eq_ignore_ascii_case("access")
+        {
             redacted.push_str(name);
             redacted.push_str("=***");
         } else if let Some(value) = value {
@@ -1148,11 +1164,11 @@ impl TlsListener {
                 };
                 let acceptor = acceptor.clone();
                 let tx = tx.clone();
-                let semaphore = semaphore.clone();
+                let Ok(permit) = semaphore.clone().acquire_owned().await else {
+                    return;
+                };
                 tokio::spawn(async move {
-                    let Ok(_permit) = semaphore.acquire_owned().await else {
-                        return;
-                    };
+                    let permit = permit;
                     let mut first = [0u8; 1];
                     let peek =
                         tokio::time::timeout(TLS_PEEK_TIMEOUT, stream.peek(&mut first)).await;
@@ -1167,7 +1183,14 @@ impl TlsListener {
                         }
                         Ok(Ok(0)) | Ok(Err(_)) | Err(_) => {}
                         Ok(Ok(_)) => {
-                            tokio::spawn(handle_plain_http(stream));
+                            tokio::spawn(async move {
+                                let _permit = permit;
+                                let _ = tokio::time::timeout(
+                                    TLS_PEEK_TIMEOUT,
+                                    handle_plain_http(stream),
+                                )
+                                .await;
+                            });
                         }
                     }
                 });
@@ -1231,7 +1254,6 @@ pub async fn run(
         })),
         csrf: random_nonce(),
         settings_sessions: Arc::new(Mutex::new(HashMap::new())),
-        settings_link_path: Some(instance_ctx.link_path()),
         restart: Arc::new(tokio::sync::Notify::new()),
         instance: instance_ctx.clone(),
         save_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -1299,13 +1321,19 @@ pub async fn run(
     let main_origin = format!("{scheme}://{}", format_addr(&cli.host, port));
     let runtime_record = instance::RuntimeRecord {
         code: instance_ctx.code.clone(),
+        kind: instance_ctx.kind(),
+        profile: instance_ctx.profile_name(),
         pid: std::process::id(),
         started_unix: instance::now_unix(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         root: instance_ctx.root.to_string_lossy().to_string(),
-        config_id: instance_ctx.config_id().to_string(),
-        config_dir: instance_ctx.config_dir().to_string_lossy().to_string(),
-        settings_path: instance_ctx.settings_path().to_string_lossy().to_string(),
+        config_id: instance_ctx.config_id(),
+        config_dir: instance_ctx
+            .config_dir()
+            .map(|path| path.to_string_lossy().to_string()),
+        settings_path: instance_ctx
+            .settings_path()
+            .map(|path| path.to_string_lossy().to_string()),
         lock_path: instance_ctx.lock_path.to_string_lossy().to_string(),
         main_origin,
         main_port: port,
@@ -1523,8 +1551,15 @@ fn print_banner(
     );
     println!("  root:        {}", root.display());
     println!("  listen:      {scheme}://{}", format_addr(&cli.host, port));
-    println!("  instance:    {}", instance_ctx.code);
-    println!("  config:      {}", instance_ctx.config_dir().display());
+    println!(
+        "  instance:    {} ({})",
+        instance_ctx.code,
+        instance_ctx.kind().label()
+    );
+    match instance_ctx.config_dir() {
+        Some(config_dir) => println!("  config:      {}", config_dir.display()),
+        None => println!("  config:      (临时实例，仅内存配置)"),
+    }
     if !cli.safe && !trust.trusted {
         match html_port {
             Some(html_port) => {
@@ -1852,12 +1887,14 @@ async fn handle_file(
             serve_file(state, path, &info, size, false, is_head).await
         }
         Kind::Markdown if !markdown_enabled => serve_raw(state, path, &info, size, is_head).await,
-        Kind::Text if !source_enabled => serve_raw(state, path, &info, size, is_head).await,
+        Kind::Text if !source_enabled => {
+            serve_plain_fallback(state, path, &info, size, is_head).await
+        }
         Kind::Html
             if !source_enabled
                 && (state.safe || query.get("raw").is_some_and(|value| value == "1")) =>
         {
-            serve_raw(state, path, &info, size, is_head).await
+            serve_plain_fallback(state, path, &info, size, is_head).await
         }
         Kind::Html if !html_enabled => serve_file(state, path, &info, size, true, is_head).await,
         Kind::Markdown => {
@@ -1881,7 +1918,7 @@ async fn handle_file(
         Kind::Html => {
             if state.safe || query.get("raw").map(|value| value == "1").unwrap_or(false) {
                 if !source_enabled {
-                    return serve_raw(state, path, &info, size, is_head).await;
+                    return serve_plain_fallback(state, path, &info, size, is_head).await;
                 }
                 return source_page(state, path, rel, &info, mtime, headers, None, is_head).await;
             }
@@ -1897,7 +1934,7 @@ async fn handle_file(
                 return temporary_redirect(&html_redirect_location(&origin, uri));
             }
             if !source_enabled {
-                return serve_raw(state, path, &info, size, is_head).await;
+                return serve_plain_fallback(state, path, &info, size, is_head).await;
             }
             let notice = "HTML 第二 origin 未启动（端口被占用或不可用），已回退到源码页；\
                           修复端口后刷新即可直接运行。";
@@ -2072,8 +2109,12 @@ async fn offline_package(
         .get("theme")
         .cloned()
         .unwrap_or_else(|| "light".to_string());
+    let palette = query
+        .get("palette")
+        .cloned()
+        .unwrap_or_else(|| "tide".to_string());
     let built = match tokio::task::spawn_blocking(move || {
-        crate::offline::build_zip(&root, &entry_rel, follow_links, &style, &theme)
+        crate::offline::build_zip(&root, &entry_rel, follow_links, &style, &theme, &palette)
     })
     .await
     {
@@ -3038,7 +3079,7 @@ async fn format_source(
 }
 
 fn settings_cookie_name(runtime: &RuntimeSettings) -> String {
-    let key = instance::short_hash(&runtime.instance.config_dir().to_string_lossy());
+    let key = instance::short_hash(&format!("instance:{}", runtime.instance.code));
     format!("mirador_settings_session_{key}")
 }
 
@@ -3056,20 +3097,34 @@ fn session_cookie<'a>(runtime: &RuntimeSettings, headers: &'a HeaderMap) -> Opti
     None
 }
 
-fn settings_session_remaining_ms(runtime: &RuntimeSettings, headers: &HeaderMap) -> Option<u64> {
-    let token = session_cookie(runtime, headers)?;
+fn settings_session_state(runtime: &RuntimeSettings, headers: &HeaderMap) -> Option<(String, u64)> {
+    let token = session_cookie(runtime, headers)?.to_string();
     let sessions = runtime.settings_sessions.lock().unwrap();
-    let expires = sessions.get(token)?;
+    let session = sessions.get(&token)?;
     let now = Instant::now();
-    if *expires <= now {
+    if session.expires <= now {
         return None;
     }
-    let remaining = expires.saturating_duration_since(now);
-    Some(
+    let link_path = runtime.instance.link_path();
+    match settings_link::load_active(&link_path) {
+        Some(record) => {
+            if record.hash != session.link_hash {
+                return None;
+            }
+        }
+        None => {
+            if !session.link_revoked {
+                return None;
+            }
+        }
+    }
+    let remaining = session.expires.saturating_duration_since(now);
+    Some((
+        token,
         u64::try_from(remaining.as_millis())
             .unwrap_or(u64::MAX)
             .max(1),
-    )
+    ))
 }
 
 fn clear_settings_cookie(state: &AppState, runtime: &RuntimeSettings) -> String {
@@ -3195,6 +3250,12 @@ async fn validate_listen_preflight(
             return Err("设置页端口不能与 HTML 第二 origin 端口相同".to_string());
         }
     }
+    if let Some(html_port) = stored.html_port
+        && html_port != 0
+        && html_port == port
+    {
+        return Err("HTML 第二 origin 端口不能与监听端口相同".to_string());
+    }
     if tokio::net::lookup_host((host, port)).await.is_err() {
         return Err(format!("监听地址无法解析：{host}"));
     }
@@ -3218,6 +3279,19 @@ async fn validate_listen_preflight(
             Err(_) => {
                 return Err(format!(
                     "无法监听设置页端口 {host}:{settings_port}，端口可能被占用"
+                ));
+            }
+        }
+    }
+    if let Some(html_port) = stored.html_port
+        && html_port != 0
+        && !held_by_process(html_port)
+    {
+        match tokio::net::TcpListener::bind(format_addr(host, html_port)).await {
+            Ok(listener) => drop(listener),
+            Err(_) => {
+                return Err(format!(
+                    "无法监听 HTML 第二 origin 端口 {host}:{html_port}，端口可能被占用"
                 ));
             }
         }
@@ -3696,11 +3770,7 @@ fn plugin_path_config_html(
         )
     };
     let placeholder = format!("/usr/local/bin/{command}");
-    let open_attr = if form.is_some() && !value.is_empty() {
-        " open"
-    } else {
-        ""
-    };
+    let open_attr = "";
     format!(
         "<details class=\"plugin-config\"{open_attr}><summary class=\"plugin-config-summary\">\
          <span class=\"plugin-config-label\">路径配置</span>\
@@ -3747,7 +3817,7 @@ fn plugin_group_html(
         .iter()
         .map(|record| plugin_card_html(record, form, overrides, providers, formatter_paths))
         .collect::<String>();
-    let open_attr = if form.is_some() { " open" } else { "" };
+    let open_attr = "";
     format!(
         "<details class=\"plugin-group\"{open_attr}><summary class=\"plugin-group-head\">\
          <span class=\"plugin-group-title\">{title}</span>\
@@ -3903,7 +3973,7 @@ fn plugin_summary_html(state: &AppState, form: Option<&HashMap<String, String>>)
         host.diagnostics.len(),
         dirs
     );
-    let open_attr = if form.is_some() { " open" } else { "" };
+    let open_attr = "";
     format!(
         "<details class=\"settings-group settings-disclosure settings-plugins\" id=\"settings-plugins\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">插件与能力</span>\
@@ -3921,13 +3991,15 @@ fn plugin_summary_html(state: &AppState, form: Option<&HashMap<String, String>>)
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn render_settings_page(
     state: &AppState,
     runtime: &RuntimeSettings,
     session_ms: u64,
-    query: &HashMap<String, String>,
+    flash: Option<SettingsFlash>,
     form: Option<&HashMap<String, String>>,
     error: Option<&str>,
+    dialog_error: Option<&str>,
     status: StatusCode,
 ) -> Response {
     let snapshot = runtime.snapshot.lock().unwrap().clone();
@@ -3951,6 +4023,7 @@ async fn render_settings_page(
             .unwrap_or_default(),
     );
     let root = value("root", effective.root.to_string_lossy().to_string());
+    let profile_name_value = value("profile_name", String::new());
     let max_preview = value("max_preview", effective.max_preview.clone());
     let export_max_bytes = value("export_max_bytes", effective.export_max_bytes.clone());
     let export_max_pages = value("export_max_pages", effective.export_max_pages.to_string());
@@ -4004,14 +4077,14 @@ async fn render_settings_page(
             "<p class=\"source-note source-notice settings-error\" role=\"alert\">{}</p>",
             escape_html(error)
         )
-    } else if query.contains_key("restarting") {
+    } else if flash == Some(SettingsFlash::Restarting) {
         "<p class=\"source-note source-notice settings-restart\" id=\"settings-restart-status\" role=\"status\">正在重启服务…如果修改了监听地址或端口，请使用新地址访问。</p>".to_string()
-    } else if query.contains_key("saved") {
+    } else if flash == Some(SettingsFlash::Saved) {
         "<p class=\"source-note source-notice settings-saved\" id=\"settings-saved-status\" role=\"status\">设置已保存，尚未重启；点击“保存并重启”后生效。</p>".to_string()
     } else {
         String::new()
     };
-    let open_attr = if error.is_some() { " open" } else { "" };
+    let open_attr = "";
     let chevron = icon("chevron");
     let html_port_info = if html_port.trim().is_empty() {
         "自动".to_string()
@@ -4049,6 +4122,51 @@ async fn render_settings_page(
         },
         if verbose { "开启" } else { "关闭" }
     );
+    let ephemeral = runtime.instance.profile_location().is_none();
+    let profile_dialog = if ephemeral {
+        let dialog_error_text = dialog_error.unwrap_or("");
+        let dialog_error_hidden = if dialog_error.is_some() {
+            ""
+        } else {
+            " hidden"
+        };
+        let pending_action = match form.and_then(|form| form.get("action")).map(String::as_str) {
+            Some("restart") => "restart",
+            _ => "save",
+        };
+        let dialog_open_attr = if dialog_error.is_some() {
+            format!(" data-open=\"1\" data-pending-action=\"{pending_action}\"")
+        } else {
+            String::new()
+        };
+        let confirm_label = if pending_action == "restart" {
+            "创建并重启"
+        } else {
+            "创建并保存"
+        };
+        format!(
+            "<dialog class=\"settings-profile-dialog\" id=\"settings-profile-dialog\" aria-labelledby=\"settings-profile-title\"{dialog_open_attr}>\
+             <form class=\"settings-profile-form\" id=\"settings-profile-form\" method=\"dialog\">\
+             <div class=\"settings-profile-head\"><span class=\"settings-profile-icon\">{icon}</span>\
+             <div class=\"settings-profile-heading\"><h2 class=\"settings-profile-title\" id=\"settings-profile-title\">保存为持久 profile</h2>\
+             <p class=\"settings-profile-desc\">当前是临时实例，配置只保存在内存。输入 profile 名称后会创建共享配置，并在后续保存或重启时继续使用。</p></div></div>\
+             <label class=\"settings-field settings-profile-field\"><span>profile 名称</span>\
+             <input id=\"settings-profile-input\" value=\"{value}\" maxlength=\"64\" placeholder=\"例如 team-a\" autocomplete=\"off\" spellcheck=\"false\"></label>\
+             <p class=\"settings-profile-error\" id=\"settings-profile-error\" role=\"alert\"{dialog_error_hidden}>{dialog_error_text}</p>\
+             <p class=\"settings-profile-hint\">只能包含字母、数字、-、_、.，不能以 . 结尾或使用系统保留名，也不能与已有 profile 重名。</p>\
+             <div class=\"settings-profile-actions\"><button class=\"action\" type=\"button\" id=\"settings-profile-cancel\">取消</button>\
+             <button class=\"action primary\" type=\"button\" id=\"settings-profile-confirm\">{confirm_label}</button></div>\
+             </form></dialog>",
+            dialog_open_attr = dialog_open_attr,
+            icon = icon("description"),
+            value = escape_html(&profile_name_value),
+            dialog_error_hidden = dialog_error_hidden,
+            dialog_error_text = escape_html(dialog_error_text),
+            confirm_label = confirm_label,
+        )
+    } else {
+        String::new()
+    };
     let form_html = format!(
         "{notice}<form class=\"settings-form\" method=\"post\" enctype=\"multipart/form-data\" action=\"/settings?__mirador=settings\">{csrf}\
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
@@ -4140,66 +4258,96 @@ async fn render_settings_page(
         verbose = checked(verbose),
         plugin_section = plugin_summary_html(state, form)
     );
-    let restarting_attr = if query.contains_key("restarting") {
+    let restarting_attr = if flash == Some(SettingsFlash::Restarting) {
         " data-restarting=\"1\""
     } else {
         ""
     };
     let instance_ctx = &runtime.instance;
-    let settings_path = instance_ctx.settings_path();
-    let settings_state = if settings_path.exists() {
-        "已保存"
-    } else {
-        "尚未创建，使用默认值"
-    };
-    let state_class = if settings_path.exists() {
-        "is-saved"
-    } else {
-        "is-pending"
-    };
+    let profile_location = instance_ctx.profile_location();
     let copy_icon = icon("copy");
+    let current_panel = match &profile_location {
+        Some(location) => {
+            let settings_path = location.settings_path();
+            let saved = settings_path.exists();
+            let settings_state = if saved {
+                "已保存"
+            } else {
+                "尚未创建，使用默认值"
+            };
+            let state_class = if saved { "is-saved" } else { "is-pending" };
+            let config_dir = escape_html(&location.config_dir.display().to_string());
+            format!(
+                "<section class=\"settings-config-section\">\
+                 <div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">实例配置</h2>\
+                 <div class=\"settings-config-meta\"><span class=\"settings-config-kind\">共享 profile</span>\
+                 <span class=\"settings-config-code\">运行码 <code>{code}</code></span></div></div>\
+                 <dl class=\"settings-config-rows\">\
+                 <div class=\"settings-config-row\"><dt>Profile</dt><dd><code class=\"settings-config-inline\">{profile_name}</code></dd></div>\
+                 <div class=\"settings-config-row\"><dt>配置文件</dt><dd><span class=\"settings-config-file\"><code>settings.toml</code>\
+                 <span class=\"settings-config-state {state_class}\">{settings_state}</span></span></dd></div>\
+                 <div class=\"settings-config-row\"><dt>配置目录</dt><dd class=\"settings-config-path-row\">\
+                 <code class=\"settings-config-path\" id=\"settings-config-path\" title=\"{config_dir}\">{config_dir}</code>\
+                 <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-config-path\" aria-label=\"复制实例配置目录\" title=\"复制实例配置目录\">{copy_icon}</button></dd></div>\
+                 </dl>\
+                 <p class=\"settings-config-footnote\">共享 profile；各实例使用启动时的配置快照，修改后重启生效。</p>\
+                 </section>",
+                code = escape_html(&instance_ctx.code),
+                profile_name = escape_html(&location.display_name()),
+                config_dir = config_dir,
+                settings_state = settings_state,
+                state_class = state_class,
+                copy_icon = copy_icon
+            )
+        }
+        None => format!(
+            "<section class=\"settings-config-section\">\
+             <div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">实例配置</h2>\
+             <div class=\"settings-config-meta\"><span class=\"settings-config-kind is-ephemeral\">临时实例</span>\
+             <span class=\"settings-config-code\">运行码 <code>{code}</code></span></div></div>\
+             <dl class=\"settings-config-rows\">\
+             <div class=\"settings-config-row\"><dt>配置来源</dt><dd><span class=\"settings-config-state is-pending\">内存（启动参数与默认值）</span></dd></div>\
+             <div class=\"settings-config-row\"><dt>配置文件</dt><dd><span class=\"settings-config-state is-pending\">首次保存时命名 profile</span></dd></div>\
+             </dl>\
+             <p class=\"settings-config-footnote\">临时实例只保存在内存，退出即丢失；保存时会要求填写 profile 名称并创建共享 profile。</p>\
+             </section>",
+            code = escape_html(&instance_ctx.code)
+        ),
+    };
+    let shared_panel = format!(
+        "<section class=\"settings-config-section settings-config-section-shared\">\
+         <div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">全局共享配置</h2>\
+         <span class=\"settings-config-note\">所有实例共用</span></div>\
+         <dl class=\"settings-config-rows\">\
+         <div class=\"settings-config-row\"><dt>插件与格式化器</dt><dd class=\"settings-config-path-row\">\
+         <code class=\"settings-config-path\" id=\"settings-plugins-path\" title=\"{plugins}\">{plugins}</code>\
+         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-plugins-path\" aria-label=\"复制插件与格式化器路径\" title=\"复制插件与格式化器路径\">{copy_icon}</button></dd></div>\
+         <div class=\"settings-config-row\"><dt>Trust 与安全级别</dt><dd class=\"settings-config-path-row\">\
+         <code class=\"settings-config-path\" id=\"settings-trust-path\" title=\"{trust_path}\">{trust_path}</code>\
+         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-trust-path\" aria-label=\"复制 Trust 配置路径\" title=\"复制 Trust 配置路径\">{copy_icon}</button></dd></div>\
+         </dl>\
+         </section>",
+        plugins = escape_html(&settings::plugins_path_display()),
+        trust_path = escape_html(&trust::config_path_display()),
+        copy_icon = copy_icon
+    );
     let config_banner = format!(
         "<div class=\"settings-config-banner\" id=\"settings-config-banner\">\
          <div class=\"settings-config-head\">\
          <span class=\"settings-config-icon\">{icon}</span>\
          <div class=\"settings-config-heading\"><span class=\"settings-config-title\">配置位置</span>\
-         <span class=\"settings-config-caption\">只读路径；点击“保存”写入对应文件，重启后生效</span></div>\
+         <span class=\"settings-config-caption\">只读；点击“保存”写入，重启后生效</span></div>\
          <span class=\"settings-config-badge\">只读</span></div>\
-         <div class=\"settings-config-grid\">\
-         <div class=\"settings-config-panel\">\
-         <div class=\"settings-config-panel-head\"><span class=\"settings-config-label\">当前实例配置</span>\
-         <span class=\"settings-config-code\">运行码 <code>{code}</code></span></div>\
-         <div class=\"settings-config-item\"><div class=\"settings-config-item-head\"><span class=\"settings-config-key\">实例配置目录</span>\
-         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-config-path\" aria-label=\"复制实例配置目录\">{copy_icon}<span>复制</span></button></div>\
-         <code class=\"settings-config-path\" id=\"settings-config-path\" title=\"只读路径，点击可选中\">{config_dir}</code></div>\
-         <div class=\"settings-config-facts\">\
-         <div class=\"settings-config-fact\"><span class=\"settings-config-key\">settings.toml</span><span class=\"settings-config-value {state_class}\">{settings_state}</span></div>\
-         <div class=\"settings-config-fact\"><span class=\"settings-config-key\">根目录</span><code class=\"settings-config-value is-path\" title=\"{root}\">{root}</code></div>\
-         </div></div>\
-         <div class=\"settings-config-panel settings-config-panel-shared\">\
-         <div class=\"settings-config-panel-head\"><span class=\"settings-config-label\">全局共享配置</span>\
-         <span class=\"settings-config-note\">所有实例共用</span></div>\
-         <div class=\"settings-config-item\"><div class=\"settings-config-item-head\"><span class=\"settings-config-key\">插件开关与格式化器路径</span>\
-         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-plugins-path\" aria-label=\"复制插件配置路径\">{copy_icon}<span>复制</span></button></div>\
-         <code class=\"settings-config-path settings-config-path-small\" id=\"settings-plugins-path\" title=\"只读路径，点击可选中\">{plugins}</code></div>\
-         <div class=\"settings-config-item\"><div class=\"settings-config-item-head\"><span class=\"settings-config-key\">Trust 与安全级别</span>\
-         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-trust-path\" aria-label=\"复制 Trust 配置路径\">{copy_icon}<span>复制</span></button></div>\
-         <code class=\"settings-config-path settings-config-path-small\" id=\"settings-trust-path\" title=\"只读路径，点击可选中\">{trust_path}</code></div>\
-         </div></div></div>",
+         <div class=\"settings-config-grid\">{current_panel}{shared_panel}</div></div>",
         icon = icon("description"),
-        config_dir = escape_html(&instance_ctx.config_dir().display().to_string()),
-        code = escape_html(&instance_ctx.code),
-        settings_state = settings_state,
-        state_class = state_class,
-        root = escape_html(&state.root.display().to_string()),
-        plugins = escape_html(&settings::plugins_path_display()),
-        trust_path = escape_html(&trust::config_path_display()),
-        copy_icon = copy_icon
+        current_panel = current_panel,
+        shared_panel = shared_panel
     );
+    let instance_kind_attr = if ephemeral { "ephemeral" } else { "profile" };
     let body = format!(
-        "<div class=\"content-card settings-standalone-card\" id=\"settings-page\"{restarting_attr} data-session-ms=\"{session_ms}\">\
+        "<div class=\"content-card settings-standalone-card\" id=\"settings-page\"{restarting_attr} data-session-ms=\"{session_ms}\" data-instance-kind=\"{instance_kind_attr}\">\
          <header class=\"settings-standalone-head\"><h1>设置</h1></header>\
-         {config_banner}{form_html}</div>"
+         {config_banner}{form_html}{profile_dialog}</div>"
     );
     settings_document(state, status, body, false).await
 }
@@ -4234,6 +4382,15 @@ async fn settings_document(
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <meta name=\"robots\" content=\"noindex,nofollow\">\
          <title>设置 · mirador</title>\
+         <script nonce=\"{nonce}\">(function(){{var d=document.documentElement;\
+         d.classList.remove('no-js');d.classList.add('js');try{{\
+         var t=localStorage.getItem('mirador-theme');\
+         if(t==='light'||t==='dark'){{d.dataset.theme=t;d.dataset.themeMode=t;}}\
+         else if(t==='system'){{d.dataset.themeMode='system';}}\
+         var p=localStorage.getItem('mirador-palette');\
+         if(p==='fog'||p==='moss'||p==='tide'||p==='clay'||p==='dusk'||p==='rose'){{d.dataset.palette=p;}}\
+         else{{d.dataset.palette='tide';}}\
+         }}catch(e){{}}}})();</script>\
          <link rel=\"stylesheet\" href=\"/_assets/markdown.css?__mirador=asset&v={version}\">\
          <link rel=\"stylesheet\" href=\"/_assets/app.css?__mirador=asset&v={version}\">\
          <link rel=\"icon\" href=\"data:,\">\
@@ -4267,6 +4424,16 @@ async fn settings_document(
     builder.body(body).unwrap()
 }
 
+async fn settings_session_ended_page(state: &AppState, message: &str) -> Response {
+    let body = format!(
+        "<div class=\"content-card settings-standalone-card settings-session-ended\">\
+         <header class=\"settings-standalone-head\"><h1>设置</h1></header>\
+         <p class=\"settings-ended-message\" role=\"alert\">{}</p></div>",
+        escape_html(message)
+    );
+    settings_document(state, StatusCode::NOT_FOUND, body, false).await
+}
+
 async fn settings_page(
     State(state): State<AppState>,
     method: Method,
@@ -4285,40 +4452,66 @@ async fn settings_page(
     if method == Method::GET
         && let Some(access) = query.get("access")
     {
-        let mut opened = None;
+        let link_path = runtime.instance.link_path();
+        let Some(record) = settings_link::validate_active(&link_path, access) else {
+            return settings_session_ended_page(
+                &state,
+                &format!(
+                    "设置链接无效或已过期，请重新运行 mirador settings-link {} 生成新链接。",
+                    runtime.instance.code
+                ),
+            )
+            .await;
+        };
+        let session = random_session_token();
+        let now = Instant::now();
+        let remaining = record
+            .expires_unix
+            .saturating_sub(settings_link::now_unix())
+            .max(1);
         {
             let mut sessions = runtime.settings_sessions.lock().unwrap();
-            if let Some(path) = runtime.settings_link_path.as_deref()
-                && settings_link::consume(path, access).is_some()
-            {
-                let session = random_session_token();
-                sessions.clear();
-                sessions.insert(session.clone(), Instant::now() + settings_link::SESSION_TTL);
-                opened = Some(session);
-            }
-        }
-        if let Some(session) = opened {
-            let mut cookie = format!(
-                "{}={session}; Path=/settings; HttpOnly; SameSite=Strict",
-                settings_cookie_name(&runtime)
+            sessions
+                .retain(|_, existing| existing.expires > now && existing.link_hash == record.hash);
+            sessions.insert(
+                session.clone(),
+                SettingsSession {
+                    expires: now + Duration::from_secs(remaining),
+                    link_hash: record.hash,
+                    flash: None,
+                    link_revoked: false,
+                },
             );
-            if state.tls {
-                cookie.push_str("; Secure");
-            }
-            return Response::builder()
-                .status(StatusCode::SEE_OTHER)
-                .header(header::LOCATION, "/settings?__mirador=settings")
-                .header(header::SET_COOKIE, cookie)
-                .header(header::CACHE_CONTROL, "no-store")
-                .header(header::REFERRER_POLICY, "no-referrer")
-                .header(header::CONTENT_LENGTH, "0")
-                .body(Body::empty())
-                .unwrap();
         }
-        return plain_error(StatusCode::NOT_FOUND, "页面不存在", false);
+        let mut cookie = format!(
+            "{}={session}; Path=/settings; HttpOnly; SameSite=Strict",
+            settings_cookie_name(&runtime)
+        );
+        if state.tls {
+            cookie.push_str("; Secure");
+        }
+        return Response::builder()
+            .status(StatusCode::SEE_OTHER)
+            .header(header::LOCATION, "/settings?__mirador=settings")
+            .header(header::SET_COOKIE, cookie)
+            .header(header::CACHE_CONTROL, "no-store")
+            .header(header::REFERRER_POLICY, "no-referrer")
+            .header(header::CONTENT_LENGTH, "0")
+            .body(Body::empty())
+            .unwrap();
     }
-    let Some(session_ms) = settings_session_remaining_ms(&runtime, &headers) else {
-        return plain_error(StatusCode::NOT_FOUND, "页面不存在", method == Method::HEAD);
+    let Some((session_token, session_ms)) = settings_session_state(&runtime, &headers) else {
+        if query.get("ping").is_some_and(|value| value == "1") {
+            return plain_error(StatusCode::NOT_FOUND, "页面不存在", method == Method::HEAD);
+        }
+        return settings_session_ended_page(
+            &state,
+            &format!(
+                "设置会话已失效或尚未通过设置链接打开，请重新运行 mirador settings-link {} 生成新链接。",
+                runtime.instance.code
+            ),
+        )
+        .await;
     };
     if query.get("ping").is_some_and(|value| value == "1") {
         return Response::builder()
@@ -4328,11 +4521,42 @@ async fn settings_page(
             .body(Body::from("ok"))
             .unwrap();
     }
+    if let Some(name) = query.get("check_profile") {
+        let payload = match instance::location_for_new_profile(&runtime.instance.base_dir, name) {
+            Ok(location) if location.config_dir.exists() => serde_json::json!({
+                "available": false,
+                "error": format!(
+                    "profile 已存在：{}，请换一个名称",
+                    location.display_name()
+                ),
+            }),
+            Ok(_) => serde_json::json!({ "available": true }),
+            Err(error) => serde_json::json!({
+                "available": false,
+                "error": format!("profile 名称无效：{error}"),
+            }),
+        };
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Body::from(payload.to_string()))
+            .unwrap();
+    }
+    let flash = {
+        let mut sessions = runtime.settings_sessions.lock().unwrap();
+        match sessions.get_mut(&session_token) {
+            Some(session) if session.flash == Some(SettingsFlash::Saved) => session.flash.take(),
+            Some(session) => session.flash,
+            None => None,
+        }
+    };
     let mut response = render_settings_page(
         &state,
         &runtime,
         session_ms,
-        &query,
+        flash,
+        None,
         None,
         None,
         StatusCode::OK,
@@ -4374,6 +4598,18 @@ async fn settings_lock(
         .unwrap()
 }
 
+struct ProfileStagingGuard {
+    path: Option<PathBuf>,
+}
+
+impl Drop for ProfileStagingGuard {
+    fn drop(&mut self) {
+        if let Some(path) = &self.path {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
+}
+
 async fn settings_save(
     State(state): State<AppState>,
     method: Method,
@@ -4390,9 +4626,17 @@ async fn settings_save(
     let Some(runtime) = state.runtime.clone() else {
         return plain_error(StatusCode::NOT_FOUND, "页面不存在", false);
     };
-    let Some(session_ms) = settings_session_remaining_ms(&runtime, &headers) else {
-        return plain_error(StatusCode::NOT_FOUND, "页面不存在", false);
+    let Some((session_token, session_ms)) = settings_session_state(&runtime, &headers) else {
+        return settings_session_ended_page(
+            &state,
+            &format!(
+                "设置会话已过期，本次保存未执行；请重新运行 mirador settings-link {} 生成新链接。",
+                runtime.instance.code
+            ),
+        )
+        .await;
     };
+    let original_link_path = runtime.instance.link_path();
     let _save_guard = runtime.save_lock.lock().await;
     let mut form: HashMap<String, String> = HashMap::new();
     let mut cert_upload: Option<Vec<u8>> = None;
@@ -4505,12 +4749,109 @@ async fn settings_save(
                 &state,
                 &runtime,
                 session_ms,
-                &query,
+                None,
                 Some(&form),
                 Some(&message),
+                None,
                 StatusCode::BAD_REQUEST,
             )
             .await;
+        }
+    };
+    if let Err(message) = validate_listen_preflight(&state, &stored).await {
+        return render_settings_page(
+            &state,
+            &runtime,
+            session_ms,
+            None,
+            Some(&form),
+            Some(&message),
+            None,
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+    }
+    let mut staging_guard = ProfileStagingGuard { path: None };
+    let mut new_profile: Option<(instance::InstanceLocation, PathBuf)> = None;
+    let save_location = match runtime.instance.profile_location() {
+        Some(location) => location,
+        None => {
+            let raw_name = form
+                .get("profile_name")
+                .map(|value| value.trim())
+                .unwrap_or("");
+            if raw_name.is_empty() {
+                return render_settings_page(
+                    &state,
+                    &runtime,
+                    session_ms,
+                    None,
+                    Some(&form),
+                    None,
+                    Some("请填写 profile 名称"),
+                    StatusCode::BAD_REQUEST,
+                )
+                .await;
+            }
+            let final_location =
+                match instance::location_for_new_profile(&runtime.instance.base_dir, raw_name) {
+                    Ok(location) => location,
+                    Err(error) => {
+                        return render_settings_page(
+                            &state,
+                            &runtime,
+                            session_ms,
+                            None,
+                            Some(&form),
+                            None,
+                            Some(&format!("profile 名称无效：{error}")),
+                            StatusCode::BAD_REQUEST,
+                        )
+                        .await;
+                    }
+                };
+            if final_location.config_dir.exists() {
+                return render_settings_page(
+                    &state,
+                    &runtime,
+                    session_ms,
+                    None,
+                    Some(&form),
+                    None,
+                    Some(&format!(
+                        "profile 已存在：{}，请换一个名称",
+                        final_location.display_name()
+                    )),
+                    StatusCode::CONFLICT,
+                )
+                .await;
+            }
+            let staging = match instance::create_profile_staging(
+                &runtime.instance.base_dir,
+                &final_location.config_id,
+            ) {
+                Ok(path) => path,
+                Err(error) => {
+                    return render_settings_page(
+                        &state,
+                        &runtime,
+                        session_ms,
+                        None,
+                        Some(&form),
+                        Some(&format!("创建 profile 暂存目录失败：{error}")),
+                        None,
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                    )
+                    .await;
+                }
+            };
+            staging_guard.path = Some(staging.clone());
+            let staging_location = instance::InstanceLocation {
+                config_dir: staging.clone(),
+                ..final_location.clone()
+            };
+            new_profile = Some((final_location, staging));
+            staging_location
         }
     };
     let current_tls = {
@@ -4525,7 +4866,7 @@ async fn settings_save(
         cert_upload.as_deref(),
         key_upload.as_deref(),
         &current_tls,
-        &runtime.instance.tls_dir(),
+        &save_location.tls_dir(),
     ) {
         Ok((cert, key)) => {
             stored.tls_cert = cert;
@@ -4536,12 +4877,28 @@ async fn settings_save(
                 &state,
                 &runtime,
                 session_ms,
-                &query,
+                None,
                 Some(&form),
                 Some(&message),
+                None,
                 StatusCode::BAD_REQUEST,
             )
             .await;
+        }
+    }
+    if let Some((final_location, staging)) = &new_profile {
+        for path in [&mut stored.tls_cert, &mut stored.tls_key] {
+            if let Some(raw) = path.as_deref()
+                && let Ok(relative) = Path::new(raw).strip_prefix(staging)
+            {
+                *path = Some(
+                    final_location
+                        .config_dir
+                        .join(relative)
+                        .to_string_lossy()
+                        .to_string(),
+                );
+            }
         }
     }
     let security_level = match form.get("security_level") {
@@ -4552,9 +4909,10 @@ async fn settings_save(
                     &state,
                     &runtime,
                     session_ms,
-                    &query,
+                    None,
                     Some(&form),
                     Some("安全级别必须是 0–3 的整数"),
+                    None,
                     StatusCode::BAD_REQUEST,
                 )
                 .await;
@@ -4571,9 +4929,10 @@ async fn settings_save(
                     &state,
                     &runtime,
                     session_ms,
-                    &query,
+                    None,
                     Some(&form),
                     Some(&message),
+                    None,
                     StatusCode::BAD_REQUEST,
                 )
                 .await;
@@ -4582,27 +4941,16 @@ async fn settings_save(
     } else {
         None
     };
-    if let Err(message) = validate_listen_preflight(&state, &stored).await {
-        return render_settings_page(
-            &state,
-            &runtime,
-            session_ms,
-            &query,
-            Some(&form),
-            Some(&message),
-            StatusCode::BAD_REQUEST,
-        )
-        .await;
-    }
     stored.root = Some(state.root.to_string_lossy().to_string());
-    if let Err(error) = settings::save_stored_to(&runtime.instance.settings_path(), &stored) {
+    if let Err(error) = settings::save_stored_to(&save_location.settings_path(), &stored) {
         return render_settings_page(
             &state,
             &runtime,
             session_ms,
-            &query,
+            None,
             Some(&form),
             Some(&format!("保存设置失败：{error}")),
+            None,
             StatusCode::INTERNAL_SERVER_ERROR,
         )
         .await;
@@ -4655,12 +5003,58 @@ async fn settings_save(
                 &state,
                 &runtime,
                 session_ms,
-                &query,
+                None,
                 Some(&form),
                 Some(&format!("保存插件配置失败：{error}")),
+                None,
                 status,
             )
             .await;
+        }
+    }
+    if let Some((final_location, staging)) = new_profile.take() {
+        if let Err(error) =
+            instance::commit_new_profile(&runtime.instance.base_dir, &final_location, &staging)
+        {
+            let message = error.to_string();
+            if message.contains("profile 已存在") {
+                return render_settings_page(
+                    &state,
+                    &runtime,
+                    session_ms,
+                    None,
+                    Some(&form),
+                    None,
+                    Some(&message),
+                    StatusCode::CONFLICT,
+                )
+                .await;
+            }
+            return render_settings_page(
+                &state,
+                &runtime,
+                session_ms,
+                None,
+                Some(&form),
+                Some(&format!("保存 profile 失败：{message}")),
+                None,
+                StatusCode::INTERNAL_SERVER_ERROR,
+            )
+            .await;
+        }
+        staging_guard.path = None;
+        runtime.instance.set_profile_location(final_location);
+        if let Err(error) =
+            settings_link::move_link(&original_link_path, &runtime.instance.link_path())
+        {
+            eprintln!("warning: could not move settings link after profile promotion: {error}");
+        }
+        if let Err(error) = instance::update_runtime_profile(
+            &runtime.instance.base_dir,
+            &runtime.instance.code,
+            runtime.instance.profile_location().as_ref(),
+        ) {
+            eprintln!("warning: could not update runtime profile record: {error}");
         }
     }
     if form.get("action").map(String::as_str) == Some("save") {
@@ -4697,14 +5091,39 @@ async fn settings_save(
             snapshot.trusted = trusted;
             snapshot.security_level = security_level;
         }
-        return redirect_see_other("/settings?__mirador=settings&saved=1");
+        if let Some(session) = runtime
+            .settings_sessions
+            .lock()
+            .unwrap()
+            .get_mut(&session_token)
+        {
+            session.flash = Some(SettingsFlash::Saved);
+        }
+        return redirect_see_other("/settings?__mirador=settings");
+    }
+    let current_link_path = runtime.instance.link_path();
+    if let Err(error) = settings_link::revoke(&original_link_path) {
+        eprintln!("warning: could not revoke settings link: {error}");
+    }
+    if current_link_path != original_link_path
+        && let Err(error) = settings_link::revoke(&current_link_path)
+    {
+        eprintln!("warning: could not revoke settings link: {error}");
+    }
+    {
+        let mut sessions = runtime.settings_sessions.lock().unwrap();
+        sessions.retain(|token, _| token == &session_token);
+        if let Some(session) = sessions.get_mut(&session_token) {
+            session.flash = Some(SettingsFlash::Restarting);
+            session.link_revoked = true;
+        }
     }
     let restart = runtime.restart.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(250));
         restart.notify_one();
     });
-    redirect_see_other("/settings?__mirador=settings&restarting=1")
+    redirect_see_other("/settings?__mirador=settings")
 }
 
 /// How many directory levels the initial navigation response contains. The
@@ -6254,6 +6673,20 @@ async fn serve_raw(
     stream_file(state, path, &content_type, size, false, &[], is_head).await
 }
 
+/// Source preview is unavailable (plugin disabled or safe mode): never inline
+/// HTML/XHTML raw bytes on the main origin, return inert text instead.
+async fn serve_plain_fallback(
+    state: &AppState,
+    path: &Path,
+    info: &FileInfo,
+    size: u64,
+    is_head: bool,
+) -> Response {
+    let charset = streaming_charset(path, info, size).await;
+    let content_type = apply_charset("text/plain", charset);
+    stream_file(state, path, &content_type, size, false, &[], is_head).await
+}
+
 async fn streaming_charset(path: &Path, info: &FileInfo, size: u64) -> Option<&'static str> {
     if !matches!(info.kind, Kind::Text | Kind::Markdown) {
         return None;
@@ -7087,14 +7520,41 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
         }
     }
     let islands = islands.join(" ");
-    let instance_footer = state
+    let instance_info = state
         .runtime
         .as_ref()
         .map(|runtime| {
             let code = escape_html(&runtime.instance.code);
+            let (kind_key, kind_label, profile_value) = match runtime.instance.profile_location() {
+                Some(location) => ("profile", "持久实例", location.display_name()),
+                None => ("ephemeral", "临时实例", "无（仅内存配置）".to_string()),
+            };
+            let kind_class = if kind_key == "profile" { " is-profile" } else { "" };
+            let info_icon = icon("info");
             format!(
-                "<footer class=\"app-foot\" data-instance-code=\"{code}\" title=\"在服务器执行 mirador settings-link {code} 生成设置链接\">\
-                 <span>运行码</span><code>{code}</code></footer>"
+                "<div class=\"instance-wrap\">\
+                 <button class=\"icon-btn instance-toggle\" id=\"instance-toggle\" type=\"button\" \
+                 aria-label=\"实例信息\" aria-expanded=\"false\" aria-controls=\"instance-pop\" data-tip=\"实例信息\">{info_icon}</button>\
+                 <div class=\"instance-pop\" id=\"instance-pop\" hidden role=\"dialog\" aria-label=\"实例信息\" \
+                 data-instance-code=\"{code}\" data-instance-kind=\"{kind_key}\">\
+                 <div class=\"instance-head\"><span class=\"instance-head-icon\">{info_icon}</span>\
+                 <div class=\"instance-heading\"><span class=\"instance-title\">实例信息</span>\
+                 <span class=\"instance-subtitle\">当前运行的 mirador 实例</span></div></div>\
+                 <div class=\"instance-rows\">\
+                 <div class=\"instance-row\"><span class=\"instance-key\">类型</span>\
+                 <span class=\"instance-value\"><span class=\"instance-pill{kind_class}\">{kind_label}</span></span></div>\
+                 <div class=\"instance-row\"><span class=\"instance-key\">Profile</span>\
+                 <span class=\"instance-value instance-profile\">{profile}</span></div>\
+                 <div class=\"instance-row\"><span class=\"instance-key\">运行码</span>\
+                 <span class=\"instance-value\"><code class=\"instance-code\">{code}</code></span></div></div>\
+                 <p class=\"instance-hint\">在服务器执行 <code>mirador settings-link {code}</code> 生成设置页链接。</p>\
+                 </div></div>",
+                info_icon = info_icon,
+                code = code,
+                kind_key = kind_key,
+                kind_label = kind_label,
+                kind_class = kind_class,
+                profile = escape_html(&profile_value),
             )
         })
         .unwrap_or_default();
@@ -7181,12 +7641,12 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
          <button class=\"appearance-opt\" type=\"button\" role=\"radio\" aria-checked=\"false\" \
          data-theme-opt=\"dark\"><span class=\"icon material-symbols-rounded\" data-icon=\"dark_mode\" aria-hidden=\"true\"></span>深色</button></div></div>\
          <span class=\"theme-status\" id=\"appearance-status\" role=\"status\" aria-live=\"polite\"></span>\
-         </div></div></div>\
+         </div></div>{instance_info}</div>\
          </header>\
          {gap_crumb}\
          <aside class=\"nav-panel\" id=\"nav-panel\" data-root=\"{root}\" aria-label=\"全站导航\" aria-hidden=\"true\"></aside>\
          <div class=\"nav-scrim\" id=\"nav-scrim\"></div>\
-         <div class=\"{shell_class}\" id=\"shell\"><main class=\"main\">{body}</main>{toc_rail}</div>{instance_footer}</div></body></html>",
+         <div class=\"{shell_class}\" id=\"shell\"><main class=\"main\">{body}</main>{toc_rail}</div></div></body></html>",
         title = escape_html(&page.title),
         nonce = nonce,
         version = version,
@@ -7222,7 +7682,7 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
         search = search,
         shell_class = shell_class,
         toc_rail = toc_rail,
-        instance_footer = instance_footer,
+        instance_info = instance_info,
         palette = icon("palette"),
         body = page.body
     );
@@ -7984,7 +8444,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn settings_one_time_link_unlocks_once_and_locks_on_leave() {
+    async fn settings_link_reopens_until_replaced_and_lock_clears_session() {
         let dir = fixture();
         let root = std::fs::canonicalize(dir.path()).unwrap();
         let links_dir = tempfile::tempdir().unwrap();
@@ -8001,19 +8461,18 @@ mod tests {
             })),
             csrf: "test-csrf".to_string(),
             settings_sessions: Arc::new(Mutex::new(HashMap::new())),
-            settings_link_path: Some(link_path.clone()),
             restart: Arc::new(tokio::sync::Notify::new()),
-            instance: Arc::new(RuntimeContext {
-                base_dir: links_dir.path().to_path_buf(),
-                location: crate::instance::InstanceLocation {
+            instance: Arc::new(RuntimeContext::new(
+                links_dir.path().to_path_buf(),
+                root.clone(),
+                "abcd2345".to_string(),
+                links_dir.path().join("instance.lock"),
+                Some(crate::instance::InstanceLocation {
                     config_id: "test".to_string(),
                     config_dir: links_dir.path().to_path_buf(),
-                    profile: None,
-                },
-                root: root.clone(),
-                code: "abcd2345".to_string(),
-                lock_path: links_dir.path().join("instance.lock"),
-            }),
+                    profile: Some("test".to_string()),
+                }),
+            )),
             save_lock: Arc::new(tokio::sync::Mutex::new(())),
         });
         let mut state = state(dir.path(), false, 0, 0);
@@ -8091,10 +8550,11 @@ mod tests {
         assert!(set_cookie.contains("SameSite=Strict"), "{set_cookie}");
         let cookie = set_cookie.split(';').next().unwrap().to_string();
         assert!(cookie.starts_with("mirador_settings_session_"));
-        assert!(!link_path.exists());
+        assert!(link_path.exists());
 
         let (status, _, _) = get(app.clone(), link_uri.clone(), None).await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(status, StatusCode::SEE_OTHER);
+        assert!(link_path.exists());
 
         let request = Request::builder()
             .method(Method::GET)
@@ -8242,8 +8702,8 @@ mod tests {
 
         {
             let mut sessions = runtime.settings_sessions.lock().unwrap();
-            for expires in sessions.values_mut() {
-                *expires = Instant::now() - Duration::from_secs(1);
+            for session in sessions.values_mut() {
+                session.expires = Instant::now() - Duration::from_secs(1);
             }
         }
         let (status, _, _) = get(
@@ -10964,13 +11424,14 @@ mod tests {
     }
 
     #[test]
-    fn loggable_uri_redacts_open_and_token() {
-        let uri: Uri = "/x?open=abc&token=def&q=1".parse().unwrap();
+    fn loggable_uri_redacts_open_token_and_access() {
+        let uri: Uri = "/x?open=abc&token=def&access=ghi&q=1".parse().unwrap();
         let logged = loggable_uri(&uri);
-        assert_eq!(logged, "/x?open=***&token=***&q=1");
-        let uri: Uri = "/x?TOKEN=secret&open=x".parse().unwrap();
+        assert_eq!(logged, "/x?open=***&token=***&access=***&q=1");
+        let uri: Uri = "/x?TOKEN=secret&open=x&ACCESS=hidden".parse().unwrap();
         let logged = loggable_uri(&uri);
         assert!(!logged.contains("secret"));
+        assert!(!logged.contains("hidden"));
         assert!(!logged.contains("open=x"));
     }
 

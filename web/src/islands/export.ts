@@ -14,6 +14,28 @@ interface ExportBudget {
   onExceeded?: () => void;
 }
 
+interface ExportIssues {
+  images: number;
+  styles: number;
+  scripts: number;
+  pages: number;
+  media: number;
+  budgetExceeded: boolean;
+  limitReached: boolean;
+}
+
+function createExportIssues(): ExportIssues {
+  return {
+    images: 0,
+    styles: 0,
+    scripts: 0,
+    pages: 0,
+    media: 0,
+    budgetExceeded: false,
+    limitReached: false,
+  };
+}
+
 function createExportBudget(limit: number, onExceeded?: () => void): ExportBudget {
   return { limit, used: 0, onExceeded };
 }
@@ -148,7 +170,12 @@ async function fetchImageAsDataUri(url: string, budget: ExportBudget): Promise<s
   }
 }
 
-async function rewriteImageUrl(value: string, base: string, budget: ExportBudget): Promise<string> {
+async function rewriteImageUrl(
+  value: string,
+  base: string,
+  budget: ExportBudget,
+  onMissing?: () => void,
+): Promise<string> {
   const trimmed = value.trim();
   if (!trimmed || trimmed.startsWith('#') || /^data:/i.test(trimmed)) return value;
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^https?:/i.test(trimmed)) return value;
@@ -159,6 +186,7 @@ async function rewriteImageUrl(value: string, base: string, budget: ExportBudget
     return value;
   }
   const embedded = await fetchImageAsDataUri(resolved, budget);
+  if (embedded === null) onMissing?.();
   return embedded ?? resolved;
 }
 
@@ -189,24 +217,37 @@ function parseSrcset(value: string): SrcsetCandidate[] | null {
   return candidates.length > 0 ? candidates : null;
 }
 
-async function rewriteSrcset(value: string, base: string, budget: ExportBudget): Promise<string> {
+async function rewriteSrcset(
+  value: string,
+  base: string,
+  budget: ExportBudget,
+  onMissing?: () => void,
+): Promise<string> {
   const candidates = parseSrcset(value);
   if (!candidates) return value;
   const rewritten: string[] = [];
   for (const candidate of candidates) {
-    const url = await rewriteImageUrl(candidate.url, base, budget);
+    const url = await rewriteImageUrl(candidate.url, base, budget, onMissing);
     rewritten.push(candidate.descriptor ? `${url} ${candidate.descriptor}` : url);
   }
   return rewritten.join(', ');
 }
 
-async function embedImages(root: ParentNode, base: string, budget: ExportBudget): Promise<void> {
+async function embedImages(
+  root: ParentNode,
+  base: string,
+  budget: ExportBudget,
+  issues: ExportIssues,
+): Promise<void> {
+  const markMissing = (): void => {
+    issues.images += 1;
+  };
   const nodes = Array.from(root.querySelectorAll<HTMLElement>('img[src], img[srcset], picture source[srcset]'));
   for (const node of nodes) {
     const src = node.getAttribute('src');
-    if (src !== null) node.setAttribute('src', await rewriteImageUrl(src, base, budget));
+    if (src !== null) node.setAttribute('src', await rewriteImageUrl(src, base, budget, markMissing));
     const srcset = node.getAttribute('srcset');
-    if (srcset !== null) node.setAttribute('srcset', await rewriteSrcset(srcset, base, budget));
+    if (srcset !== null) node.setAttribute('srcset', await rewriteSrcset(srcset, base, budget, markMissing));
   }
 }
 
@@ -226,15 +267,25 @@ function collectCss(): string {
   return parts.join('\n');
 }
 
-function paletteFor(theme: 'light' | 'dark'): string {
+function paletteFor(theme: 'light' | 'dark', palette: string): string {
   const vars: string[] = [];
   const want = (selector: string): boolean => {
     const text = selector.replace(/\s+/g, ' ');
-    if (text === ':root') return true;
+    const paletteMatch = /\[data-palette=["']?([\w-]+)/.exec(text);
+    const selectorPalette = paletteMatch ? paletteMatch[1] : null;
+    if (selectorPalette && selectorPalette !== palette) return false;
+    const isRoot = text === ':root';
+    const isDark =
+      text.includes('[data-theme="dark"]') ||
+      text.includes(':not([data-theme="light"])');
     if (theme === 'dark') {
-      return text.includes('[data-theme="dark"]') || text.includes(':not([data-theme="light"])');
+      if (isRoot) return true;
+      if (selectorPalette === palette) return true;
+      return isDark && selectorPalette === null;
     }
-    return false;
+    if (isDark) return false;
+    if (isRoot) return true;
+    return selectorPalette === palette;
   };
   const walk = (rules: CSSRuleList): void => {
     for (const rule of Array.from(rules)) {
@@ -258,15 +309,15 @@ function paletteFor(theme: 'light' | 'dark'): string {
       // 跨域样式表用不到。
     }
   }
-  // 深色块覆盖 :root 的浅色 token。
+  // 浅色基础 token 在前，当前色板与深色覆盖在后。
   return vars.length > 0 ? `${vars.join(';')};` : '';
 }
-
 type ExportTheme = 'light' | 'dark';
 
 interface CssFilter {
   root: HTMLElement;
   theme: ExportTheme;
+  palette: string;
 }
 
 const DYNAMIC_PSEUDO =
@@ -324,6 +375,8 @@ function rootSelectorAllowed(selector: string, filter: CssFilter): boolean {
   if (style && style[1] !== 'material') return false;
   const theme = /\[data-theme=["']?([\w-]+)/.exec(base);
   if (theme && theme[1] !== filter.theme) return false;
+  const palette = /\[data-palette=["']?([\w-]+)/.exec(base);
+  if (palette && palette[1] !== filter.palette) return false;
   return true;
 }
 
@@ -566,6 +619,12 @@ function resolvedTheme(): 'light' | 'dark' {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
+function resolvedPalette(): string {
+  const value = document.documentElement.dataset.palette;
+  return value === 'fog' || value === 'moss' || value === 'tide' ||
+    value === 'clay' || value === 'dusk' || value === 'rose' ? value : 'tide';
+}
+
 const EXPORT_NAVIGATION_SCRIPT = `(function () {
   document.documentElement.classList.remove('no-export-js');
   var rootMarkdown = document.querySelector('[data-mirador-markdown] .markdown-body');
@@ -749,7 +808,7 @@ function exportRuntimeScript(pages: unknown[]): string {
 
 interface BuildResult {
   html: string;
-  warning: boolean;
+  issues: ExportIssues;
 }
 
 type ExportDocKind = 'markdown' | 'html';
@@ -1010,6 +1069,7 @@ async function rewriteCssText(
   cssUrl: string,
   budget: ExportBudget,
   stack: Set<string>,
+  issues: ExportIssues,
 ): Promise<string> {
   let result = '';
   let lastIndex = 0;
@@ -1030,19 +1090,22 @@ async function rewriteCssText(
     if (!absolute) {
       result += cssText.slice(item.index, item.end);
     } else if (stack.has(absolute)) {
+      issues.styles += 1;
       result += `@import url("${absolute}")${item.media ? ` ${item.media}` : ''};`;
     } else {
       const imported = await fetchStylesheetText(absolute);
       if (imported === null) {
+        issues.styles += 1;
         result += `@import url("${absolute}")${item.media ? ` ${item.media}` : ''};`;
       } else {
         stack.add(absolute);
         const before = budget.used;
-        const rewritten = await rewriteCssText(imported, absolute, budget, stack);
+        const rewritten = await rewriteCssText(imported, absolute, budget, stack, issues);
         stack.delete(absolute);
         if (reserveCssResult(budget, before, rewritten)) {
           result += item.media ? `@media ${item.media} {\n${rewritten}\n}` : rewritten;
         } else {
+          issues.styles += 1;
           result += `@import url("${absolute}")${item.media ? ` ${item.media}` : ''};`;
         }
       }
@@ -1069,6 +1132,7 @@ async function rewriteCssText(
         output += result.slice(item.index, item.end);
       } else {
         const embedded = await fetchResourceAsDataUri(absolute, budget);
+        if (embedded === null) issues.styles += 1;
         output += `url("${embedded ?? absolute}")`;
       }
     }
@@ -1078,7 +1142,12 @@ async function rewriteCssText(
   return output;
 }
 
-async function embedStylesheets(doc: Document, base: string, budget: ExportBudget): Promise<void> {
+async function embedStylesheets(
+  doc: Document,
+  base: string,
+  budget: ExportBudget,
+  issues: ExportIssues,
+): Promise<void> {
   const links = Array.from(doc.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"][href]'));
   for (const link of links) {
     const raw = link.getAttribute('href') || '';
@@ -1086,12 +1155,14 @@ async function embedStylesheets(doc: Document, base: string, budget: ExportBudge
     if (!absolute) continue;
     const text = await fetchStylesheetText(absolute);
     if (text === null) {
+      issues.styles += 1;
       link.setAttribute('href', absolute);
       continue;
     }
     const before = budget.used;
-    const rewritten = await rewriteCssText(text, absolute, budget, new Set<string>([absolute]));
+    const rewritten = await rewriteCssText(text, absolute, budget, new Set<string>([absolute]), issues);
     if (!reserveCssResult(budget, before, rewritten)) {
+      issues.styles += 1;
       link.setAttribute('href', absolute);
       continue;
     }
@@ -1106,7 +1177,12 @@ async function embedStylesheets(doc: Document, base: string, budget: ExportBudge
   }
 }
 
-async function embedScripts(doc: Document, base: string, budget: ExportBudget): Promise<void> {
+async function embedScripts(
+  doc: Document,
+  base: string,
+  budget: ExportBudget,
+  issues: ExportIssues,
+): Promise<void> {
   const scripts = Array.from(doc.querySelectorAll<HTMLScriptElement>('script[src]'));
   for (const script of scripts) {
     const raw = script.getAttribute('src') || '';
@@ -1114,6 +1190,7 @@ async function embedScripts(doc: Document, base: string, budget: ExportBudget): 
     if (!absolute) continue;
     const type = (script.getAttribute('type') || '').toLowerCase();
     if (type === 'module' || (type && !/^(?:text|application)\/(?:javascript|ecmascript|x-javascript)$/.test(type))) {
+      issues.scripts += 1;
       script.setAttribute('src', absolute);
       continue;
     }
@@ -1124,12 +1201,14 @@ async function embedScripts(doc: Document, base: string, budget: ExportBudget): 
         return await response.text();
       }).catch(() => null);
       if (code === null) {
+        issues.scripts += 1;
         script.setAttribute('src', absolute);
         continue;
       }
       const before = budget.used;
       if (!reserveExportBytes(budget, new TextEncoder().encode(code).length)) {
         budget.used = before;
+        issues.scripts += 1;
         script.setAttribute('src', absolute);
         continue;
       }
@@ -1138,6 +1217,7 @@ async function embedScripts(doc: Document, base: string, budget: ExportBudget): 
       script.removeAttribute('crossorigin');
       script.textContent = code;
     } catch {
+      issues.scripts += 1;
       script.setAttribute('src', absolute);
     }
   }
@@ -1156,14 +1236,21 @@ function absolutizeAttributes(root: ParentNode, base: string, selectors: string[
   }
 }
 
-async function rewriteStyleAttributes(root: ParentNode, base: string, budget: ExportBudget): Promise<void> {
+async function rewriteStyleAttributes(
+  root: ParentNode,
+  base: string,
+  budget: ExportBudget,
+  issues: ExportIssues,
+): Promise<void> {
   for (const element of Array.from(root.querySelectorAll<HTMLElement>('[style*="url("]'))) {
     const style = element.getAttribute('style');
     if (!style) continue;
     const before = budget.used;
-    const rewritten = await rewriteCssText(style, base, budget, new Set());
+    const rewritten = await rewriteCssText(style, base, budget, new Set(), issues);
     if (reserveCssResult(budget, before, rewritten)) {
       element.setAttribute('style', rewritten);
+    } else {
+      issues.styles += 1;
     }
   }
 }
@@ -1192,8 +1279,8 @@ async function highlightMarkdownCode(root: HTMLElement): Promise<void> {
   }
 }
 
-function hasMediaElements(root: ParentNode): boolean {
-  return root.querySelector('audio, video') !== null;
+function countMediaElements(root: ParentNode): number {
+  return root.querySelectorAll('audio, video').length;
 }
 
 function serializeHtmlDocument(doc: Document): string {
@@ -1294,13 +1381,21 @@ async function buildStandaloneHtml(
   maxPages: number,
   maxDepth: number,
   followLinks: boolean,
+  onProgress?: (value: number, label: string) => void,
 ): Promise<BuildResult> {
-  let warning = false;
-  const markWarning = (): void => {
-    warning = true;
-  };
-  const budget = createExportBudget(maxBytes, markWarning);
+  const issues = createExportIssues();
+  const budget = createExportBudget(maxBytes, () => {
+    issues.budgetExceeded = true;
+  });
   const theme = resolvedTheme();
+  const palette = resolvedPalette();
+  let lastProgress = 0;
+  const advance = (value: number, label: string): void => {
+    if (!onProgress) return;
+    lastProgress = Math.max(lastProgress, value);
+    onProgress(lastProgress, label);
+  };
+  advance(0.05, '读取正文');
   const base = window.location.origin + window.location.pathname;
   const rootKey = normalizeDocKey(new URL(base).pathname);
   const rootClone = article.cloneNode(true) as HTMLElement;
@@ -1317,6 +1412,12 @@ async function buildStandaloneHtml(
   const skipped = new Set<string>();
   const queue: ExportDoc[] = [pages[0]];
   let nextId = 2;
+  let processedLinks = 0;
+  const bumpCollect = (): void => {
+    processedLinks += 1;
+    const ratio = processedLinks / (processedLinks + 8);
+    advance(0.1 + 0.25 * ratio, `收集链接文档（${Math.max(0, pages.length - 1)} 篇）`);
+  };
 
   while (queue.length > 0) {
     const current = queue.shift()!;
@@ -1325,20 +1426,26 @@ async function buildStandaloneHtml(
     const links = collectDocLinks(rootNode, current.base);
     for (const link of links) {
       if (pageIds.has(link.key) || skipped.has(link.key)) continue;
+      bumpCollect();
       const nextDepth = current.depth + 1;
       if (maxDepth > 0 && nextDepth > maxDepth) {
-        markWarning();
+        issues.limitReached = true;
+        issues.pages += 1;
         skipped.add(link.key);
         continue;
       }
       if (maxPages > 0 && pages.length - 1 >= maxPages) {
-        markWarning();
+        issues.limitReached = true;
+        issues.pages += 1;
         skipped.add(link.key);
         continue;
       }
       skipped.add(link.key);
       const fetched = await fetchLinkedDoc(link, budget);
-      if (!fetched) continue;
+      if (!fetched) {
+        issues.pages += 1;
+        continue;
+      }
       const entry: ExportDoc = {
         id: nextId,
         key: link.key,
@@ -1355,20 +1462,23 @@ async function buildStandaloneHtml(
     }
   }
 
-  for (const page of pages) {
+  for (let pageIndex = 0; pageIndex < pages.length; pageIndex += 1) {
+    const page = pages[pageIndex];
+    const pageLabel = `内嵌资源（${pageIndex + 1}/${pages.length}）`;
+    advance(0.36 + (0.42 * pageIndex) / pages.length, pageLabel);
     if (page.kind === 'markdown') {
       const markdown = page.markdown!;
       await highlightMarkdownCode(markdown);
-      await embedImages(markdown, page.base, budget);
+      await embedImages(markdown, page.base, budget, issues);
       rewriteDocLinks(markdown, page.base, page.id, pageIds);
       prepareCodeBlocks(markdown);
-      if (hasMediaElements(markdown)) markWarning();
+      issues.media += countMediaElements(markdown);
     } else {
       const doc = page.htmlDoc!;
-      await embedImages(doc, page.base, budget);
-      await embedStylesheets(doc, page.base, budget);
-      await embedScripts(doc, page.base, budget);
-      await rewriteStyleAttributes(doc, page.base, budget);
+      await embedImages(doc, page.base, budget, issues);
+      await embedStylesheets(doc, page.base, budget, issues);
+      await embedScripts(doc, page.base, budget, issues);
+      await rewriteStyleAttributes(doc, page.base, budget, issues);
       absolutizeAttributes(doc, page.base, [
         'audio[src]',
         'video[src]',
@@ -1384,10 +1494,12 @@ async function buildStandaloneHtml(
         'area[href]',
       ]);
       rewriteDocLinks(doc, page.base, page.id, pageIds);
-      if (hasMediaElements(doc)) markWarning();
+      issues.media += countMediaElements(doc);
     }
+    advance(0.36 + (0.42 * (pageIndex + 1)) / pages.length, pageLabel);
   }
 
+  advance(0.8, '生成样式');
   const runtimePages = pages.map((page) => (
     page.kind === 'markdown'
       ? { id: page.id, kind: 'markdown', html: page.id === 1 ? '' : page.markdown!.outerHTML }
@@ -1403,7 +1515,8 @@ async function buildStandaloneHtml(
   for (const page of pages) {
     if (page.kind === 'markdown') cssScope.appendChild(page.markdown!.cloneNode(true));
   }
-  const css = collectExportCss({ root: cssScope, theme });
+  const css = collectExportCss({ root: cssScope, theme, palette });
+  advance(0.86, '内嵌字体');
   const fontFaces = await embeddedExportFontFaces(needsItalicFont(cssScope), needsMonoFont(cssScope));
 
   const extra = `
@@ -1423,11 +1536,95 @@ html.no-export-js .copy-btn { display: none; }
   .doc-prose .markdown-body { max-width: none; padding: 0; }
 }`;
 
-  const html = `<!doctype html><html lang="zh-CN" class="no-export-js" data-theme="${theme}">` +
+  const html = `<!doctype html><html lang="zh-CN" class="no-export-js" data-theme="${theme}" data-palette="${palette}">` +
     `<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
     `<title>${escapeHtml(title)}</title><style>${css}\n${extra}</style></head>` +
     `<body>${scope.outerHTML}${exportRuntimeScript(runtimePages)}</body></html>`;
-  return { html, warning };
+  advance(0.9, '组装文件');
+  return { html, issues };
+}
+
+function exportIssuesMessage(issues: ExportIssues): string | null {
+  const parts: string[] = [];
+  if (issues.images > 0) parts.push(`${issues.images} 张图片`);
+  if (issues.styles > 0) parts.push(`${issues.styles} 项样式资源`);
+  if (issues.scripts > 0) parts.push(`${issues.scripts} 个脚本`);
+  if (issues.pages > 0) parts.push(`${issues.pages} 篇链接文档`);
+  if (issues.media > 0) parts.push(`${issues.media} 个音视频`);
+  if (parts.length === 0) return null;
+  const reasons: string[] = [];
+  if (issues.budgetExceeded) reasons.push('超出导出大小上限');
+  if (issues.limitReached) reasons.push('超过链接文档页数或深度限制');
+  const reason = reasons.length > 0 ? `（${reasons.join('，')}）` : '';
+  return `检测到有 ${parts.join('、')}未内嵌${reason}。继续导出会保留原地址，离线打开会缺失；建议改用导出离线包。仍要继续导出单文件 HTML 吗？`;
+}
+
+function confirmPartialExport(message: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const overlay = document.createElement('div');
+    overlay.className = 'export-confirm-overlay';
+    const dialog = document.createElement('div');
+    dialog.className = 'export-confirm';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'export-confirm-title');
+    dialog.setAttribute('aria-describedby', 'export-confirm-message');
+    const title = document.createElement('h2');
+    title.className = 'export-confirm-title';
+    title.id = 'export-confirm-title';
+    title.textContent = '部分内容未内嵌';
+    const text = document.createElement('p');
+    text.className = 'export-confirm-message';
+    text.id = 'export-confirm-message';
+    text.textContent = message;
+    const actions = document.createElement('div');
+    actions.className = 'export-confirm-actions';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'action';
+    cancel.id = 'export-confirm-cancel';
+    cancel.textContent = '取消';
+    const confirm = document.createElement('button');
+    confirm.type = 'button';
+    confirm.className = 'action primary';
+    confirm.id = 'export-confirm-continue';
+    confirm.textContent = '继续导出';
+    actions.append(cancel, confirm);
+    dialog.append(title, text, actions);
+    overlay.appendChild(dialog);
+
+    const close = (result: boolean): void => {
+      document.removeEventListener('keydown', onKey, true);
+      overlay.remove();
+      if (previousFocus?.isConnected) previousFocus.focus();
+      resolve(result);
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        close(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const items = [cancel, confirm];
+      const current = items.indexOf(document.activeElement as HTMLButtonElement);
+      const next = event.shiftKey
+        ? current <= 0 ? items.length - 1 : current - 1
+        : current < 0 || current === items.length - 1 ? 0 : current + 1;
+      event.preventDefault();
+      items[next].focus();
+    };
+    document.addEventListener('keydown', onKey, true);
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay) close(false);
+    });
+    cancel.addEventListener('click', () => close(false));
+    confirm.addEventListener('click', () => close(true));
+    document.body.appendChild(overlay);
+    cancel.focus();
+  });
 }
 
 function escapeHtml(value: string): string {
@@ -1542,7 +1739,7 @@ interface Rendered {
   background: string;
 }
 
-type Progress = (value: number, label: string) => void;
+type Progress = (value: number, label: string, options?: { indeterminate?: boolean }) => void;
 
 const nextFrame = (): Promise<void> =>
   new Promise((resolve) => {
@@ -1607,11 +1804,11 @@ async function renderCanvas(
   const wrapper = document.createElement('div');
   wrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
   const bodyFont = getComputedStyle(document.body).font;
-  const palette = paletteFor(theme);
+  const paletteVars = paletteFor(theme, resolvedPalette());
   const background = theme === 'dark' ? '#111317' : '#ffffff';
   wrapper.setAttribute(
     'style',
-    `width:${width}px;background:${background};color:var(--fg);font:${bodyFont};${palette}`,
+    `width:${width}px;background:${background};color:var(--fg);font:${bodyFont};${paletteVars}`,
   );
   wrapper.appendChild(style);
   wrapper.appendChild(clone);
@@ -1757,11 +1954,21 @@ export function mountExport(): void {
   let bar: HTMLElement | null = null;
   let fill: HTMLElement | null = null;
 
-  const updateProgress: Progress = (value, label) => {
+  const updateProgress: Progress = (value, label, options) => {
     if (!bar || !fill) return;
+    const text = bar.querySelector<HTMLElement>('.export-progress-label');
+    if (options?.indeterminate) {
+      bar.classList.add('is-indeterminate');
+      bar.removeAttribute('aria-valuenow');
+      bar.setAttribute('aria-valuetext', label);
+      if (text) text.textContent = `${label}…`;
+      fill.style.width = '';
+      return;
+    }
+    bar.classList.remove('is-indeterminate');
+    bar.removeAttribute('aria-valuetext');
     const pct = Math.round(Math.max(0, Math.min(1, value)) * 100);
     bar.setAttribute('aria-valuenow', String(pct));
-    const text = bar.querySelector<HTMLElement>('.export-progress-label');
     if (text) text.textContent = `${label}… ${pct}%`;
     fill.style.width = `${pct}%`;
   };
@@ -1838,10 +2045,18 @@ export function mountExport(): void {
         exportMaxPages,
         exportMaxDepth,
         followExportLinks,
+        updateProgress,
       );
-      updateProgress(0.8, '写入文件');
+      const warning = exportIssuesMessage(result.issues);
+      if (warning) {
+        endProgress();
+        for (const button of buttons) button.disabled = true;
+        const confirmed = await confirmPartialExport(warning);
+        if (!confirmed) return;
+        startProgress('写入文件');
+      }
+      updateProgress(0.94, '写入文件');
       download(new Blob([result.html], { type: 'text/html;charset=utf-8' }), `${safeName(name)}.html`);
-      if (result.warning) showToast('内容较大，建议改用导出离线包', 4000);
       if (htmlButton) flashDone(htmlButton);
     } catch (error) {
       console.error('[mirador] export html failed', error);
@@ -1861,9 +2076,10 @@ export function mountExport(): void {
       prepare.searchParams.set('__mirador', 'offline');
       prepare.searchParams.set('prepare', '1');
       prepare.searchParams.set('theme', resolvedTheme());
+      prepare.searchParams.set('palette', resolvedPalette());
       const openToken = htmlButton?.dataset.exportOfflineOpen;
       if (openToken) prepare.searchParams.set('open', openToken);
-      updateProgress(0.1, '生成离线包');
+      updateProgress(0, '生成离线包', { indeterminate: true });
       const response = await fetch(prepare.toString(), { credentials: 'same-origin' });
       const data = await response.json().catch(() => ({})) as {
         token?: unknown;

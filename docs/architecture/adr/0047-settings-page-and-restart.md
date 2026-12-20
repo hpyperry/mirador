@@ -19,20 +19,23 @@ TLS 等配置。修改这些参数通常要重新启动进程，浏览器端也�
    按普通文档滚动，不受主站固定外壳的 `overflow-y: hidden` 约束；页头保持 sticky。
    设置响应带 `frame-ancestors 'none'` 与 `X-Frame-Options: DENY`，没有有效会话访问
    返回 404 纯文本。
-2. 配置分全局共享与实例配置两层（详见
-   [ADR 0050](0050-instance-config-and-runtime-registry.md)）：`plugins.toml` 与
-   `trust.toml` 留在基础配置目录全局共享；实例的 `settings.toml`、`tls/`、
-   `settings-link.toml` 位于当前实例配置目录（默认按规范化根目录哈希，或
-   `--profile <名称|目录>` 指定）。根目录在设置页只读，只由启动参数、当前目录或
-   profile 已保存的根目录决定；没有配置文件时使用代码默认值加启动参数，打开设置
-   页不创建文件，首次保存才写盘。
-3. 命令行参数只覆盖本次运行；实例配置文件提供默认值。保存后进行服务端受控重启：
-   Unix 清理运行文件并释放实例锁后以当前根目录和 `--profile` 重新 exec 自身，
-   Windows 启动新进程后退出；重启后读取同一实例配置并生成新运行码。
-4. 每次启动生成短运行码并写入运行目录，普通页面页脚显示该运行码；管理员也可通过
-   `mirador instances` 查看在线实例的运行码、根目录、端口和配置目录。
-   `mirador settings-link <运行码>` 从运行记录读取设置页 origin，并在该实例配置
-   目录写入 `settings-link.toml`：随机一次性令牌只保存 SHA-256 哈希与 10 分钟过期
+2. 配置分全局共享与 profile 两层（详见
+   [ADR 0050](0050-instance-config-and-runtime-registry.md) 与
+   [ADR 0051](0051-ephemeral-instances-and-shared-profiles.md)）：`plugins.toml` 与
+   `trust.toml` 留在基础配置目录全局共享；不带 `--profile` 的临时实例不创建实例
+   配置文件，参数与 root 保存在内存；`--profile <名称|目录>` 的共享 profile 包含
+   `settings.toml`、`tls/`、`settings-link.toml`，可由多个实例同时加载。根目录在
+   设置页只读，只由启动参数、当前目录或 profile 已保存的根目录决定；打开设置页
+   不创建文件，首次保存才写盘，临时实例首次保存必须命名一个新 profile。
+3. 命令行参数只覆盖本次运行；profile 配置文件提供默认值。保存后进行服务端受控重启：
+   Unix 清理运行文件并释放存活锁后以当前根目录和生效的 `--profile` 重新 exec 自身，
+   Windows 启动新进程后退出；重启后读取当前 profile 配置并生成新运行码。
+4. 每次启动生成短运行码并写入运行目录，普通页面顶栏的实例信息浮层显示实例类型、
+   profile 名称与运行码（不显示根目录和绝对路径）；管理员
+   也可通过 `mirador instances` 查看在线实例的运行码、类型、根目录、端口和配置目录。
+   `mirador settings-link <运行码>` 从运行记录读取设置页 origin；持久实例在该 profile
+   目录、临时实例在 `run/<运行码>.link.toml` 写入设置链接：随机令牌只保存 SHA-256 哈希与 10 分钟过期，
+   10 分钟内可重复打开，重新生成链接或“保存并重启”成功后失效
    时间（0600），终端打印带 `access=<token>` 的完整链接。不再支持 `--url`；找不到
    运行码、运行文件或设置页不可达时直接报错。再次生成会替换该实例旧链接。首次 GET
    带令牌链接时原子消费记录、清空已有会话并签发新的 HttpOnly、SameSite=Strict
@@ -48,7 +51,7 @@ TLS 等配置。修改这些参数通常要重新启动进程，浏览器端也�
    `[plugins]` 与 `[formatter_paths]`，保存带版本校验防止多实例覆盖）：可手动填写
    服务器绝对路径，也可选择本机可执行文件上传，保存到基础配置目录全局共享的
    `tools/<command>-<内容哈希>` 并自动写入路径，两者同时提供时上传文件优先。`safe` 与
-   untrusted 根的可写性由一次性链接换取的会话与令牌约束，不依赖根目录是否受信任。
+   untrusted 根的可写性由设置链接换取的会话与令牌约束，不依赖根目录是否受信任。
    TLS 支持手动填写服务器绝对路径，或使用 multipart 文件选择器上传，上传文件
    保存到实例目录 `tls/cert.pem` 与 `tls/key.pem`（0600），两者同时提供时上传文件
    优先；保存时用 `load_tls` 校验证书与私钥匹配，允许只替换其中一个或勾选移除

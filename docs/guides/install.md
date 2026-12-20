@@ -82,24 +82,28 @@ mirador --root docs --port 8000
 | Linux | `$XDG_CONFIG_HOME/mirador/`（默认 `~/.config/mirador/`） |
 | Windows | `%APPDATA%\mirador\config\` |
 
-基础目录下 `plugins.toml` 与 `trust.toml` 全局共享；实例配置按规范化根目录哈希放到
-`instances/root-<hash>/settings.toml`，也可用 `--profile <名称>` 使用
-`instances/<名称>/`，或用 `--profile <目录>` 直接指定实例配置目录。实例目录保存该
-实例的 `settings.toml`、`tls/` 与 `settings-link.toml`；没有配置文件时使用代码
-默认值加启动参数，首次在设置页保存才创建，根目录在设置页只读。
+基础目录下 `plugins.toml` 与 `trust.toml` 全局共享；不带 `--profile` 启动为临时
+实例，不创建实例配置文件，参数与设置只保存在内存，可在同一根目录启动多个。用
+`--profile <名称>` 使用共享的 `instances/<名称>/`，或用 `--profile <目录>` 直接指定
+profile 配置目录；多个实例可同时加载同一 profile，各自按启动快照运行。profile
+目录保存 `settings.toml`、`tls/` 与 `settings-link.toml`；没有配置文件时使用代码
+默认值加启动参数，首次在设置页保存才创建，临时实例首次保存必须填写 profile 名称，
+根目录在设置页只读。
 
 `--trust` / `--untrusted` 只影响本次运行，不写配置；`--security-level` 会写入当前
 根目录的全局 Trust 条目。
 
-设置页运行在独立端口 origin，不在顶栏提供入口。普通页面底部显示本次启动的短运行码；
-在服务器运行 `mirador settings-link <运行码>` 会打印 10 分钟内有效的一次性链接，
-无界面时先运行 `mirador instances` 查看在线实例的运行码、根目录、主地址、设置页
-地址与配置目录。同一实例配置目录已有存活进程时拒绝重复启动，异常退出留下的运行
-文件会在下次启动或运维命令扫描时清理。链接只能打开一次，离开页面或服务重启后失效。
-设置表单提供「保存」与「保存并重启」：保存只落盘且不失效会话，保存并重启立即应用；
-保存前会校验监听地址、端口占用与 TLS 配置，配置写入
-当前实例的 `settings.toml`（Trust/安全级别合并写入全局 `trust.toml`，插件开关与
-格式化路径写入经版本校验的全局 `plugins.toml`）。
+设置页运行在独立端口 origin，不在顶栏提供入口。普通页面顶栏调色盘按钮右侧的
+`info` 按钮打开实例信息浮层，显示实例类型、profile 名称与本次启动的短运行码
+（不显示根目录或绝对路径）；在服务器运行 `mirador settings-link <运行码>` 会打印
+10 分钟有效且可重复打开的设置链接，无界面时先运行 `mirador instances` 查看在线实例
+的运行码、类型、根目录、主地址、设置页地址与配置目录。实例之间按运行码加存活锁，
+同一根目录或同一 profile 可同时运行多个实例，异常退出留下的运行文件会在下次启动或
+运维命令扫描时清理。重新生成链接、链接过期或“保存并重启”后旧链接失效。设置表单
+提供「保存」与「保存并重启」：保存只落盘且不失效会话，保存并重启立即应用；保存前会校验监听地址、端口
+占用与 TLS 配置，配置写入当前 profile 的 `settings.toml`（临时实例首次保存需填写
+profile 名称并创建目录；Trust/安全级别合并写入全局 `trust.toml`，插件开关与格式化
+路径写入经版本校验的全局 `plugins.toml`）。
 
 内置 Prettier 与 Java Worker 不依赖平台二进制，也不随包携带额外插件目录；
 本机 PATH 探测优先寻找可能更快的实现（Biome、clang-format、Tombi、Ruff、

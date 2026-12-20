@@ -156,7 +156,14 @@ pub fn load_stored_from(path: &Path) -> StoredSettings {
             );
             StoredSettings::default()
         }),
-        Err(_) => StoredSettings::default(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => StoredSettings::default(),
+        Err(error) => {
+            eprintln!(
+                "warning: could not read settings {}: {error}",
+                path.display()
+            );
+            StoredSettings::default()
+        }
     }
 }
 
@@ -164,6 +171,35 @@ pub fn save_stored_to(path: &Path, settings: &StoredSettings) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("无法创建实例配置目录: {}", parent.display()))?;
+    }
+    let lock_path = path.with_extension("toml.lock");
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .with_context(|| format!("无法打开配置写锁: {}", lock_path.display()))?;
+    let mut locked = false;
+    for _ in 0..400 {
+        match lock.try_lock() {
+            Ok(()) => {
+                locked = true;
+                break;
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(error) => {
+                return Err(anyhow::anyhow!(
+                    "无法锁定设置文件 {}: {error}",
+                    path.display()
+                ));
+            }
+        }
+    }
+    if !locked {
+        anyhow::bail!("等待设置文件写锁超时: {}", path.display());
     }
     let text = toml::to_string_pretty(settings).context("无法序列化设置")?;
     let temp = path.with_extension("toml.tmp");

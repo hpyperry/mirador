@@ -34,9 +34,9 @@ jobs:
           changed="$(git diff --name-only "$merge_base" "$head")"
           echo "changed files:"
           printf '%s\n' "$changed"
-          # Markdown, docs assets and workflow metadata are documentation-only.
-          # Anything else (src, web, tests scripts/fixtures, manifests) runs CI.
-          code="$(printf '%s\n' "$changed" | grep -vE '^(\.github/|docs/|.*\.md$)' | grep -v '^$' || true)"
+          # Only docs/ and root-level Markdown are documentation-only; tests,
+          # fixtures and workflow files must still run CI.
+          code="$(printf '%s\n' "$changed" | grep -vE '^(docs/|[^/]+\.md$)' | grep -v '^$' || true)"
           if [ -z "$code" ]; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
           else
@@ -91,7 +91,7 @@ jobs:
             echo "apt attempt ${attempt} failed; retrying in 10s"
             sleep 10
           done
-          echo "expect unavailable; TTY test will be skipped on this runner"
+          echo "expect unavailable; TTY test will fail on this runner"
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
@@ -107,12 +107,7 @@ jobs:
       - name: TTY trust prompt
         if: runner.os != 'Windows'
         shell: bash
-        run: |
-          if ! command -v expect >/dev/null 2>&1; then
-            echo "expect unavailable; skipping TTY trust prompt"
-            exit 0
-          fi
-          bash tests/trust-tty.sh
+        run: bash tests/trust-tty.sh
       - name: Visual walkthrough
         if: runner.os != 'Windows'
         run: node tests/visual-walkthrough.mjs

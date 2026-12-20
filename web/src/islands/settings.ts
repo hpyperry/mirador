@@ -52,9 +52,143 @@ export function mountSettings(): void {
   navigation?.addEventListener?.('navigate', (event) => {
     if (event.navigationType === 'reload') skipLockOnUnload = true;
   });
-  page.querySelector<HTMLFormElement>('form.settings-form')?.addEventListener('submit', () => {
+  const form = page.querySelector<HTMLFormElement>('form.settings-form');
+  const profileDialog = document.getElementById('settings-profile-dialog') as HTMLDialogElement | null;
+  const profileDialogForm = document.getElementById('settings-profile-form');
+  const profileInput = document.getElementById('settings-profile-input') as HTMLInputElement | null;
+  const profileError = document.getElementById('settings-profile-error');
+  const profileConfirm = document.getElementById('settings-profile-confirm') as HTMLButtonElement | null;
+  const profileCancel = document.getElementById('settings-profile-cancel');
+  let pendingSubmitter: HTMLButtonElement | null = null;
+  let profileConfirmed = false;
+
+  function profileNameError(raw: string): string {
+    const name = raw.trim();
+    if (!name) return '请填写 profile 名称';
+    if (name.length > 64) return 'profile 名称不能超过 64 个字符';
+    if (name === '.' || name === '..' || name.endsWith('.')) {
+      return "profile 名称不能是 '.' 或 '..'，也不能以 '.' 结尾";
+    }
+    if (!/^[A-Za-z0-9._-]+$/.test(name)) {
+      return "profile 名称只能包含字母、数字、'-'、'_'、'.'";
+    }
+    const upper = name.toUpperCase();
+    if (['CON', 'PRN', 'AUX', 'NUL'].includes(upper) || /^(COM|LPT)[1-9]$/.test(upper)) {
+      return `profile 名称不能使用系统保留名：${name}`;
+    }
+    return '';
+  }
+
+  function showProfileError(message: string): void {
+    if (!profileError) return;
+    profileError.textContent = message;
+    profileError.hidden = !message;
+  }
+
+  function closeProfileDialog(): void {
+    pendingSubmitter = null;
+    showProfileError('');
+    if (profileDialog?.open) profileDialog.close();
+  }
+
+  async function confirmProfileDialog(): Promise<void> {
+    if (!profileInput || !form) return;
+    const name = profileInput.value.trim();
+    const error = profileNameError(name);
+    if (error) {
+      showProfileError(error);
+      profileInput.focus();
+      return;
+    }
+    profileInput.value = name;
+    showProfileError('');
+    if (profileConfirm) profileConfirm.disabled = true;
+    try {
+      try {
+        const response = await fetch(
+          `/settings?__mirador=settings&check_profile=${encodeURIComponent(name)}`,
+          {
+            headers: { accept: 'application/json' },
+            credentials: 'same-origin',
+            cache: 'no-store',
+          },
+        );
+        if (response.ok) {
+          const result = (await response.json()) as { available?: boolean; error?: string };
+          if (result.available === false) {
+            showProfileError(result.error || 'profile 已存在，请换一个名称');
+            profileInput.focus();
+            profileInput.select();
+            return;
+          }
+        }
+      } catch {
+        // Fall back to the POST validation response when the precheck fails.
+      }
+      let hidden = form.querySelector<HTMLInputElement>('input[name="profile_name"]');
+      if (!hidden) {
+        hidden = document.createElement('input');
+        hidden.type = 'hidden';
+        hidden.name = 'profile_name';
+        form.appendChild(hidden);
+      }
+      hidden.value = name;
+      profileConfirmed = true;
+      const submitter = pendingSubmitter;
+      pendingSubmitter = null;
+      if (profileDialog?.open) profileDialog.close();
+      if (submitter && form.contains(submitter)) form.requestSubmit(submitter);
+      else form.requestSubmit();
+    } finally {
+      if (profileConfirm) profileConfirm.disabled = false;
+    }
+  }
+
+  form?.addEventListener('submit', (event) => {
     keepUnlocked = true;
+    if (!profileDialog || !profileInput || profileConfirmed) return;
+    event.preventDefault();
+    const submitter = (event as SubmitEvent).submitter;
+    pendingSubmitter = submitter instanceof HTMLButtonElement ? submitter : null;
+    const restarting = pendingSubmitter?.value === 'restart';
+    if (profileConfirm) profileConfirm.textContent = restarting ? '创建并重启' : '创建并保存';
+    showProfileError('');
+    if (typeof profileDialog.showModal === 'function') {
+      if (!profileDialog.open) profileDialog.showModal();
+    } else {
+      profileDialog.setAttribute('open', '');
+    }
+    window.setTimeout(() => {
+      profileInput?.focus();
+      profileInput?.select();
+    }, 0);
   });
+  profileDialogForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    confirmProfileDialog();
+  });
+  profileCancel?.addEventListener('click', closeProfileDialog);
+  profileConfirm?.addEventListener('click', confirmProfileDialog);
+  profileDialog?.addEventListener('cancel', () => {
+    pendingSubmitter = null;
+    showProfileError('');
+  });
+  profileInput?.addEventListener('input', () => showProfileError(''));
+  if (profileDialog?.dataset.open === '1') {
+    const action = profileDialog.dataset.pendingAction === 'restart' ? 'restart' : 'save';
+    pendingSubmitter =
+      form?.querySelector<HTMLButtonElement>(`button[type="submit"][value="${action}"]`) ?? null;
+    if (profileConfirm) profileConfirm.textContent = action === 'restart' ? '创建并重启' : '创建并保存';
+    if (typeof profileDialog.showModal === 'function') {
+      if (!profileDialog.open) profileDialog.showModal();
+    } else {
+      profileDialog.setAttribute('open', '');
+    }
+    window.setTimeout(() => {
+      profileInput?.focus();
+      profileInput?.select();
+    }, 0);
+  }
   window.addEventListener('pagehide', lock);
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) window.location.reload();

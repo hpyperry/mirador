@@ -18,12 +18,14 @@ mirador 是一个**单文件、离线、零外部请求**的只读目录/工作�
   外部工具失败会继续尝试下一候选，全部失败才保留原文。不随包附带原生格式化器，
   发布产物仍是单个可执行文件。
 - **插件与设置**：`src/plugin.rs` 提供类型化插件端口与效果回收，内置插件声明在
-  `src/plugins/`；每个服务实例有独立的实例配置目录（默认按规范化根目录哈希，或用
-  `--profile <名称|目录>` 指定），设置页运行在独立端口 origin，只能通过
-  `mirador settings-link <运行码>` 生成的一次性链接进入，填写后可「保存」或「保存并重启」
-  并回写当前实例的 `settings.toml`；全局共享的 `plugins.toml` 保存插件开关与
-  `[formatter_paths]`，各系统工具插件卡片内可展开配置服务器绝对路径，配置路径
-  优先于 PATH 探测。普通页面底部显示运行码，`mirador instances` 可列出在线实例。
+  `src/plugins/`；不带 `--profile` 启动时为临时实例，不创建实例配置文件，参数与设置只保存在内存，
+  同一根目录可随意启动多个；用 `--profile <名称|目录>` 加载共享 profile，多个实例可
+  同时使用同一 profile。设置页运行在独立端口 origin，只能通过
+  `mirador settings-link <运行码>` 生成的 10 分钟设置链接进入（有效期内可重复打开），填写后可「保存」或「保存并重启」；
+  临时实例首次保存会要求填写 profile 名称并创建持久配置；全局共享的 `plugins.toml`
+  保存插件开关与 `[formatter_paths]`，各系统工具插件卡片内可展开配置服务器绝对路径，
+  配置路径优先于 PATH 探测。普通页面顶栏调色盘右侧的实例信息按钮显示实例类型、
+  profile 名称与运行码，`mirador instances` 可列出在线实例。
 - **全文搜索**：文件名覆盖所有文件，正文覆盖 Markdown 与文本；分批扫描、渐进追加。
 - **文件内查找与复制**：在文档/源码页内查找并上下切换匹配，一键复制原始全文。
 - **HTML 与媒体**：可信根下独立 HTML 按原文返回；未信任 HTML 在独立的第二 origin
@@ -70,16 +72,17 @@ cargo build --release
 `--export-max-bytes`、`--export-max-pages`、`--export-max-depth`、`--no-search`、
 `--security-level`、`--tls-cert` / `--tls-key`（同端口明文 HTTP 自动 308 跳转
 HTTPS）等）见使用手册。
-命令行参数只覆盖本次运行；配置分为全局共享与每实例两层，基础配置目录为 macOS
+命令行参数只覆盖本次运行；配置分为全局共享与 profile 两层，基础配置目录为 macOS
 `~/Library/Application Support/mirador/`、Linux `$XDG_CONFIG_HOME/mirador/`
 （默认 `~/.config/mirador/`）或 Windows `%APPDATA%\mirador\config\`，可用
 `MIRADOR_CONFIG_DIR` 覆盖。基础目录下 `plugins.toml`、`trust.toml` 全局共享；
-实例配置在 `instances/<id>/`（默认规范化根目录哈希，`--profile <名称>` 或
-`--profile <目录>` 可指定），包含该实例的 `settings.toml`、`tls/` 与设置链接。
-设置页不再有顶栏入口：普通页面底部显示短运行码，管理员执行
-`mirador settings-link <运行码>` 生成一次性链接，无界面时可用 `mirador instances`
-查看在线实例的运行码、根目录、端口和配置目录。修改配置后点「保存并重启」才会落盘
-生效，重启后需重新生成链接。
+profile 配置在 `instances/<名称>/`（`--profile <名称>` 或 `--profile <目录>` 指定），
+包含该 profile 的 `settings.toml`、`tls/` 与设置链接，可由多个实例共享；不带
+`--profile` 的临时实例没有实例配置文件，设置只保存在内存。设置页不再有顶栏入口：
+普通页面顶栏调色盘按钮右侧的 `info` 按钮显示实例类型、profile 名称与短运行码，
+管理员执行 `mirador settings-link <运行码>` 生成 10 分钟设置链接，无界面时可用
+`mirador instances` 查看在线实例的运行码、类型、根目录、端口与配置。修改配置后点「保存并重启」才会落盘生效，重启后需重新生成链接；临时
+实例首次保存时需要输入 profile 名称。
 
 交叉编译 Linux musl 目标时，先构建 Web 资产并复用：
 

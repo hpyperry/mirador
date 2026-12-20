@@ -129,16 +129,37 @@ export async function readRuntimeRecords(configDir) {
 function latestRuntimeRecordSync(server) {
   const dir = join(server.configDir, 'run');
   let names = [];
-  try { names = readdirSync(dir).filter((name) => name.endsWith('.toml')); } catch { names = []; }
+  try { names = readdirSync(dir).filter((name) => name.endsWith('.toml') && !name.endsWith('.link.toml')); } catch { names = []; }
   const records = [];
   for (const name of names) {
     try {
       const record = parseRuntimeToml(readFileSync(join(dir, name), 'utf8'));
-      if (record.code && record.config_dir === server.instanceDir) records.push(record);
+      if (record.code) records.push(record);
     } catch { /* ignore stale */ }
   }
-  records.sort((left, right) => (right.started_unix || 0) - (left.started_unix || 0));
-  return records[0] || null;
+  const byPort = records.find((record) => record.main_port === server.port);
+  if (byPort) return byPort;
+  const byConfig = server.instanceDir
+    ? records.find((record) => record.config_dir === server.instanceDir)
+    : null;
+  if (byConfig) return byConfig;
+  const byRoot = records.filter((record) => record.root === server.root);
+  byRoot.sort((left, right) => (right.started_unix || 0) - (left.started_unix || 0));
+  return byRoot[0] || null;
+}
+
+export function refreshServerRecord(server) {
+  const record = latestRuntimeRecordSync(server);
+  if (!record) return null;
+  server.runtimeCode = record.code;
+  server.instanceKind = record.kind || 'ephemeral';
+  server.instanceDir = record.config_dir || null;
+  server.instanceConfigId = record.config_id || null;
+  server.settingsPath = record.settings_path || null;
+  server.linkPath = server.instanceKind === 'profile'
+    ? join(record.config_dir, 'settings-link.toml')
+    : join(server.configDir, 'run', `${record.code}.link.toml`);
+  return record;
 }
 
 export async function startServer({ root, mode = 'trusted', extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false } = {}) {
@@ -186,21 +207,25 @@ export async function startServer({ root, mode = 'trusted', extraArgs = [], env 
         });
         if (!providedConfigDir) await rm(configDir, { recursive: true, force: true }).catch(() => {});
       };
-      return {
+      const server = {
         url,
         port,
         root,
         binary,
         configDir,
-        instanceDir: runtimeRecord.config_dir,
-        instanceConfigId: runtimeRecord.config_id,
+        instanceKind: runtimeRecord.kind || 'ephemeral',
+        instanceDir: runtimeRecord.config_dir || null,
+        instanceConfigId: runtimeRecord.config_id || null,
         runtimeCode: runtimeRecord.code,
-        settingsPath: runtimeRecord.settings_path,
-        linkPath: join(runtimeRecord.config_dir, 'settings-link.toml'),
+        settingsPath: runtimeRecord.settings_path || null,
+        linkPath: (runtimeRecord.kind || 'ephemeral') === 'profile'
+          ? join(runtimeRecord.config_dir, 'settings-link.toml')
+          : join(configDir, 'run', `${runtimeRecord.code}.link.toml`),
         settingsUrl: runtimeRecord.settings_origin,
         stop,
         log: () => log,
       };
+      return server;
     }
     lastError = log || 'server did not write runtime record';
     try { child.kill(); } catch { /* already exited */ }
@@ -379,7 +404,7 @@ export function hasCommand(name) {
 }
 
 export function newSettingsLink(server) {
-  const current = latestRuntimeRecordSync(server);
+  const current = refreshServerRecord(server);
   const code = current?.code || server.runtimeCode;
   const args = ['settings-link', code];
   const result = spawnSync(server.binary, args, {
@@ -389,7 +414,7 @@ export function newSettingsLink(server) {
   if (result.status !== 0) {
     throw new Error(`mirador settings-link failed: ${result.stderr || result.stdout}`);
   }
-  const match = /一次性设置链接：(\S+)/.exec(result.stdout);
+  const match = /设置页链接：(\S+)/.exec(result.stdout);
   if (!match) throw new Error(`mirador settings-link output missing link: ${result.stdout}`);
   return match[1];
 }

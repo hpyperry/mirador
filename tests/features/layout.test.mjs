@@ -174,6 +174,59 @@ export default async function run(check) {
     check.eq('long document toc scrolls independently', await page.waitFor(`document.querySelectorAll('#toc-island .toc-link').length >= 60`, 3000), true);
     await page.goto(`${server.url}/no-toc.md`);
     check.eq('no-toc stays single column', await page.evaluate(`document.body.dataset.hasToc !== '1'`), true);
+
+    // F-72: keyboard/focus contracts for overlays and modifier keys.
+    await page.setViewport(1200, 900);
+    await page.goto(`${server.url}/doc.md`);
+    await page.evaluate(`document.getElementById('appearance-toggle').click()`);
+    await page.waitFor(`document.getElementById('appearance-pop')?.hidden === false`, 1000);
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+    check.eq('appearance escape closes and restores focus', await page.waitFor(`document.getElementById('appearance-pop')?.hidden === true && document.activeElement?.id === 'appearance-toggle'`, 1000), true);
+    await page.evaluate(`document.getElementById('nav-toggle').click()`);
+    await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'false'`, 2000);
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+    check.eq('nav escape closes and restores focus', await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true' && document.activeElement?.id === 'nav-toggle'`, 2000), true);
+    await page.evaluate(`document.querySelector('.toc-rail-btn')?.click()`);
+    check.eq('toc overlay opens', await page.waitFor(`document.querySelector('.toc-pop') !== null`, 1000), true);
+    await page.evaluate(`document.querySelector('.toc-close')?.click()`);
+    check.eq('toc close returns focus to trigger', await page.waitFor(`document.querySelector('.toc-pop') === null && document.activeElement?.classList.contains('toc-rail-btn')`, 1000), true);
+    await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, ctrlKey: true }))`);
+    check.eq('modified slash shortcut is not hijacked', await page.evaluate(`document.getElementById('search-pop')?.hidden === true`), true);
+    await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }))`);
+    check.eq('plain slash opens search and focuses input', await page.waitFor(`document.getElementById('search-pop')?.hidden === false && document.activeElement?.id === 'search-input'`, 1000), true);
+
+    // F-71: no-JS baseline keeps content and search/source readable, hides dead controls.
+    const noJsPage = await browser.openPage();
+    await noJsPage.send('Emulation.setScriptExecutionDisabled', { value: true });
+    await noJsPage.send('Page.enable');
+    await noJsPage.goto(`${server.url}/doc.md`);
+    check.eq('no-js keeps html no-js class', await noJsPage.evaluate(`document.documentElement.classList.contains('no-js')`), true);
+    check.eq('no-js markdown content readable', await noJsPage.evaluate(`document.body.textContent.includes('Layout Doc') && document.querySelector('.markdown-body h1')?.textContent === 'Layout Doc'`), true);
+    check.eq('no-js hides dead export/appearance/nav controls', await noJsPage.evaluate(`(() => {
+      const hidden = (sel) => { const el = document.querySelector(sel); return !el || getComputedStyle(el).display === 'none'; };
+      return hidden('#export-png') && hidden('#export-pdf') && hidden('#appearance-toggle') && hidden('#nav-toggle');
+    })()`), true);
+    await noJsPage.goto(`${server.url}/search?__mirador=search&q=Layout`);
+    check.eq('no-js search page readable', await noJsPage.evaluate(`document.body.textContent.includes('doc.md') && document.querySelector('.search-page-form') !== null`), true);
+    await noJsPage.goto(`${server.url}/doc.md?raw=1`);
+    check.eq('no-js source page full text readable', await noJsPage.evaluate(`document.querySelector('.source-wrap')?.textContent.includes('# Layout Doc') === true`), true);
+    await noJsPage.close();
+
+    // F-73: prefers-reduced-motion disables transitions/animations and ripple.
+    const motionPage = await browser.openPage();
+    await motionPage.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await motionPage.goto(`${server.url}/doc.md`);
+    check.eq('reduced motion matches media', await motionPage.evaluate(`matchMedia('(prefers-reduced-motion: reduce)').matches`), true);
+    check.eq('reduced motion zeroes transitions and animations', await motionPage.evaluate(`(() => {
+      const card = getComputedStyle(document.querySelector('.content-card'));
+      const btn = getComputedStyle(document.getElementById('appearance-toggle'));
+      return card.animationName === 'none' && parseFloat(card.transitionDuration) === 0 && parseFloat(btn.transitionDuration) === 0;
+    })()`), true);
+    await motionPage.evaluate(`(() => { const b = document.getElementById('appearance-toggle'); const r = b.getBoundingClientRect(); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: r.left + 4, clientY: r.top + 4 })); })()`);
+    check.eq('reduced motion disables ripple', await motionPage.evaluate(`document.querySelector('.md-ripple') === null`), true);
+    await motionPage.close();
     await page.close();
   } finally {
     await browser.close();
