@@ -550,7 +550,12 @@ fn rewrite_html_text(
     out
 }
 
-fn rewrite_css_text(text: &str, current_rel: &str, map: &BTreeMap<String, String>) -> String {
+fn rewrite_css_text(
+    text: &str,
+    current_rel: &str,
+    current_pkg: &str,
+    map: &BTreeMap<String, String>,
+) -> String {
     let mut out = text.to_string();
     let lower = out.to_ascii_lowercase();
     let mut positions = Vec::new();
@@ -566,7 +571,7 @@ fn rewrite_css_text(text: &str, current_rel: &str, map: &BTreeMap<String, String
         index = start + end_rel + 1;
     }
     for (start, end, value) in positions.into_iter().rev() {
-        let rewritten = rewrite_url(current_rel, current_rel, &value, map);
+        let rewritten = rewrite_url(current_rel, current_pkg, &value, map);
         let escaped = rewritten.replace('\\', "\\\\").replace('"', "\\\"");
         out.replace_range(start..end, &format!("\"{escaped}\""));
     }
@@ -723,84 +728,245 @@ const OFFLINE_PAGE_SCRIPT: &str = r#"<script>
 })();
 </script>"#;
 
+#[derive(Clone)]
+struct HtmlAttr {
+    name: String,
+    value_start: usize,
+    value_end: usize,
+}
+
+fn tag_end(lower: &str, start: usize) -> Option<usize> {
+    let bytes = lower.as_bytes();
+    let mut quote = 0u8;
+    let mut index = start + 1;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if quote != 0 {
+            if byte == quote {
+                quote = 0;
+            }
+        } else if byte == b'"' || byte == b'\'' {
+            quote = byte;
+        } else if byte == b'>' {
+            return Some(index + 1);
+        }
+        index += 1;
+    }
+    None
+}
+
+fn parse_html_attrs(tag: &str, tag_lower: &str) -> Vec<HtmlAttr> {
+    let bytes = tag_lower.as_bytes();
+    let mut attrs = Vec::new();
+    let mut index = 0usize;
+    // Skip `<meta`
+    while index < bytes.len() && bytes[index] != b'>' {
+        while index < bytes.len()
+            && (bytes[index].is_ascii_whitespace() || matches!(bytes[index], b'/' | b'>'))
+        {
+            index += 1;
+        }
+        if index >= bytes.len() || bytes[index] == b'>' {
+            break;
+        }
+        let name_start = index;
+        while index < bytes.len()
+            && !bytes[index].is_ascii_whitespace()
+            && !matches!(bytes[index], b'=' | b'>' | b'/')
+        {
+            index += 1;
+        }
+        if index == name_start {
+            index += 1;
+            continue;
+        }
+        let name = tag_lower[name_start..index].to_string();
+        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+            index += 1;
+        }
+        if index >= bytes.len() || bytes[index] != b'=' {
+            continue;
+        }
+        index += 1;
+        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+            index += 1;
+        }
+        if index >= bytes.len() || bytes[index] == b'>' {
+            break;
+        }
+        let (value_start, value_end) = if bytes[index] == b'"' || bytes[index] == b'\'' {
+            let quote = bytes[index];
+            index += 1;
+            let start = index;
+            while index < bytes.len() && bytes[index] != quote {
+                index += 1;
+            }
+            let end = index;
+            if index < bytes.len() {
+                index += 1;
+            }
+            (start, end)
+        } else {
+            let start = index;
+            while index < bytes.len() && !bytes[index].is_ascii_whitespace() && bytes[index] != b'>'
+            {
+                index += 1;
+            }
+            (start, index)
+        };
+        let _ = tag;
+        attrs.push(HtmlAttr {
+            name,
+            value_start,
+            value_end,
+        });
+    }
+    attrs
+}
+
+fn charset_value_range(tag: &str, tag_lower: &str, attrs: &[HtmlAttr]) -> Option<(usize, usize)> {
+    if let Some(attr) = attrs.iter().find(|attr| attr.name == "charset")
+        && attr.value_end >= attr.value_start
+    {
+        return Some((attr.value_start, attr.value_end));
+    }
+    let http_equiv = attrs
+        .iter()
+        .find(|attr| attr.name == "http-equiv")
+        .map(|attr| {
+            tag_lower[attr.value_start..attr.value_end]
+                .trim()
+                .to_string()
+        });
+    if http_equiv.as_deref() != Some("content-type") {
+        return None;
+    }
+    let content = attrs
+        .iter()
+        .find(|attr| {
+            attr.name == "content"
+                && tag_lower[attr.value_start..attr.value_end]
+                    .to_ascii_lowercase()
+                    .contains("charset")
+        })
+        .cloned()?;
+    let _ = tag;
+    let value_lower = tag_lower[..].to_string();
+    let search_start = content.value_start;
+    let search_end = content.value_end;
+    let local = &tag_lower[search_start..search_end];
+    let pos = local.find("charset")?;
+    let mut cursor = search_start + pos + "charset".len();
+    let bytes = value_lower.as_bytes();
+    while cursor < search_end && bytes[cursor].is_ascii_whitespace() {
+        cursor += 1;
+    }
+    if cursor >= search_end || bytes[cursor] != b'=' {
+        return None;
+    }
+    cursor += 1;
+    while cursor < search_end && bytes[cursor].is_ascii_whitespace() {
+        cursor += 1;
+    }
+    if cursor >= search_end {
+        return None;
+    }
+    if bytes[cursor] == b'"' || bytes[cursor] == b'\'' {
+        let quote = bytes[cursor];
+        let value_start = cursor + 1;
+        let value_end = tag_lower[value_start..search_end]
+            .find(quote as char)
+            .map(|offset| value_start + offset)
+            .unwrap_or(search_end);
+        return Some((value_start, value_end));
+    }
+    let value_end = tag_lower[cursor..search_end]
+        .find(|ch: char| ch.is_ascii_whitespace() || ch == ';')
+        .map(|offset| cursor + offset)
+        .unwrap_or(search_end);
+    Some((cursor, value_end))
+}
+
+fn find_insert_after_tag(lower: &str, name: &str) -> Option<usize> {
+    let needle = format!("<{name}");
+    let mut search = 0usize;
+    while let Some(pos) = lower[search..].find(&needle) {
+        let start = search + pos;
+        let after = start + needle.len();
+        let boundary = lower[after..].chars().next();
+        if boundary.is_none_or(|ch| ch.is_ascii_whitespace() || ch == '>' || ch == '/') {
+            return tag_end(lower, start);
+        }
+        search = after;
+    }
+    None
+}
+
 fn normalize_html_charset(text: &str) -> String {
     let lower = text.to_ascii_lowercase();
     let mut out = String::with_capacity(text.len() + 64);
     let mut cursor = 0usize;
-    let mut search = 0usize;
     let mut found = false;
-    while let Some(pos) = lower[search..].find("<meta") {
-        let start = search + pos;
-        let Some(rel_end) = lower[start..].find('>') else {
-            break;
-        };
-        let end = start + rel_end + 1;
-        let tag = &text[start..end];
-        let tag_lower = &lower[start..end];
-        if tag_lower.contains("charset") {
-            found = true;
-            out.push_str(&text[cursor..start]);
-            out.push_str(&replace_charset_value(tag, tag_lower));
-            cursor = end;
+    let bytes = lower.as_bytes();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] != b'<' {
+            index += 1;
+            continue;
         }
-        search = end;
+        if lower[index..].starts_with("<!--") {
+            if let Some(end) = lower[index + 4..].find("-->") {
+                index += 4 + end + 3;
+            } else {
+                break;
+            }
+            continue;
+        }
+        let name_start = index + 1;
+        if lower[name_start..].starts_with("meta") {
+            let after = name_start + 4;
+            let boundary = lower[after..].chars().next();
+            if boundary.is_none_or(|ch| ch.is_ascii_whitespace() || ch == '>' || ch == '/')
+                && let Some(end) = tag_end(&lower, index)
+            {
+                let tag = &text[index..end];
+                let tag_lower = &lower[index..end];
+                let attrs = parse_html_attrs(tag, tag_lower);
+                if let Some((value_start, value_end)) = charset_value_range(tag, tag_lower, &attrs)
+                {
+                    found = true;
+                    out.push_str(&text[cursor..index]);
+                    out.push_str(&tag[..value_start]);
+                    out.push_str("utf-8");
+                    out.push_str(&tag[value_end..]);
+                    cursor = end;
+                }
+                index = end;
+                continue;
+            }
+        }
+        if let Some(end) = tag_end(&lower, index) {
+            index = end;
+            continue;
+        }
+        index += 1;
     }
     out.push_str(&text[cursor..]);
-    if !found {
-        let mut result = out;
-        if let Some(pos) = lower.find("<head")
-            && let Some(rel_end) = lower[pos..].find('>')
-        {
-            let insert = pos + rel_end + 1;
-            result.insert_str(insert, "<meta charset=\"utf-8\">");
-        } else {
-            result.insert_str(0, "<meta charset=\"utf-8\">");
-        }
-        return result;
+    if found {
+        return out;
     }
-    out
+    let mut result = out;
+    let lower_result = result.to_ascii_lowercase();
+    let insert = find_insert_after_tag(&lower_result, "head")
+        .or_else(|| find_insert_after_tag(&lower_result, "html"))
+        .or_else(|| {
+            let pos = lower_result.find("<!doctype")?;
+            tag_end(&lower_result, pos)
+        })
+        .unwrap_or(0);
+    result.insert_str(insert, "<meta charset=\"utf-8\">");
+    result
 }
-
-fn replace_charset_value(tag: &str, tag_lower: &str) -> String {
-    let Some(pos) = tag_lower.find("charset") else {
-        return tag.to_string();
-    };
-    let bytes = tag_lower.as_bytes();
-    let mut cursor = pos + "charset".len();
-    while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-        cursor += 1;
-    }
-    if cursor < bytes.len() && bytes[cursor] == b'=' {
-        cursor += 1;
-        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        let (value_start, value_end) = if cursor < bytes.len()
-            && (bytes[cursor] == b'"' || bytes[cursor] == b'\'')
-        {
-            let quote = bytes[cursor];
-            let vstart = cursor + 1;
-            let vend = tag_lower[vstart..]
-                .find(quote as char)
-                .map(|offset| vstart + offset)
-                .unwrap_or(tag_lower.len());
-            (vstart, vend)
-        } else {
-            let vend = tag_lower[cursor..]
-                .find(|ch: char| ch.is_ascii_whitespace() || matches!(ch, ';' | '"' | '\'' | '>'))
-                .map(|offset| cursor + offset)
-                .unwrap_or(tag_lower.len());
-            (cursor, vend)
-        };
-        let mut replaced = String::with_capacity(tag.len() + 2);
-        replaced.push_str(&tag[..value_start]);
-        replaced.push_str("utf-8");
-        replaced.push_str(&tag[value_end..]);
-        return replaced;
-    }
-    tag.to_string()
-}
-
 fn markdown_page_path(rel: &str, entry_rel: &str) -> String {
     if rel == entry_rel {
         "index.html".to_string()
@@ -814,6 +980,26 @@ fn package_path(rel: &str, kind: Option<DocKind>, entry_rel: &str) -> String {
         Some(DocKind::Markdown) => markdown_page_path(rel, entry_rel),
         Some(DocKind::Dir) => format!("{rel}/index.html"),
         _ => rel.to_string(),
+    }
+}
+
+fn unique_package_path(candidate: String, used: &mut BTreeSet<String>) -> String {
+    if used.insert(candidate.clone()) {
+        return candidate;
+    }
+    let slash = candidate.rfind('/').map(|index| index + 1).unwrap_or(0);
+    let dot = candidate[slash..].rfind('.').map(|index| slash + index);
+    let (stem, ext) = match dot {
+        Some(index) if index > slash => (&candidate[..index], &candidate[index..]),
+        _ => (candidate.as_str(), ""),
+    };
+    let mut counter = 1usize;
+    loop {
+        let next = format!("{stem}.{counter}{ext}");
+        if used.insert(next.clone()) {
+            return next;
+        }
+        counter += 1;
     }
 }
 
@@ -841,9 +1027,14 @@ fn dir_listing_html(root: &Path, root_canon: &Path, rel: &str) -> Option<String>
         return Some(html);
     }
     html.push_str("<ul>");
+    let rel_encoded = rel
+        .split('/')
+        .map(encode_url_segment)
+        .collect::<Vec<_>>()
+        .join("/");
     for (is_dir, entry) in entries {
         let suffix = if is_dir { "/" } else { "" };
-        let href = format!("/{rel}/{entry}{suffix}");
+        let href = format!("/{rel_encoded}/{}{suffix}", encode_url_segment(&entry));
         html.push_str(&format!(
             "<li><a href=\"{}\">{}{}</a></li>",
             escape_html_attr(&href),
@@ -863,6 +1054,7 @@ pub fn build_zip(
     follow_links: bool,
     _style: &str,
     theme: &str,
+    palette: &str,
 ) -> std::io::Result<BuiltPackage> {
     let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let entry_rel = entry_rel.trim_start_matches('/').to_string();
@@ -964,12 +1156,19 @@ pub fn build_zip(
         }
     }
 
+    let mut used_paths: BTreeSet<String> = BTreeSet::new();
+    used_paths.insert("_mirador/offline.css".to_string());
+    used_paths.insert("_mirador/highlight.min.js".to_string());
     let mut map: BTreeMap<String, String> = BTreeMap::new();
     for (rel, kind) in &docs {
-        map.insert(rel.clone(), package_path(rel, Some(*kind), &entry_rel));
+        let candidate = package_path(rel, Some(*kind), &entry_rel);
+        let target = unique_package_path(candidate, &mut used_paths);
+        map.insert(rel.clone(), target);
     }
     for rel in &assets {
-        map.insert(rel.clone(), rel.clone());
+        let candidate = rel.clone();
+        let target = unique_package_path(candidate, &mut used_paths);
+        map.insert(rel.clone(), target);
     }
 
     let mut page_entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
@@ -992,6 +1191,10 @@ pub fn build_zip(
     );
 
     let normalized_theme = if theme == "dark" { "dark" } else { "light" };
+    let normalized_palette = match palette {
+        "fog" | "moss" | "tide" | "clay" | "dusk" | "rose" => palette,
+        _ => "tide",
+    };
 
     for (rel, kind) in &docs {
         let pkg_path = map.get(rel).cloned().unwrap_or_else(|| rel.clone());
@@ -1013,7 +1216,7 @@ pub fn build_zip(
                     .unwrap_or("document");
                 let title = escape_html_attr(title);
                 let page = format!(
-                    "<!doctype html><html lang=\"zh-CN\" class=\"no-export-js\" data-theme=\"{normalized_theme}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title}</title><link rel=\"stylesheet\" href=\"{prefix}_mirador/offline.css\"><script src=\"{prefix}_mirador/highlight.min.js\"></script></head><body><div class=\"doc-prose\" data-mirador-markdown=\"1\"><article class=\"markdown-body\">{rewritten}</article></div>{OFFLINE_PAGE_SCRIPT}</body></html>"
+                    "<!doctype html><html lang=\"zh-CN\" class=\"no-export-js\" data-theme=\"{normalized_theme}\" data-palette=\"{normalized_palette}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title}</title><link rel=\"stylesheet\" href=\"{prefix}_mirador/offline.css\"><script src=\"{prefix}_mirador/highlight.min.js\"></script></head><body><div class=\"doc-prose\" data-mirador-markdown=\"1\"><article class=\"markdown-body\">{rewritten}</article></div>{OFFLINE_PAGE_SCRIPT}</body></html>"
                 );
                 page_entries.insert(pkg_path, page.into_bytes());
             }
@@ -1038,7 +1241,7 @@ pub fn build_zip(
                 let title = rel.rsplit('/').next().unwrap_or("目录");
                 let title = escape_html_attr(title);
                 let page = format!(
-                    "<!doctype html><html lang=\"zh-CN\" class=\"no-export-js\" data-theme=\"{normalized_theme}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title}</title><link rel=\"stylesheet\" href=\"{prefix}_mirador/offline.css\"><script src=\"{prefix}_mirador/highlight.min.js\"></script></head><body><div class=\"doc-prose\" data-mirador-markdown=\"1\"><article class=\"markdown-body\">{rewritten}</article></div>{OFFLINE_PAGE_SCRIPT}</body></html>"
+                    "<!doctype html><html lang=\"zh-CN\" class=\"no-export-js\" data-theme=\"{normalized_theme}\" data-palette=\"{normalized_palette}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title}</title><link rel=\"stylesheet\" href=\"{prefix}_mirador/offline.css\"><script src=\"{prefix}_mirador/highlight.min.js\"></script></head><body><div class=\"doc-prose\" data-mirador-markdown=\"1\"><article class=\"markdown-body\">{rewritten}</article></div>{OFFLINE_PAGE_SCRIPT}</body></html>"
                 );
                 page_entries.insert(pkg_path, page.into_bytes());
             }
@@ -1053,8 +1256,9 @@ pub fn build_zip(
             let Some(text) = read_decoded(&path) else {
                 continue;
             };
-            let rewritten = rewrite_css_text(&text, rel, &map);
-            page_entries.insert(rel.clone(), rewritten.into_bytes());
+            let target = map.get(rel).cloned().unwrap_or_else(|| rel.clone());
+            let rewritten = rewrite_css_text(&text, rel, &target, &map);
+            page_entries.insert(target, rewritten.into_bytes());
         }
     }
 
@@ -1087,8 +1291,9 @@ pub fn build_zip(
             let Ok(mut file) = std::fs::File::open(path) else {
                 continue;
             };
+            let target = map.get(rel).cloned().unwrap_or_else(|| rel.clone());
             writer
-                .start_file(rel, file_options)
+                .start_file(&target, file_options)
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
             std::io::copy(&mut file, &mut writer)?;
         }
@@ -1129,7 +1334,7 @@ mod tests {
             "# 文档\n\n[标](目录/标.md)\n\n`[说明](目录/标.md)`\n",
         )
         .unwrap();
-        let built = build_zip(root, "doc.md", true, "xcode", "light").unwrap();
+        let built = build_zip(root, "doc.md", true, "xcode", "light", "tide").unwrap();
         assert!(built.size > 0);
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&built.temp).unwrap()).unwrap();
         let names: Vec<String> = (0..archive.len())
@@ -1176,7 +1381,7 @@ mod tests {
         std::fs::create_dir_all(root.join("sub")).unwrap();
         std::fs::write(root.join("sub").join("child.md"), "# Child\n").unwrap();
         std::fs::write(root.join("guide.md"), "# Guide\n\n[子目录](sub/)\n").unwrap();
-        let built = build_zip(root, "guide.md", true, "xcode", "light").unwrap();
+        let built = build_zip(root, "guide.md", true, "xcode", "light", "tide").unwrap();
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&built.temp).unwrap()).unwrap();
         let names: Vec<String> = (0..archive.len())
             .map(|index| archive.by_index(index).unwrap().name().unwrap().to_string())
@@ -1223,7 +1428,7 @@ mod tests {
         std::fs::write(root.join("page.html"), &gbk_html).unwrap();
         std::fs::write(root.join("doc.md"), "# 文档\n\n[页面](page.html)\n").unwrap();
         std::fs::write(root.join("rock&roll.md"), "# title\n").unwrap();
-        let built = build_zip(root, "doc.md", true, "xcode", "light").unwrap();
+        let built = build_zip(root, "doc.md", true, "xcode", "light", "tide").unwrap();
         // Linked GBK HTML should be decoded, have links rewritten and carry a UTF-8 meta.
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&built.temp).unwrap()).unwrap();
         let names: Vec<String> = (0..archive.len())
@@ -1237,14 +1442,35 @@ mod tests {
         assert!(page.contains("charset=\"utf-8\""), "{page}");
         assert!(page.contains("index.html"), "{page}");
         assert!(page.contains("中文页面"), "{page}");
-        let no_head = normalize_html_charset("<html><body>中文</body></html>");
-        assert!(no_head.starts_with("<meta charset=\"utf-8\">"), "{no_head}");
+        let no_head = normalize_html_charset("<!doctype html><html><body>中文</body></html>");
+        assert!(no_head.starts_with("<!doctype html>"), "{no_head}");
+        assert!(no_head.contains("<meta charset=\"utf-8\">"), "{no_head}");
+        let bare = normalize_html_charset("<html><body>中文</body></html>");
+        assert!(bare.contains("<meta charset=\"utf-8\">"), "{bare}");
+        let description = normalize_html_charset(
+            "<html><head><meta name=\"description\" content=\"charset=gbk\"></head><body></body></html>",
+        );
+        assert!(
+            description.contains("content=\"charset=gbk\""),
+            "{description}"
+        );
+        assert!(
+            description.contains("<meta charset=\"utf-8\">"),
+            "{description}"
+        );
+        let http_equiv = normalize_html_charset(
+            "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=gbk\"></head></html>",
+        );
+        assert!(
+            http_equiv.contains("content=\"text/html; charset=utf-8\""),
+            "{http_equiv}"
+        );
 
         assert_eq!(
             escape_html_attr("<b>\"'&.md"),
             "&lt;b&gt;&quot;&#39;&amp;.md"
         );
-        let built_title = build_zip(root, "rock&roll.md", true, "xcode", "light").unwrap();
+        let built_title = build_zip(root, "rock&roll.md", true, "xcode", "light", "tide").unwrap();
         let mut archive =
             zip::ZipArchive::new(std::fs::File::open(&built_title.temp).unwrap()).unwrap();
         let mut index = String::new();
@@ -1261,12 +1487,77 @@ mod tests {
         std::fs::write(root.join("a#b.md"), "# hash\n").unwrap();
         std::fs::write(root.join("a&b.md"), "# amp\n").unwrap();
         std::fs::write(root.join("doc.md"), "[hash](a%23b.md) [amp](a&amp;b.md)\n").unwrap();
-        let built = build_zip(root, "doc.md", true, "xcode", "light").unwrap();
+        let built = build_zip(root, "doc.md", true, "xcode", "light", "tide").unwrap();
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&built.temp).unwrap()).unwrap();
         let mut index = String::new();
         std::io::Read::read_to_string(&mut archive.by_name("index.html").unwrap(), &mut index)
             .unwrap();
         assert!(index.contains("href=\"a%23b.md.html\""), "{index}");
         assert!(index.contains("href=\"a%26b.md.html\""), "{index}");
+    }
+    #[test]
+    fn build_zip_avoids_package_path_collisions() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("index.md"), "# Entry\n\n[html](index.html)\n").unwrap();
+        std::fs::write(
+            root.join("index.html"),
+            "<!doctype html><html><body><h1>HTML</h1></body></html>",
+        )
+        .unwrap();
+        let built = build_zip(root, "index.md", true, "xcode", "light", "tide").unwrap();
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&built.temp).unwrap()).unwrap();
+        let names: Vec<String> = (0..archive.len())
+            .map(|index| archive.by_index(index).unwrap().name().unwrap().to_string())
+            .collect();
+        assert!(names.iter().any(|name| name == "index.html"), "{names:?}");
+        assert!(names.iter().any(|name| name == "index.1.html"), "{names:?}");
+        let mut entry = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name("index.html").unwrap(), &mut entry)
+            .unwrap();
+        assert!(entry.contains(">Entry<"), "{entry}");
+        assert!(entry.contains("index.1.html"), "{entry}");
+        let mut html = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name("index.1.html").unwrap(), &mut html)
+            .unwrap();
+        assert!(html.contains("<h1>HTML</h1>"), "{html}");
+    }
+
+    #[test]
+    fn build_zip_directory_listing_encodes_special_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("sub").join("a#b&c.md"), "# special\n").unwrap();
+        std::fs::write(root.join("doc.md"), "# Doc\n\n[dir](sub/)\n").unwrap();
+        let built = build_zip(root, "doc.md", true, "xcode", "light", "tide").unwrap();
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&built.temp).unwrap()).unwrap();
+        let mut listing = String::new();
+        std::io::Read::read_to_string(
+            &mut archive.by_name("sub/index.html").unwrap(),
+            &mut listing,
+        )
+        .unwrap();
+        assert!(listing.contains("a%23b%26c.md.html"), "{listing}");
+    }
+
+    #[test]
+    fn build_zip_writes_selected_palette() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("doc.md"), "# Doc\n").unwrap();
+        let built = build_zip(root, "doc.md", true, "xcode", "dark", "rose").unwrap();
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&built.temp).unwrap()).unwrap();
+        let mut html = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name("index.html").unwrap(), &mut html)
+            .unwrap();
+        assert!(html.contains("data-theme=\"dark\""), "{html}");
+        assert!(html.contains("data-palette=\"rose\""), "{html}");
+        let built = build_zip(root, "doc.md", true, "xcode", "light", "unknown").unwrap();
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&built.temp).unwrap()).unwrap();
+        let mut html = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name("index.html").unwrap(), &mut html)
+            .unwrap();
+        assert!(html.contains("data-palette=\"tide\""), "{html}");
     }
 }

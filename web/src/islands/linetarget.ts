@@ -62,6 +62,7 @@ export function mountLineTarget(): void {
   if (!article) return;
   const root = article;
   let highlightTimer = 0;
+  let lastAppliedHash = '';
   addCodeLineAnchors(article);
 
   function clearHighlight(): void {
@@ -71,6 +72,7 @@ export function mountLineTarget(): void {
 
   function apply(): void {
     clearHighlight();
+    lastAppliedHash = window.location.hash;
     const match = window.location.hash.match(/^#L(\d+)$/);
     if (!match) return;
     const line = Number.parseInt(match[1], 10);
@@ -125,7 +127,8 @@ export function mountLineTarget(): void {
       if (queued) return;
       queued = window.requestAnimationFrame(() => {
         queued = 0;
-        if (addCodeLineAnchors(article) > 0 && window.location.hash.startsWith('#L')) apply();
+        const added = addCodeLineAnchors(article);
+        if (added > 0 && window.location.hash.startsWith('#L') && window.location.hash !== lastAppliedHash) apply();
       });
     });
     observer.observe(article, { subtree: true, childList: true });

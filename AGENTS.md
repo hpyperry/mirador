@@ -35,7 +35,7 @@ bash tests/run-all.sh
 本机 `target/` 是本地副产物，不进交付物。体积基线、清理时机与命令见
 [`docs/guides/build-hygiene.md`](docs/guides/build-hygiene.md)。
 
-必须全绿：`cargo test`（157 单元 + 138 渲染兼容 + 32 golden 语料）、568 项模块
+必须全绿：`cargo test`（166 单元 + 138 渲染兼容 + 32 golden 语料）、834 项模块
 feature 验收（HTTP + headless Chrome）、10 项 pty 信任测试、4 项源码页性能预算。
 
 ## 协作流程
@@ -102,7 +102,9 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
    `0018`（Markdown 扩展名）、`0019`（编码检测）、`0025`（HTML 第二 origin）、
    `0034`（顶栏文件名 + 缝隙面包屑 + 主岛功能区）、`0029`/`0036`（固定主岛与宽屏
    布局）、`0038`（资源按需加载）、`0041`（媒体预览）、`0043`/`0045`（home 入口与
-   Material 3 视觉系统）、`0044`（超大文件轻量源码）、`0046`（Chromium 111 基线）。
+   Material 3 视觉系统）、`0044`（超大文件轻量源码）、`0046`（Chromium 111 基线）、
+   `0047`（设置页与重启）、`0048`（临时源码格式化）、`0049`（插件能力模型）、
+   `0050`（实例与运行码）、`0051`（临时实例与共享 profile）。
 3. `docs/research/comrak-vs-markdown-it.md`：P0 差分证据；历史重写计划与旧实现归档在
    `docs/archive/`。
 
@@ -122,7 +124,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 | `src/assets.rs` | 内嵌 vendor 资产与 `OUT_DIR` 的 `app.js`/`app.css` |
 | `src/plugin.rs` | 插件宿主/Context/Effect、类型化端口、FormatProvider 与系统工具/manifest 插件探测执行 |
 | `src/plugins/` | 内置插件声明与贡献注册；`format/` 拆分 Prettier core 与 Java 提供者 |
-| `src/settings.rs` / `src/settings_link.rs` / `src/instance.rs` | 实例配置定位与持久化、全局配置路径、设置页一次性链接/会话、实例锁/运行码/`instances` 运维；`web/src/format/` 为分提供者 Worker |
+| `src/settings.rs` / `src/settings_link.rs` / `src/instance.rs` | 临时实例与共享 profile 配置定位/持久化、全局配置路径、设置页一次性链接/会话、按运行码的存活锁/注册表/`instances` 运维；`web/src/format/` 为分提供者 Worker |
 | `src/archive.rs` | 压缩包检测、ZIP/tar 家族/7z 解压、路径/编码/上限、临时缓存与淘汰 |
 | `build.rs` | 编译时执行 web 构建；支持 `MIRADOR_WEB_PREBUILT` |
 | `web/src/` | TypeScript/Preact 岛屿源码与应用 CSS |
@@ -146,7 +148,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
    - 路径必须 canonicalize 后检查 `starts_with(root)`；拒绝 NUL/反斜杠。
 3. **URL 管线只有 `rewrite_target` 一条路**：切 `?`/`#` → 解码两次 → 相对解析 →
    编码一次 → 根相对。链接与图片共用；不要在别处再实现一份。
-4. **渲染缓存**键是 `(path, mtime, size)`；改动渲染器后确认
+4. **渲染缓存**以 canonical `path` 为表键，并校验 `(rel, mtime, size)`；改动渲染器后确认
    `render_cache_invalidates_on_mtime_and_size` 仍绿。
 5. **服务端不生成高亮 HTML**：只输出 `language-…` 类名，highlight.js 在浏览器执行；
    语言条、复制按钮、TOC 由 `web/src/` 的 island 运行时生成，服务端 Markdown 输出
@@ -264,10 +266,10 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     `interpolate-size`、`@view-transition` 等，必须按需 `@supports`/特性检测并留回退。
     CSS 构建 target 固定 `chrome111`（`web/build.mjs`、`tools/build-assets`），JS/CSS
     静态检查分别是 `node tests/check-css-baseline.mjs` 与 `node tests/check-js-baseline.mjs`
-    （已接入 `run-all.sh`）。色板只有一套 Material 3，统一采用低饱和雾蓝灰种子色
-    `#5E6E82`（浅色 primary `#4F5F73`/背景 `#F8F9FB`/表面 `#FFFFFF`，深色 primary
-    `#B9C8DD`/背景 `#121417`/表面 `#0D0F12`，中性色为蓝灰冷灰，错误红）：`prefers-color-scheme`
-    与 `[data-theme="dark"]` 两份深色必须逐项一致；深色只在 `@media screen` 生效，
+    （已接入 `run-all.sh`）。只有一套 Material 3 风格，提供六套色板：默认潮蓝 `tide`，
+    以及雾蓝灰 `fog`（低饱和 `#5E6E82` 种子）、苔绿 `moss`、暖陶 `clay`、暮紫 `dusk`、
+    玫灰 `rose`；每套色板都保持 `prefers-color-scheme` 与 `[data-theme="dark"]` 两份深色
+    逐项一致；深色只在 `@media screen` 生效，
     打印/导出回落到浅色 token；`color-mix()` 派生 token 放在 `@supports` 中，静态 rgba
     旧值保留给低于 111 的内核，`dvh` 前保留 `vh`。不再有 `data-style` /
     `data-style="classic"` / `mirador-style`。半透明层次用
@@ -341,7 +343,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 | 压缩包页面 | `ArchiveView` + `list_dir_with` 的包根页头 |
 | CSP/安全级别 | `csp_header` + `csp_levels` 测试 |
 | Trust 配置 | `src/trust.rs` + 配置往返测试（全局 `trust.toml` 按根目录加锁合并） |
-| 多实例配置/运行码 | `src/instance.rs` + `src/settings.rs` + `src/main.rs`；`instances`/`settings-link <运行码>`，见 ADR 0050 |
+| 临时实例/共享 profile/运行码 | `src/instance.rs` + `src/settings.rs` + `src/main.rs`；`instances`/`settings-link <运行码>`，见 ADR 0050/0051 |
 | 页面样式 / M3 组件 / 状态层 / ripple | `web/src/styles/app.css`（M3 视觉层）+ `web/src/app.ts`；VS Code 样式在 `assets/*.css` |
 | 图标字体 / 字体资产 / 许可 | `assets/fonts/`、`src/assets.rs`、`src/server.rs::icon()`、`web/src/icons.tsx`、`THIRD-PARTY-NOTICES.md` |
 | 导出内嵌字体 | `web/src/islands/export.ts` 的 `embeddedExportFontFaces()` + `src/offline.rs` 的 `offline_fonts_css()`/`strip_font_faces()` |
@@ -363,7 +365,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
   UTF-32 不预览。标签写“编码”，不要承诺“真实编码”。
 - **引用块末元素边距**：`web/src/styles/app.css` 用 `blockquote :first-child/:last-child`
   收掉块内首末外边距；否则最后一段（或列表末项）的 16px/4px 会留在底色里，看起来底部多一行空带。
-- **导出固定浅色**：`web/src/islands/export.ts` 在 SVG `foreignObject` 里重建正文，`paletteFor` 只收集 `:root` 浅色 token（深色时再收集 `[data-theme="dark"]` / 系统深色块），不能复制当前主题的实际变量；`@media print` 里也要强制浅色。改色板变量名时一起改。
+- **导出配色**：`web/src/islands/export.ts` 在 SVG `foreignObject` 里重建正文，`paletteFor` 按当前主题与当前色板收集 `:root`、对应 `[data-palette]` 与深色 token，不能收集其他色板；单文件 HTML 与离线包写入 `data-theme`/`data-palette` 并只保留当前色板规则；PNG 保持白底浅色，但沿用当前色板的浅色 token；`@media print` 里也要强制浅色。改色板变量名时一起改。
 - **图片被包 `<a class="zoom">`**：父节点是链接时不包（徽章）；href 必须与 src
   逐字节相同。
 - **表格对齐**：必须输出 `style="text-align:…"`，不是 `align="…"`。

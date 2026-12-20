@@ -8,7 +8,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt;
-use std::fs;
+use std::fs::{self, File};
 use std::hash::{Hash, Hasher};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -22,6 +22,7 @@ const MAX_ENTRIES: usize = 20_000;
 const MAX_ENTRY_BYTES: u64 = 100 * 1024 * 1024;
 const MAX_CACHE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const STALE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+const OWNER_LOCK_FILE: &str = ".mirador-owner.lock";
 /// XZ blocks declare their own dictionary size. Cap the decoder allocation so
 /// a tiny archive cannot reserve gigabytes before the extracted-size budget is
 /// applied; 128 MiB still allows the common `xz -9` preset.
@@ -217,7 +218,7 @@ struct CacheState {
 }
 
 struct StoreInner {
-    temp: Mutex<Option<tempfile::TempDir>>,
+    temp: Mutex<Option<TempRoot>>,
     cache: Mutex<CacheState>,
     extract_lock: Mutex<()>,
     tick: AtomicU64,
@@ -258,6 +259,11 @@ impl CacheState {
 
 fn lock_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+struct TempRoot {
+    dir: tempfile::TempDir,
+    _lock: File,
 }
 
 impl ArchiveStore {
@@ -336,16 +342,26 @@ impl ArchiveStore {
 
     fn temp_root(&self) -> Result<PathBuf, ArchiveError> {
         let mut guard = lock_recover(&self.inner.temp);
-        if let Some(dir) = guard.as_ref() {
-            return Ok(dir.path().to_path_buf());
+        if let Some(root) = guard.as_ref() {
+            return Ok(root.dir.path().to_path_buf());
         }
         cleanup_stale();
         let dir = tempfile::Builder::new()
             .prefix("mirador-archive-")
             .tempdir()
             .map_err(|error| ArchiveError::new(format!("无法创建解压临时目录: {error}")))?;
+        let lock_path = dir.path().join(OWNER_LOCK_FILE);
+        let lock = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(|error| ArchiveError::new(format!("无法创建解压临时目录: {error}")))?;
+        lock.try_lock()
+            .map_err(|error| ArchiveError::new(format!("无法锁定解压临时目录: {error}")))?;
         let path = dir.path().to_path_buf();
-        *guard = Some(dir);
+        *guard = Some(TempRoot { dir, _lock: lock });
         Ok(path)
     }
 }
@@ -371,8 +387,11 @@ fn evict(cache: &mut CacheState) {
 }
 
 fn cleanup_stale() {
-    let base = std::env::temp_dir();
-    let Ok(entries) = fs::read_dir(&base) else {
+    cleanup_stale_in(&std::env::temp_dir());
+}
+
+fn cleanup_stale_in(base: &Path) {
+    let Ok(entries) = fs::read_dir(base) else {
         return;
     };
     let now = SystemTime::now();
@@ -384,6 +403,19 @@ fn cleanup_stale() {
         if !name.starts_with("mirador-archive-") {
             continue;
         }
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let lock_path = path.join(OWNER_LOCK_FILE);
+        if let Ok(lock) = File::open(&lock_path) {
+            match lock.try_lock() {
+                Ok(()) => {
+                    // No live process owns this temp root; safe to age-check.
+                }
+                Err(_) => continue,
+            }
+        }
         let Ok(metadata) = entry.metadata() else {
             continue;
         };
@@ -393,7 +425,7 @@ fn cleanup_stale() {
             .and_then(|mtime| now.duration_since(mtime).ok())
             .is_some_and(|age| age > STALE_AGE);
         if stale {
-            fs::remove_dir_all(entry.path()).ok();
+            fs::remove_dir_all(&path).ok();
         }
     }
 }
@@ -1162,6 +1194,36 @@ mod tests {
                 || error.message.contains("内存")
                 || error.message.contains("Mem"),
             "{error}"
+        );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_stale_skips_active_owner_locks() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = SystemTime::now()
+            .checked_sub(Duration::from_secs(48 * 60 * 60))
+            .unwrap();
+        let active = dir.path().join("mirador-archive-active");
+        fs::create_dir_all(&active).unwrap();
+        let lock_file = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(active.join(OWNER_LOCK_FILE))
+            .unwrap();
+        lock_file.try_lock().unwrap();
+        File::open(&active).unwrap().set_modified(old).unwrap();
+
+        let stale = dir.path().join("mirador-archive-stale");
+        fs::create_dir_all(&stale).unwrap();
+        File::open(&stale).unwrap().set_modified(old).unwrap();
+
+        cleanup_stale_in(dir.path());
+        assert!(active.exists(), "active archive temp root must stay");
+        assert!(
+            !stale.exists(),
+            "unlocked stale archive temp root is removed"
         );
     }
 }

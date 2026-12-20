@@ -1,5 +1,9 @@
-import { FIXTURES, startServer, launchBrowser, fetchText } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, fetchText, withTempRoot } from './harness.mjs';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { mkdtemp, rm } from 'node:fs/promises';
 
 export default async function run(check) {
   const root = join(FIXTURES, 'security/root');
@@ -40,6 +44,30 @@ export default async function run(check) {
     await page.goto(`${trusted.url}/evil.svg`);
     check.eq('direct svg script blocked', await page.waitFor(`document.documentElement.dataset.x === undefined`, 500), true);
     await page.close();
+
+    // F-60: FIFO/symlink filesystem boundaries must not block or escape.
+    const outside = await mkdtemp(join(tmpdir(), 'mirador-outside-'));
+    await writeFile(join(outside, 'secret.txt'), 'outside secret');
+    const temp = await withTempRoot('security', async (root) => {
+      const fifo = spawnSync('mkfifo', [join(root, 'pipe.fifo')], { encoding: 'utf8' });
+      if (fifo.status !== 0) throw new Error(`mkfifo failed: ${fifo.stderr}`);
+      await symlink(join(outside, 'secret.txt'), join(root, 'escape.txt'));
+    });
+    const boundaryServer = await startServer({ root: temp.root });
+    try {
+      const started = Date.now();
+      const fifoResponse = await fetch(`${boundaryServer.url}/pipe.fifo`, { signal: AbortSignal.timeout(1500) });
+      check.eq('fifo path returns 404 without blocking', fifoResponse.status, 404);
+      check.eq('fifo request does not hang', Date.now() - started < 1400, true);
+      const escape = await fetch(`${boundaryServer.url}/escape.txt`, { signal: AbortSignal.timeout(1500) });
+      check.eq('symlink escape is forbidden', escape.status, 403);
+      const escapeBody = await escape.text();
+      check.excludes('symlink escape leaks no bytes', escapeBody, 'outside secret');
+    } finally {
+      await boundaryServer.stop();
+      await temp.cleanup();
+      await rm(outside, { recursive: true, force: true }).catch(() => {});
+    }
   } finally {
     await browser.close();
     await safe.stop();

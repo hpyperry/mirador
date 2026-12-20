@@ -52,6 +52,8 @@ export function mountAppearance(): void {
   const button = document.getElementById('appearance-toggle');
   const pop = document.getElementById('appearance-pop');
   if (!button || !pop) return;
+  const instanceButton = document.getElementById('instance-toggle');
+  const instancePop = document.getElementById('instance-pop');
 
   const status = document.getElementById('appearance-status');
   let statusTimer = 0;
@@ -76,14 +78,29 @@ export function mountAppearance(): void {
   applyPalette(palette, pop);
   syncButton();
 
+  function setInstanceOpen(open: boolean): void {
+    if (!instanceButton || !instancePop) return;
+    instancePop.hidden = !open;
+    instanceButton.setAttribute('aria-expanded', String(open));
+  }
+
   function setOpen(open: boolean): void {
     pop!.hidden = !open;
     button!.setAttribute('aria-expanded', String(open));
+    if (open) setInstanceOpen(false);
   }
 
   button.addEventListener('click', (event) => {
     event.stopPropagation();
     setOpen(pop.hidden);
+  });
+
+  instanceButton?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (!instancePop) return;
+    const next = instancePop.hidden;
+    setOpen(false);
+    setInstanceOpen(next);
   });
 
   pop.addEventListener('click', (event) => {
@@ -113,15 +130,29 @@ export function mountAppearance(): void {
   });
 
   document.addEventListener('click', (event) => {
-    if (!pop.hidden && !pop.contains(event.target as Node) && !button.contains(event.target as Node)) {
+    const target = event.target as Node;
+    if (!pop.hidden && !pop.contains(target) && !button.contains(target)) {
       setOpen(false);
+    }
+    if (
+      instancePop &&
+      instanceButton &&
+      !instancePop.hidden &&
+      !instancePop.contains(target) &&
+      !instanceButton.contains(target)
+    ) {
+      setInstanceOpen(false);
     }
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !pop.hidden) {
+    if (event.key !== 'Escape') return;
+    if (!pop.hidden) {
       setOpen(false);
       button.focus();
+    } else if (instancePop && instanceButton && !instancePop.hidden) {
+      setInstanceOpen(false);
+      instanceButton.focus();
     }
   });
 }

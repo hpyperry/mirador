@@ -26,8 +26,18 @@ export default async function run(check) {
     check.eq('format loading overlay removed after completion', await page.evaluate(`document.querySelector('.source-loading-overlay') === null`), true);
     check.eq('format view has formatted line numbers', await page.evaluate(`document.querySelectorAll('.source-format-view .gutter a').length >= 5`), true);
     check.eq('format view line numbers keep 21px line spacing', await page.evaluate(`(() => { const a = Array.from(document.querySelectorAll('.source-format-view .gutter a')); if (a.length < 2) return false; const gap = a[1].getBoundingClientRect().top - a[0].getBoundingClientRect().top; const codeGap = document.querySelector('.source-format-view .code').getBoundingClientRect().height / Math.max(1, a.length); return Math.abs(gap - 21) <= 1; })()`), true);
+    check.eq('format view line anchors are unique and active', await page.evaluate(`(() => {
+      const ids = Array.from(document.querySelectorAll('[id^="L"]')).map((el) => el.id);
+      return ids.length > 0 && ids.length === new Set(ids).size && document.getElementById('L1')?.closest('.source-format-view') !== null;
+    })()`), true);
+    await page.evaluate(`document.getElementById('find-open')?.click()`);
+    await page.evaluate(`(() => { const i = document.getElementById('find-input'); i.value = 'name'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await page.waitFor(`document.querySelectorAll('.source-format-view mark.find-hit').length > 0`, 2000);
+    check.eq('find marks formatted view without duplicating hidden roots', await page.evaluate(`document.querySelectorAll('.source-format-view mark.find-hit').length > 0 && document.querySelector('.source-wrap[hidden] mark.find-hit') === null`), true);
+    await page.evaluate(`document.querySelector('.find-close')?.click()`);
     await page.evaluate(`document.getElementById('format-toggle').click()`);
     check.eq('format toggle restores original', await page.evaluate(`document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap:not([hidden]) code')?.textContent.includes('"items":[1,2,3,4,5]')`), true);
+    check.eq('format toggle restores original line anchors', await page.evaluate(`document.getElementById('L1')?.closest('.source-format-view') === null && document.querySelectorAll('.source-wrap[hidden]').length === 0`), true);
 
     await page.goto(`${server.url}/format.json`);
     await page.evaluate(`(() => {

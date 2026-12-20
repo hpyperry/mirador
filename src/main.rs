@@ -22,14 +22,14 @@ async fn main() -> anyhow::Result<()> {
                 if !settings_link::origin_reachable(&record.settings_origin) {
                     anyhow::bail!("实例 {code} 的设置页不可达（{}）", record.settings_origin);
                 }
-                let generated =
-                    settings_link::generate_in_dir(std::path::Path::new(&record.config_dir))?;
+                let link_path = instance::link_path_for_record(&base, &record)?;
+                let generated = settings_link::generate_at_path(&link_path)?;
                 println!(
-                    "一次性设置链接：{}",
+                    "设置页链接：{}",
                     settings_link::link_url(&record.settings_origin, &generated.token)
                 );
                 println!(
-                    "有效期至：{}（{} 分钟内有效，打开一次后失效）",
+                    "有效期至：{}（{} 分钟内有效，可重复打开；保存并重启后失效）",
                     generated.expires_label,
                     settings_link::LINK_TTL.as_secs() / 60
                 );
@@ -43,16 +43,31 @@ async fn main() -> anyhow::Result<()> {
                     println!("没有正在运行的 mirador 实例");
                     return Ok(());
                 }
-                println!("运行码\t配置标识\t根目录\t主地址\t设置页地址\t配置目录");
+                println!("运行码\t类型\t配置标识\t根目录\t主地址\t设置页地址\t配置目录");
                 for record in records {
+                    let kind = record.kind.label();
+                    let (config_id, config_dir) = match record.kind {
+                        instance::InstanceKind::Ephemeral => {
+                            ("无（内存配置）".to_string(), "—".to_string())
+                        }
+                        instance::InstanceKind::Profile => (
+                            record
+                                .config_id
+                                .clone()
+                                .or_else(|| record.profile.clone())
+                                .unwrap_or_else(|| "—".to_string()),
+                            record.config_dir.clone().unwrap_or_else(|| "—".to_string()),
+                        ),
+                    };
                     println!(
-                        "{}\t{}\t{}\t{}\t{}\t{}",
+                        "{}\t{}\t{}\t{}\t{}\t{}\t{}",
                         record.code,
-                        record.config_id,
+                        kind,
+                        config_id,
                         record.root,
                         record.main_origin,
                         record.settings_origin,
-                        record.config_dir
+                        config_dir
                     );
                 }
                 return Ok(());
@@ -68,16 +83,12 @@ async fn main() -> anyhow::Result<()> {
             let location = instance::location_for_profile(&base_dir, profile)?;
             let stored = settings::load_stored_from(&location.settings_path());
             settings::apply_stored(&mut cli, &stored, &explicit);
-            location
+            Some(location)
         }
         None => {
-            let root = cli.resolve_root()?;
-            let location = instance::location_for_root(&base_dir, &root);
-            let stored = settings::load_stored_from(&location.settings_path());
-            let mut root_explicit = explicit.clone();
-            root_explicit.insert("root");
-            settings::apply_stored(&mut cli, &stored, &root_explicit);
-            location
+            // Ephemeral instances read no instance config files: only command
+            // line flags, the current root and built-in defaults apply.
+            None
         }
     };
     let root = cli.resolve_root()?;
@@ -91,15 +102,15 @@ async fn main() -> anyhow::Result<()> {
     let effective = settings::EffectiveSettings::from_cli(&cli, &root);
 
     instance::cleanup_stale_runtime(&base_dir);
-    let instance_lock = instance::InstanceLock::acquire(&base_dir, &location.config_dir)?;
     let code = instance::generate_code(&base_dir);
-    let runtime_context = Arc::new(instance::RuntimeContext {
-        base_dir: base_dir.clone(),
-        location,
-        root: root.clone(),
+    let instance_lock = instance::InstanceLock::acquire_code(&base_dir, &code)?;
+    let runtime_context = Arc::new(instance::RuntimeContext::new(
+        base_dir.clone(),
+        root.clone(),
         code,
-        lock_path: instance_lock.path().to_path_buf(),
-    });
+        instance_lock.path().to_path_buf(),
+        location,
+    ));
 
     let outcome = server::run(
         cli.clone(),
@@ -109,12 +120,12 @@ async fn main() -> anyhow::Result<()> {
         trust,
         tls,
         effective,
-        runtime_context,
+        runtime_context.clone(),
     )
     .await?;
     drop(instance_lock);
     if outcome == server::RunOutcome::Restart {
-        restart_process(&root, cli.profile.as_deref())?;
+        restart_process(&root, runtime_context.profile_name().as_deref())?;
     }
     Ok(())
 }

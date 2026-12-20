@@ -136,8 +136,7 @@ export default async function run(check) {
     await page.goto(`${server.url}/beta/inner/note.txt`);
     check.eq('mobile short source island fills viewport', await page.waitFor(`(() => {
       const card = document.querySelector('.content-card').getBoundingClientRect();
-      const foot = document.querySelector('.app-foot').getBoundingClientRect();
-      return card.width >= window.innerWidth - 24 && card.bottom >= foot.top - 12 && card.height >= window.innerHeight * 0.65;
+      return card.width >= window.innerWidth - 24 && card.bottom >= window.innerHeight - 64 && card.bottom <= window.innerHeight + 1 && card.height >= window.innerHeight * 0.65;
     })()`, 2000), true);
     await page.evaluate(`document.querySelector('.island-more .more-btn').click()`);
     check.eq('mobile more menu is not clipped by short island', await page.waitFor(`(() => {

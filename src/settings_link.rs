@@ -1,11 +1,9 @@
-//! One-time settings page links.
+//! Ten-minute settings page links.
 //!
-//! `mirador settings-link <运行码>` writes a random link token hashed with
-//! SHA-256 (plus a ten-minute expiry) into the selected instance's
-//! `settings-link.toml` and prints the full URL once. The server's standalone
-//! settings origin comes from the instance's runtime record under `run/`. The
-//! server consumes the record on the first visit, so the same link cannot be
-//! opened again.
+//! `mirador settings-link <运行码>` writes a random link token hash (plus a
+//! ten-minute expiry) into the selected instance's `settings-link.toml` and
+//! prints the URL. The link can be opened repeatedly within its lifetime;
+//! generating a new link replaces it, and "save and restart" revokes it.
 
 #[cfg(unix)]
 use std::io::Write as _;
@@ -18,7 +16,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub const LINK_TTL: Duration = Duration::from_secs(10 * 60);
-pub const SESSION_TTL: Duration = Duration::from_secs(10 * 60);
 const LINK_FILE: &str = "settings-link.toml";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,18 +48,26 @@ pub fn link_url(origin: &str, token: &str) -> String {
 
 pub fn generate_in_dir(dir: &Path) -> Result<GeneratedLink> {
     std::fs::create_dir_all(dir).with_context(|| format!("无法创建配置目录: {}", dir.display()))?;
+    generate_at_path(&link_path_in(dir))
+}
+
+pub fn generate_at_path(path: &Path) -> Result<GeneratedLink> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("无法创建配置目录: {}", parent.display()))?;
+    }
     let token = random_token();
     let expires_unix = now_unix().saturating_add(LINK_TTL.as_secs());
     let record = LinkRecord {
         hash: sha256_hex(&token),
         expires_unix,
     };
-    let path = link_path_in(dir);
+    let _lock = acquire_lock(path)?;
     let text = toml::to_string(&record).context("无法序列化设置链接")?;
     let temp = path.with_extension("toml.tmp");
     write_private(&temp, &text)?;
-    if std::fs::rename(&temp, &path).is_err() {
-        write_private(&path, &text)?;
+    if std::fs::rename(&temp, path).is_err() {
+        write_private(path, &text)?;
         let _ = std::fs::remove_file(&temp);
     }
     Ok(GeneratedLink {
@@ -81,21 +86,87 @@ pub fn load_active(path: &Path) -> Option<LinkRecord> {
     Some(record)
 }
 
-/// Match a supplied token against the active link and consume it by removing
-/// the record. Callers must serialize concurrent consumes (the server holds a
-/// mutex around this call).
-pub fn consume(path: &Path, supplied: &str) -> Option<LinkRecord> {
+/// Match a supplied token against the active link without consuming it.
+/// Expired records are removed; a wrong token leaves the link intact.
+pub fn validate_active(path: &Path, supplied: &str) -> Option<LinkRecord> {
     let supplied = supplied.trim();
     if supplied.is_empty() {
         return None;
     }
-    let record = load_active(path)?;
+    let _lock = acquire_lock(path).ok()?;
+    let text = std::fs::read_to_string(path).ok()?;
+    let record: LinkRecord = toml::from_str(&text).ok()?;
+    if record.expires_unix <= now_unix() {
+        let _ = std::fs::remove_file(path);
+        return None;
+    }
     let candidate = sha256_hex(supplied);
     if !constant_time_eq(candidate.as_bytes(), record.hash.as_bytes()) {
         return None;
     }
-    std::fs::remove_file(path).ok()?;
     Some(record)
+}
+
+/// Remove the active link so it cannot be reopened. Used by "save and restart".
+pub fn revoke(path: &Path) -> Result<()> {
+    let _lock = acquire_lock(path)?;
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error).with_context(|| format!("无法移除设置链接 {}", path.display())),
+    }
+}
+
+/// Move an active link record to a new location after an ephemeral instance
+/// is promoted to a profile, keeping the same token valid until its expiry.
+pub fn move_link(from: &Path, to: &Path) -> Result<bool> {
+    if from == to {
+        return Ok(from.exists());
+    }
+    let text = match std::fs::read_to_string(from) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => {
+            return Err(error).with_context(|| format!("无法读取设置链接 {}", from.display()));
+        }
+    };
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("无法创建配置目录: {}", parent.display()))?;
+    }
+    let temp = to.with_extension("toml.tmp");
+    write_private(&temp, &text)?;
+    if std::fs::rename(&temp, to).is_err() {
+        write_private(to, &text)?;
+        let _ = std::fs::remove_file(&temp);
+    }
+    let _ = std::fs::remove_file(from);
+    Ok(true)
+}
+
+struct SettingsLock {
+    _file: std::fs::File,
+}
+
+fn acquire_lock(target: &Path) -> Result<SettingsLock> {
+    let lock_path = target.with_extension("lock");
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .with_context(|| format!("无法打开设置链接锁 {}", lock_path.display()))?;
+    for _ in 0..400 {
+        match file.try_lock() {
+            Ok(()) => return Ok(SettingsLock { _file: file }),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(error) => anyhow::bail!("无法锁定设置链接: {error}"),
+        }
+    }
+    anyhow::bail!("等待设置链接锁超时")
 }
 
 /// Best-effort TCP check for a local settings origin recorded in a runtime file.
@@ -208,30 +279,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generates_consumes_and_replaces_links() {
+    fn links_are_reusable_within_ttl_and_replaced_or_revoked() {
         let dir = tempfile::tempdir().unwrap();
         let path = link_path_in(dir.path());
         let first = generate_in_dir(dir.path()).unwrap();
         assert_eq!(first.token.len(), 64);
         assert!(first.expires_unix > now_unix());
-        assert!(consume(&path, "wrong").is_none());
-        assert!(consume(&path, &first.token).is_some());
-        assert!(!path.exists());
-        assert!(consume(&path, &first.token).is_none());
+        assert!(validate_active(&path, "wrong").is_none());
+        assert!(validate_active(&path, &first.token).is_some());
+        assert!(path.exists());
+        assert!(validate_active(&path, &first.token).is_some());
 
         let second = generate_in_dir(dir.path()).unwrap();
+        assert!(validate_active(&path, &first.token).is_none());
+        assert!(validate_active(&path, &second.token).is_some());
         let third = generate_in_dir(dir.path()).unwrap();
         assert_ne!(second.token, third.token);
-        assert!(consume(&path, &second.token).is_none());
-        assert!(consume(&path, &third.token).is_some());
-        let text = std::fs::read_to_string(link_path_in(dir.path())).unwrap_err();
-        assert!(
-            text.to_string().contains("No such file") || text.to_string().contains("cannot find")
-        );
+        assert!(validate_active(&path, &second.token).is_none());
+        assert!(validate_active(&path, &third.token).is_some());
+        revoke(&path).unwrap();
+        assert!(!path.exists());
+        assert!(validate_active(&path, &third.token).is_none());
     }
 
     #[test]
-    fn expired_link_is_rejected() {
+    fn expired_link_is_rejected_and_removed() {
         let dir = tempfile::tempdir().unwrap();
         let path = link_path_in(dir.path());
         let generated = generate_in_dir(dir.path()).unwrap();
@@ -241,7 +313,21 @@ mod tests {
         };
         std::fs::write(&path, toml::to_string(&expired).unwrap()).unwrap();
         assert!(load_active(&path).is_none());
-        assert!(consume(&path, &generated.token).is_none());
+        assert!(validate_active(&path, &generated.token).is_none());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn moving_link_keeps_token_valid() {
+        let dir = tempfile::tempdir().unwrap();
+        let from_dir = dir.path().join("from");
+        let to_dir = dir.path().join("to");
+        let generated = generate_in_dir(&from_dir).unwrap();
+        let from = link_path_in(&from_dir);
+        let to = link_path_in(&to_dir);
+        assert!(move_link(&from, &to).unwrap());
+        assert!(!from.exists());
+        assert!(validate_active(&to, &generated.token).is_some());
     }
 
     #[test]

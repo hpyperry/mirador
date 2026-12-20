@@ -95,7 +95,7 @@ pub struct Cli {
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum Commands {
-    /// 生成指定运行实例的一次性设置页访问链接（10 分钟内有效，打开一次后失效）
+    /// 生成指定运行实例的设置页访问链接（10 分钟内有效，可重复打开；保存并重启后失效）
     SettingsLink {
         /// 页面底部显示的运行码（也可用 mirador instances 查询）
         code: String,

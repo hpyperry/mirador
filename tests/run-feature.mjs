@@ -124,10 +124,20 @@ if (process.env.MIRADOR_FEATURE_CHILD === '1') {
   for (const result of results) {
     const match = /PASS=(\d+) FAIL=(\d+)/.exec(result.stdout);
     if (match) {
-      totalPass += Number(match[1]);
-      totalFail += Number(match[2]);
+      const pass = Number(match[1]);
+      const fail = Number(match[2]);
+      totalPass += pass;
+      totalFail += fail;
+      if (result.code !== 0 || fail > 0 || pass === 0) {
+        failedModules += 1;
+        if (pass === 0 && fail === 0) {
+          console.error(`  [${result.mod}] produced zero assertions`);
+        }
+      }
+    } else {
+      failedModules += 1;
+      console.error(`  [${result.mod}] missing PASS=/FAIL= summary`);
     }
-    if (result.code !== 0 || (match && Number(match[2]) > 0)) failedModules += 1;
   }
   console.log(
     `\nFEATURE SUITES: ${modules.length} modules, PASS=${totalPass}, FAIL=${totalFail} (${((Date.now() - started) / 1000).toFixed(1)}s)`,

@@ -1,4 +1,4 @@
-# 统一 Material 3 设计语言：低饱和雾蓝灰单一种子色与统一文件图标
+# 统一 Material 3 设计语言：低饱和雾蓝灰基调、六套色板与统一文件图标
 
 - Status: accepted（已落地：生产样式/模板/图标/测试同步完成）
 - Date: 2026-12-18
@@ -14,8 +14,10 @@ GitHub 蓝与深色 Dracula 紫仍是两套色相，文件类型仍使用 40 个
 
 ## 决定
 
-1. **单一种子色 tonal 色板**：以低饱和雾蓝灰 `#5E6E82` 作为唯一颜色种子。
-   浅色 primary `#4F5F73` / primary-container `#DDE5F0` / background `#F8F9FB` /
+1. **Material 3 tonal 色板与六套配色**：以低饱和雾蓝灰 `#5E6E82` 为基础种子，
+   默认使用潮蓝 `tide`，并支持雾蓝灰 `fog`、苔绿 `moss`、暖陶 `clay`、暮紫 `dusk`、
+   玫灰 `rose` 切换；每套色板分别维护浅色与两份逐项一致的深色 token。
+   雾蓝灰基准浅色 primary `#4F5F73` / primary-container `#DDE5F0` / background `#F8F9FB` /
    surface-container-lowest `#FFFFFF`；深色 primary `#B9C8DD` /
    primary-container `#37475A` / background `#121417` / surface-container-lowest `#0D0F12`。
    中性色为蓝灰冷灰（浅色 `#F8F9FB`–`#E0E3E8`，深色 `#121417`–`#343840`），
@@ -40,8 +42,9 @@ GitHub 蓝与深色 Dracula 紫仍是两套色相，文件类型仍使用 40 个
    浏览器基线为 Chromium 111（[ADR 0046](0046-browser-baseline-chromium-111.md)），
    单文件零外部请求与导出内嵌字体策略不变；正文标题统一 500 字重，表格改为横向
    分隔线与圆角 tonal 容器。
-6. **颜色可调整**：颜色集中在 `web/src/styles/app.css` 的 `:root` 与两份深色 token
-   块；后续更换种子色时重新派生整组明暗 color roles 即可，组件不写死色值。
+6. **颜色可调整**：颜色集中在 `web/src/styles/app.css` 的 `:root`、`html[data-palette]`
+   浅色块与每套色板的两份深色 token 块；更改或新增色板时重新派生整组明暗 color roles，
+   并同步 `tests/check-css-baseline.mjs` 的色板同步检查，组件不写死色值。
 
 ## 后果
 
@@ -52,6 +55,6 @@ GitHub 蓝与深色 Dracula 紫仍是两套色相，文件类型仍使用 40 个
 - `assets/file-icons/` 的 40 个 Material Design Icons 单色 SVG 随二进制打包
   （约 29 KB）并计入图标体积；`THIRD-PARTY-NOTICES.md` 与
   `assets/file-icons/LICENSE-material-design-icons.txt` 记录 Apache-2.0 来源。
-- 种子色调整仍需重新生成浅/深/系统深色 token 并同步缩略图/证据；全站共用同一套
-  语义角色。
+- 色板调整需重新生成该色板的浅色与深色 token，并保持系统/手动深色两份逐项一致；
+  全站共用同一套语义角色。
 - 关联：`tests/fixtures/layout/README.md` 与 `node tests/run-feature.mjs layout`（旧日期报告与原型已随 2026-12-19 文档整理删除）。

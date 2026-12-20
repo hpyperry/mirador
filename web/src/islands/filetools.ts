@@ -31,6 +31,10 @@ function clearMarks(root: HTMLElement): void {
   }
 }
 
+function allContentRoots(): HTMLElement[] {
+  return Array.from(new Set(Array.from(document.querySelectorAll<HTMLElement>('.markdown-body, .source-wrap'))));
+}
+
 function headerCharset(response: Response): string {
   const contentType = response.headers.get('content-type') || '';
   const match = /charset\s*=\s*"?([^;"\s]+)/i.exec(contentType);
@@ -143,7 +147,7 @@ function mountFind(): void {
   }
 
   function run(): void {
-    clearMarks(activeRoot()!);
+    for (const root of allContentRoots()) clearMarks(root);
     marks = [];
     active = -1;
     const query = input!.value.trim();
@@ -201,7 +205,7 @@ function mountFind(): void {
   function close(): void {
     window.clearTimeout(timer);
     panel!.hidden = true;
-    clearMarks(activeRoot()!);
+    for (const root of allContentRoots()) clearMarks(root);
     marks = [];
     active = -1;
     paintCount();
@@ -239,8 +243,19 @@ function mountFind(): void {
 
   // highlight.js replaces the code contents wholesale; any marks from an open
   // find panel are detached. Re-run after the late highlight settles.
-  initialRoot.addEventListener('mirador:highlighted', () => {
+  document.addEventListener('mirador:highlighted', () => {
     if (panel!.hidden || !input!.value.trim()) return;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(run, 80);
+  });
+  document.addEventListener('mirador:source-format-change', () => {
+    for (const root of allContentRoots()) clearMarks(root);
+    marks = [];
+    active = -1;
+    if (panel!.hidden || !input!.value.trim()) {
+      paintCount();
+      return;
+    }
     window.clearTimeout(timer);
     timer = window.setTimeout(run, 80);
   });

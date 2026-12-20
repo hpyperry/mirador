@@ -5,7 +5,7 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -52,8 +52,10 @@ jobs:
         env:
           MIRADOR_WEB_PREBUILT: web/dist
         run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Enable qemu-user for aarch64 smoke
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        uses: docker/setup-qemu-action@v3
       - name: Artifact smoke
-        if: matrix.target != 'aarch64-unknown-linux-musl'
         shell: bash
         run: |
           bin="target/${{ matrix.target }}/release/mirador"
@@ -92,6 +94,8 @@ jobs:
     name: publish release
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

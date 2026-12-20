@@ -163,7 +163,9 @@ timeout_ms = 5000
     await page.evaluate(`(() => { const box = document.querySelector('input[name="plugin:format-prettier"]'); box.checked = false; const hl = document.querySelector('input[name="plugin:ext-highlight"]'); hl.checked = false; })()`);
     check.eq('settings offers save and save-and-restart', await page.evaluate(`(() => { const buttons = Array.from(document.querySelectorAll('.settings-actions button')); return buttons.length === 2 && buttons.some((button) => button.value === 'save') && buttons.some((button) => button.value === 'restart'); })()`), true);
     await page.evaluate(`document.querySelector('button[value="restart"]').click()`);
-    check.eq('settings save-and-restart redirects to restarting page', await page.waitFor(`location.search.includes('restarting=1')`, 3000), true);
+    await page.waitFor(`document.getElementById('settings-profile-dialog')?.open === true`, 2000);
+    await page.evaluate(`(() => { const input = document.getElementById('settings-profile-input'); input.value = 'plugins-main'; input.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('settings-profile-confirm').click(); })()`);
+    check.eq('settings save-and-restart renders server restarting page', await page.waitFor(`document.getElementById('settings-restart-status') !== null && location.search === '?__mirador=settings'`, 3000), true);
     await sleep(700);
     check.eq('server answers after plugin restart', await waitHttp(`${server.url}/`, 8000), true);
     const pluginConfig = await readFile(join(server.configDir, 'plugins.toml'), 'utf8');
@@ -237,9 +239,20 @@ core-fs = false
       });
       check.eq('disabled html plugin falls back to download', disabledHtmlFile.headers.get('content-disposition')?.startsWith('attachment') || false, true);
       disabledHtmlFile.body?.cancel?.();
+      const disabledRawHtml = await fetch(`${disabledServer.url}/note.html?raw=1`, {
+        headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
+      });
+      check.includes('disabled source plugin raw html is inert text/plain', disabledRawHtml.headers.get('content-type') || '', 'text/plain');
+      check.excludes('disabled source plugin raw html is not executed as html', disabledRawHtml.headers.get('content-type') || '', 'text/html');
+      await disabledRawHtml.body?.cancel?.();
       await page2.goto(`${disabledServer.url}/note.html?raw=1`);
       const rawHtmlSource = await page2.evaluate(`document.body.textContent || ''`);
       check.eq('disabled source plugin returns raw html bytes for raw=1', rawHtmlSource.includes('HTML fixture') && !rawHtmlSource.includes('source-wrap'), true);
+      const disabledXhtml = await fetch(`${disabledServer.url}/note.xhtml`, {
+        headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
+      });
+      check.includes('disabled source plugin xhtml fallback is text/plain', disabledXhtml.headers.get('content-type') || '', 'text/plain');
+      await disabledXhtml.body?.cancel?.();
       check.includes('settings shows core plugin cannot be disabled diagnostic', disabledHtml, '核心插件 core-fs 不可关闭');
       await page2.close();
     } finally {
@@ -290,7 +303,9 @@ core-fs = false
         input.dispatchEvent(new Event('input', { bubbles: true }));
       })()`);
       await page4.evaluate(`document.querySelector('button[value="restart"]').click()`);
-      check.eq('formatter path save starts restart', await page4.waitFor(`location.search.includes('restarting=1')`, 3000), true);
+      await page4.waitFor(`document.getElementById('settings-profile-dialog')?.open === true`, 2000);
+      await page4.evaluate(`(() => { const input = document.getElementById('settings-profile-input'); input.value = 'configured-main'; input.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('settings-profile-confirm').click(); })()`);
+      check.eq('formatter path save starts restart', await page4.waitFor(`document.getElementById('settings-restart-status') !== null && location.search === '?__mirador=settings'`, 3000), true);
       await sleep(700);
       check.eq('server answers after formatter path restart', await waitHttp(`${configuredServer.url}/`, 8000), true);
       const saved = await readFile(join(configuredServer.configDir, 'plugins.toml'), 'utf8');
@@ -403,7 +418,7 @@ core-fs = false
       const uploadForm = new FormData();
       for (const [key, value] of Object.entries({
         csrf: uploadToken, host: '127.0.0.1', port: String(uploadServer.port), port_tries: '0',
-        html_port: '', settings_port: '', root: uploadServer.root, max_preview: '20M',
+        html_port: '', settings_port: '', root: uploadServer.root, profile_name: 'upload-main', max_preview: '20M',
         export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
         security_level: '0', trusted: 'on', format_paths_form: '1', plugins_revision: uploadRevision,
       })) uploadForm.append(key, value);

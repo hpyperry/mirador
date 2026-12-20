@@ -43,10 +43,12 @@ function highlightMarkdownLines(code: HTMLElement): boolean {
 }
 
 function mountSmallLineTarget(source: HTMLElement): void {
-  const gutter = source.querySelector<HTMLElement>('.source .gutter');
-  const lines = source.querySelector<HTMLElement>('.source');
   let anchor: HTMLElement | null = null;
   let overlay: HTMLElement | null = null;
+
+  function activeRoot(): HTMLElement {
+    return document.querySelector<HTMLElement>('.source-wrap:not([hidden])') || source;
+  }
 
   function clear(): void {
     anchor?.classList.remove('target');
@@ -61,7 +63,10 @@ function mountSmallLineTarget(source: HTMLElement): void {
     if (!match) return;
     const line = Number.parseInt(match[1], 10);
     if (!Number.isFinite(line) || line < 1) return;
-    const next = document.getElementById(`L${line}`);
+    const root = activeRoot();
+    const next = root.querySelector<HTMLElement>(`#L${line}`);
+    const lines = root.querySelector<HTMLElement>('.source');
+    const gutter = root.querySelector<HTMLElement>('.gutter');
     if (!next || !lines || !gutter) return;
     const lineOverlay = document.createElement('div');
     lineOverlay.className = 'source-target-line';
@@ -77,8 +82,8 @@ function mountSmallLineTarget(source: HTMLElement): void {
 
   apply();
   window.addEventListener('hashchange', apply);
+  document.addEventListener('mirador:source-format-change', apply);
 }
-
 function highlightSmallSource(source: HTMLElement): void {
   const code = source.querySelector<HTMLElement>('.source .code code');
   if (!code || !hasExplicitLanguage(code)) return;
@@ -325,7 +330,9 @@ function formattingTimeout(chars: number, server: boolean): number {
   return Math.min(30000, base + extra);
 }
 
-function showFormatOverlay(source: HTMLElement): HTMLElement | null {
+function showFormatOverlay(
+  source: HTMLElement,
+): { element: HTMLElement; cleanup: () => void } | null {
   const main = document.querySelector<HTMLElement>('.main');
   if (!main) return null;
   const overlay = document.createElement('div');
@@ -391,7 +398,13 @@ function showFormatOverlay(source: HTMLElement): HTMLElement | null {
   observer?.observe(main);
   observer?.observe(source);
   window.addEventListener('resize', reposition, { once: true });
-  return overlay;
+  return {
+    element: overlay,
+    cleanup: () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', reposition);
+    },
+  };
 }
 
 interface FormatCandidate {
@@ -440,8 +453,41 @@ function setupFormat(source: HTMLElement): void {
   let formatted: string | null = null;
   let busy = false;
   let overlay: HTMLElement | null = null;
+  let overlayCleanup: (() => void) | null = null;
   let overlayTimer = 0;
   let cleanupHighlight: (() => void) | null = null;
+  let originalAnchors: Array<{ element: HTMLElement; id: string }> = [];
+
+  function finishOverlay(): void {
+    if (overlayTimer) {
+      window.clearTimeout(overlayTimer);
+      overlayTimer = 0;
+    }
+    overlayCleanup?.();
+    overlayCleanup = null;
+    overlay?.remove();
+    overlay = null;
+  }
+
+  function hideOriginalLineIds(): void {
+    if (originalAnchors.length > 0) return;
+    originalAnchors = Array.from(source.querySelectorAll<HTMLElement>('[id^="L"]')).map((element) => {
+      const id = element.id;
+      element.removeAttribute('id');
+      return { element, id };
+    });
+  }
+
+  function restoreOriginalLineIds(): void {
+    for (const { element, id } of originalAnchors) {
+      if (!element.id) element.id = id;
+    }
+    originalAnchors = [];
+  }
+
+  function notifyFormatChange(): void {
+    document.dispatchEvent(new CustomEvent('mirador:source-format-change'));
+  }
 
   function paint(active: boolean): void {
     button!.classList.toggle('is-active', active);
@@ -459,10 +505,11 @@ function setupFormat(source: HTMLElement): void {
       view.remove();
       view = null;
       source.hidden = false;
+      restoreOriginalLineIds();
       delete document.body.dataset.sourceFormatted;
-      overlay?.remove();
-      overlay = null;
+      finishOverlay();
       paint(false);
+      notifyFormatChange();
       return;
     }
     const show = (text: string): void => {
@@ -470,11 +517,13 @@ function setupFormat(source: HTMLElement): void {
       const codeClass = rawClass.replace(/\bhljs\b/g, '').trim();
       cleanupHighlight?.();
       source.hidden = true;
+      hideOriginalLineIds();
       const built = buildFormattedView(source, text, codeClass);
       view = built.view;
       cleanupHighlight = built.cleanup;
       document.body.dataset.sourceFormatted = '1';
       paint(true);
+      notifyFormatChange();
     };
     if (formatted != null) {
       show(formatted);
@@ -491,16 +540,12 @@ function setupFormat(source: HTMLElement): void {
     overlayTimer = window.setTimeout(() => {
       overlayTimer = 0;
       if (!busy) return;
-      overlay = showFormatOverlay(source);
-    }, FORMAT_OVERLAY_DELAY);
-    const finishOverlay = (): void => {
-      if (overlayTimer) {
-        window.clearTimeout(overlayTimer);
-        overlayTimer = 0;
+      const shown = showFormatOverlay(source);
+      if (shown) {
+        overlay = shown.element;
+        overlayCleanup = shown.cleanup;
       }
-      overlay?.remove();
-      overlay = null;
-    };
+    }, FORMAT_OVERLAY_DELAY);
     window.requestAnimationFrame(() => {
       window.setTimeout(() => {
         const text = sourceText(source);

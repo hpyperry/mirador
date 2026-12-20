@@ -28,9 +28,10 @@
 | [0041](0041-media-preview-island.md) | 媒体预览岛：弹层查看器，原字节不变 | 2026-12-07 |
 | [0043](0043-home-icon-no-brand-mark.md) | 顶栏首页入口改用 home 图标，移除品牌标与 favicon | 2026-12-17 |
 | [0044](0044-oversized-preview-lite-source.md) | 超大文件取消自动下载，源码切换轻量模式 | 2026-12-17 |
-| [0045](0045-unified-material-3-language.md) | 统一 Material 3 设计语言：低饱和雾蓝灰单一种子色与统一文件图标 | 2026-12-18 |
+| [0045](0045-unified-material-3-language.md) | 统一 Material 3 设计语言：低饱和雾蓝灰基调、六套色板与统一文件图标 | 2026-12-18 |
 | [0046](0046-browser-baseline-chromium-111.md) | 浏览器兼容基线：Chromium 111 | 2026-12-19 |
 | [0047](0047-settings-page-and-restart.md) | 设置页、持久化配置与受控重启 | 2026-12-19 |
 | [0048](0048-temporary-source-formatting.md) | 源码页临时格式化：按需 Worker 内嵌 Prettier | 2026-12-19 |
 | [0049](0049-plugin-capability-model.md) | 插件能力模型：PluginHost/Context/Effect 与可选外部格式化提供者 | 2026-12-19 |
-| [0050](0050-instance-config-and-runtime-registry.md) | 多实例配置隔离、运行码、实例列表与设置链接定位 | 2026-12-20 |
+| [0050](0050-instance-config-and-runtime-registry.md) | 实例配置隔离、运行码、实例列表与设置链接定位 | 2026-12-20 |
+| [0051](0051-ephemeral-instances-and-shared-profiles.md) | 临时实例、共享 profile 与运行时实例注册 | 2026-12-20 |

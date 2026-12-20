@@ -7,7 +7,7 @@
 `MIRADOR_CONFIG_DIR/plugins/*.toml` 注入外部格式化插件；不依赖本机真实工具链。
 
 夹具还包括 `demo.rel` 用于验证 manifest 相对命令（清单目录下的 `bin/relfmt`），
-以及 `data.json`、`pixel.png`、`note.html` 与 `demo.md`，用于验证禁用插件后
+以及 `data.json`、`pixel.png`、`note.html`、`note.xhtml` 与 `demo.md`，用于验证禁用插件后
 基础搜索、目录媒体标记、HTML 源码入口与附件回退以及 Markdown/源码回退原文件。
 目录排序、文件类型图标与文件夹 zip 属于核心目录能力，不受插件开关影响。自动测试
 会用临时 `plugins.toml` 关闭 `format-prettier`、`format-system-rustfmt`、

@@ -1,6 +1,7 @@
-import { FIXTURES, startServer, launchBrowser, fetchText, waitHttp, sleep, hasCommand, newSettingsLink, openSettingsLink, freePort, readRuntimeRecords } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, fetchText, waitHttp, sleep, hasCommand, newSettingsLink, openSettingsLink, freePort, readRuntimeRecords, refreshServerRecord } from './harness.mjs';
 import { join } from 'node:path';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, realpath } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
@@ -23,7 +24,9 @@ export default async function run(check) {
     const cleanUrl = `${server.settingsUrl}/settings?__mirador=settings`;
     const closed = await fetchText(cleanUrl);
     check.eq('settings page requires one-time link', closed.status, 404);
-    check.eq('settings content hidden without link', closed.text.includes('settings-standalone-card'), false);
+    check.eq('settings content hidden without link', closed.text.includes('settings-form'), false);
+    check.includes('expired settings page explains session state', closed.text, '设置会话已失效或尚未通过设置链接打开');
+    check.includes('expired settings page gives settings-link command', closed.text, `mirador settings-link ${server.runtimeCode}`);
     check.eq('settings origin unmarked settings is 404', (await fetch(`${server.settingsUrl}/settings`)).status, 404);
     check.eq('removed unlock endpoint is gone', (await fetch(`${server.settingsUrl}/settings/unlock?__mirador=settings`)).status, 404);
     check.eq('unmarked settings path on main is a file path', (await fetch(`${server.url}/settings`)).status, 404);
@@ -34,9 +37,9 @@ export default async function run(check) {
       encoding: 'utf8',
     });
     check.eq('cli settings-link command succeeds', cli.status, 0);
-    check.includes('cli prints one-time link', cli.stdout, '一次性设置链接：');
-    check.includes('cli prints link expiry', cli.stdout, '10 分钟内有效，打开一次后失效');
-    const cliLink = (/一次性设置链接：(\S+)/.exec(cli.stdout) || [])[1] || '';
+    check.includes('cli prints settings link', cli.stdout, '设置页链接：');
+    check.includes('cli prints link expiry', cli.stdout, '10 分钟内有效，可重复打开；保存并重启后失效');
+    const cliLink = (/设置页链接：(\S+)/.exec(cli.stdout) || [])[1] || '';
     check.eq('cli link targets settings origin', cliLink.startsWith(`${cleanUrl}&access=`), true);
     const opened = await openSettingsLink(cliLink);
     check.eq('opening one-time link redirects', opened.status, 303);
@@ -48,8 +51,10 @@ export default async function run(check) {
     let cookie = opened.cookie;
 
     const reused = await openSettingsLink(cliLink);
-    check.eq('one-time link cannot be opened twice', reused.status, 404);
-    check.eq('reused link sets no cookie', reused.setCookie, '');
+    check.eq('settings link can be reopened within ttl', reused.status, 303);
+    check.eq('reopened link sets a new session cookie', reused.cookie.startsWith('mirador_settings_session_'), true);
+    check.eq('first session stays valid after reopening link', (await fetchText(cleanUrl, { headers: { cookie } })).status, 200);
+    check.eq('reopened session is valid too', (await fetchText(cleanUrl, { headers: { cookie: reused.cookie } })).status, 200);
 
     const settingsPage = await fetchText(cleanUrl, { headers: { cookie } });
     check.eq('unlocked settings page loads', settingsPage.status, 200);
@@ -68,17 +73,44 @@ export default async function run(check) {
     check.includes('settings form rendered', settingsHtml, 'name="max_preview"');
     check.includes('settings form exposes settings port', settingsHtml, 'name="settings_port"');
     check.includes('settings shows prominent config file banner', settingsHtml, 'id="settings-config-banner"');
-    check.includes('settings banner shows current instance config', settingsHtml, '当前实例配置');
+    check.includes('settings banner shows ephemeral instance', settingsHtml, '临时实例');
+    check.includes('settings banner shows ephemeral setup hint', settingsHtml, '保存时会要求填写 profile 名称并创建共享 profile');
     check.includes('settings banner shows global shared config', settingsHtml, '全局共享配置');
-    check.includes('settings banner shows instance config dir', settingsHtml, server.instanceDir);
-    check.eq('settings banner shows settings.toml state', settingsHtml.includes('settings.toml') && settingsHtml.includes('尚未创建，使用默认值'), true);
+    check.eq('ephemeral instance has no config dir', server.instanceDir, null);
+    check.eq('ephemeral instance has no settings.toml path', server.settingsPath, null);
+    check.includes('settings page has profile dialog for ephemeral', settingsHtml, 'id="settings-profile-dialog"');
+    check.includes('settings profile dialog has name input', settingsHtml, 'id="settings-profile-input"');
+    check.eq('settings page has no inline profile name input', /<input[^>]*name="profile_name"/.test(settingsHtml), false);
+    check.eq('settings profile dialog lives outside settings form', settingsHtml.indexOf('id="settings-profile-dialog"') > settingsHtml.indexOf('</form>'), true);
+    check.eq('settings banner omits settings dir for ephemeral', settingsHtml.includes('id="settings-config-path"'), false);
     check.includes('settings banner shows plugins.toml path', settingsHtml, 'plugins.toml');
     check.includes('settings banner shows trust.toml path', settingsHtml, 'trust.toml');
     check.eq('settings root field is readonly', /name="root"[^>]*readonly|readonly[^>]*name="root"/.test(settingsHtml), true);
+    check.eq('settings page has theme/palette bootstrap before stylesheet', settingsHtml.indexOf("localStorage.getItem('mirador-theme')") > 0 && settingsHtml.indexOf("localStorage.getItem('mirador-theme')") < settingsHtml.indexOf('/_assets/app.css'), true);
     const homePage = await fetchText(`${server.url}/`);
-    check.includes('main page footer shows instance code', homePage.text, `class="app-foot" data-instance-code="${server.runtimeCode}"`);
-    const footerHtml = (/<footer class="app-foot"[\s\S]*?<\/footer>/.exec(homePage.text) || [''])[0];
-    check.eq('footer omits absolute root and config paths', footerHtml.includes(server.root) || footerHtml.includes(server.instanceDir), false);
+    check.eq('main page no longer renders instance footer', homePage.text.includes('class="app-foot"'), false);
+    check.includes('topbar has instance info button', homePage.text, 'id="instance-toggle"');
+    check.includes('topbar instance info button follows appearance toggle', homePage.text.indexOf('id="instance-toggle"') > homePage.text.indexOf('id="appearance-toggle"'), true);
+    check.includes('topbar info button is outside appearance pop', homePage.text.indexOf('id="instance-pop"') > homePage.text.indexOf('id="appearance-pop"'), true);
+    const infoPop = (/<div class="instance-pop"[\s\S]*?<\/div><\/div><\/div>/.exec(homePage.text) || [''])[0];
+    check.includes('instance info pop marks ephemeral kind', infoPop, 'data-instance-kind="ephemeral"');
+    check.includes('instance info pop shows runtime code', infoPop, `data-instance-code="${server.runtimeCode}"`);
+    check.includes('instance info pop shows ephemeral label', infoPop, '临时实例');
+    check.includes('instance info pop shows memory profile state', infoPop, '无（仅内存配置）');
+    check.includes('instance info pop shows settings link hint', infoPop, `mirador settings-link ${server.runtimeCode}`);
+    check.eq('instance info pop omits absolute root and config paths', infoPop.includes(server.root) || infoPop.includes(server.configDir), false);
+    await page.evaluate(`document.getElementById('instance-toggle').click()`);
+    check.eq('instance info button opens popover', await page.waitFor(`document.getElementById('instance-pop')?.hidden === false`, 2000), true);
+    check.eq('instance info popover shows runtime code in browser', await page.evaluate(`document.getElementById('instance-pop').textContent.includes(${JSON.stringify(server.runtimeCode)})`), true);
+    await page.evaluate(`document.getElementById('appearance-toggle').click()`);
+    check.eq('opening appearance closes instance popover', await page.evaluate(`document.getElementById('instance-pop').hidden === true && document.getElementById('appearance-pop').hidden === false`), true);
+    await page.evaluate(`document.getElementById('instance-toggle').click()`);
+    check.eq('opening instance info closes appearance popover', await page.evaluate(`document.getElementById('appearance-pop').hidden === true && document.getElementById('instance-pop').hidden === false`), true);
+    await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    check.eq('escape closes instance info popover', await page.evaluate(`document.getElementById('instance-pop').hidden === true`), true);
+    await page.evaluate(`document.getElementById('instance-toggle').click()`);
+    await page.evaluate(`document.body.click()`);
+    check.eq('outside click closes instance info popover', await page.evaluate(`document.getElementById('instance-pop').hidden === true`), true);
     const instancesCli = spawnSync(server.binary, ['instances'], {
       env: { ...process.env, MIRADOR_CONFIG_DIR: server.configDir },
       encoding: 'utf8',
@@ -88,9 +120,10 @@ export default async function run(check) {
     check.includes('instances lists root directory', instancesCli.stdout, server.root);
     check.includes('instances lists main address', instancesCli.stdout, `http://127.0.0.1:${server.port}`);
     check.includes('instances lists settings origin', instancesCli.stdout, server.settingsUrl);
-    check.includes('instances lists instance config dir', instancesCli.stdout, server.instanceDir);
+    check.includes('instances lists ephemeral type', instancesCli.stdout, '临时');
+    check.includes('instances lists ephemeral config marker', instancesCli.stdout, '无（内存配置）');
+    check.eq('instances omits ephemeral config dir', instancesCli.stdout.includes('instances/'), false);
     check.includes('settings config path marked read-only', settingsHtml, 'settings-config-badge">只读');
-    check.includes('settings config copy action present', settingsHtml, 'data-copy-config="#settings-config-path"');
     check.eq('settings removes old subtitle text', settingsHtml.includes('设置保存到配置文件，重启服务后生效'), false);
     check.eq('settings removes old meta text', settingsHtml.includes('命令行的持久化配置'), false);
     check.includes('settings form uploads multipart', settingsHtml, 'enctype="multipart/form-data"');
@@ -109,7 +142,9 @@ export default async function run(check) {
 
     const post = (body, headers = {}) => {
       const form = new FormData();
-      for (const [key, value] of Object.entries(body)) form.append(key, value);
+      for (const [key, value] of Object.entries(body)) {
+        if (value !== undefined) form.append(key, value);
+      }
       return fetch(cleanUrl, {
         method: 'POST',
         headers: { cookie, ...headers },
@@ -125,6 +160,7 @@ export default async function run(check) {
       html_port: '',
       settings_port: '',
       root: server.root,
+      profile_name: 'main',
       max_preview: '1K',
       export_max_bytes: '50M',
       export_max_pages: '200',
@@ -148,6 +184,10 @@ export default async function run(check) {
     check.eq('settings rejects settings port equal to main port', conflict.status, 400);
     const conflictHtml = await conflict.text();
     check.includes('settings port conflict explains in Chinese', conflictHtml, '设置页端口不能与监听端口相同');
+    const htmlConflict = await post({ ...base, html_port: String(server.port) });
+    check.eq('settings rejects html port equal to main port', htmlConflict.status, 400);
+    check.includes('html port conflict explains in Chinese', await htmlConflict.text(), 'HTML 第二 origin 端口不能与监听端口相同');
+    check.eq('failed port preflight creates no profile', existsSync(join(server.configDir, 'instances', 'main')), false);
     const blocker = net.createServer();
     await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
     const blockedPort = blocker.address().port;
@@ -156,6 +196,9 @@ export default async function run(check) {
       check.eq('settings rejects occupied listen port before restart', occupied.status, 400);
       const occupiedHtml = await occupied.text();
       check.includes('occupied port explains in Chinese', occupiedHtml, '无法监听');
+      const occupiedHtmlPort = await post({ ...base, html_port: String(blockedPort) });
+      check.eq('settings rejects occupied html port before restart', occupiedHtmlPort.status, 400);
+      check.includes('occupied html port explains in Chinese', await occupiedHtmlPort.text(), '无法监听 HTML 第二 origin 端口');
     } finally {
       await new Promise((resolve) => blocker.close(resolve));
     }
@@ -168,29 +211,71 @@ export default async function run(check) {
     });
     check.eq('stale plugin config revision is rejected', stalePlugin.status, 409);
     check.includes('stale plugin config explains conflict', await stalePlugin.text(), '已被其他实例修改');
+    const noProfile = await post({ ...base, profile_name: undefined, action: 'save', max_preview: '2K' });
+    check.eq('ephemeral save requires profile name', noProfile.status, 400);
+    const noProfileHtml = await noProfile.text();
+    check.includes('ephemeral save explains profile requirement in dialog', noProfileHtml, '请填写 profile 名称');
+    check.includes('missing profile keeps dialog open from server', noProfileHtml, 'data-open="1"');
+    check.eq('missing profile error stays inside dialog', noProfileHtml.includes('source-notice settings-error'), false);
+    const badProfile = await post({ ...base, profile_name: 'bad/name', action: 'save' });
+    check.eq('ephemeral save rejects path-like profile name', badProfile.status, 400);
+    check.includes('invalid profile error stays inside dialog', await badProfile.text(), 'profile 名称无效');
+    const reservedProfile = await post({ ...base, profile_name: '..', action: 'save' });
+    check.eq('ephemeral save rejects reserved profile name', reservedProfile.status, 400);
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(join(server.configDir, 'instances', 'existing'), { recursive: true });
+    const duplicateProfile = await post({ ...base, profile_name: 'existing', action: 'restart' });
+    check.eq('ephemeral save rejects existing profile name', duplicateProfile.status, 409);
+    const duplicateHtml = await duplicateProfile.text();
+    check.includes('duplicate profile explains conflict in dialog', duplicateHtml, 'profile 已存在：existing');
+    check.includes('duplicate profile reopens dialog from server', duplicateHtml, 'data-open="1"');
+    check.includes('duplicate profile keeps pending restart action', duplicateHtml, 'data-pending-action="restart"');
+    check.eq('profile conflict keeps all settings sections collapsed', /<details[^>]*\bopen\b/.test(duplicateHtml), false);
+    check.eq('duplicate profile error stays inside dialog', duplicateHtml.includes('source-notice settings-error'), false);
     const saveOnly = await post({ ...base, action: 'save', max_preview: '2K' });
     check.eq('settings save without restart redirects', saveOnly.status, 303);
-    check.eq('settings save without restart returns to saved page', saveOnly.headers.get('location'), '/settings?__mirador=settings&saved=1');
-    const savedPage = await fetchText(`${cleanUrl}&saved=1`, { headers: { cookie } });
+    refreshServerRecord(server);
+    check.eq('ephemeral first save promotes to profile', server.instanceKind, 'profile');
+    check.eq('promoted profile uses requested name', server.instanceConfigId, 'main');
+    check.eq('promoted profile dir created', server.instanceDir, await realpath(join(server.configDir, 'instances', 'main')));
+    check.eq('promoted profile has settings file path', server.settingsPath, join(server.instanceDir, 'settings.toml'));
+    check.eq('settings save without restart returns to clean url', saveOnly.headers.get('location'), '/settings?__mirador=settings');
+    const savedPage = await fetchText(cleanUrl, { headers: { cookie } });
     check.eq('save without restart keeps session alive', savedPage.status, 200);
-    check.includes('save without restart shows saved notice', savedPage.text, '设置已保存，尚未重启');
+    check.includes('save without restart shows server-rendered saved notice', savedPage.text, '设置已保存，尚未重启');
+    const savedReload = await fetchText(cleanUrl, { headers: { cookie } });
+    check.eq('saved notice is one-shot on reload', savedReload.text.includes('设置已保存，尚未重启'), false);
+    check.eq('saved notice does not use query flags', savedPage.text.includes('saved=1'), false);
+    check.eq('plain save keeps the reusable link valid', (await openSettingsLink(cliLink)).status, 303);
     check.includes('save without restart shows saved value', savedPage.text, 'value="2K"');
+    check.includes('promoted settings page shows shared profile', savedPage.text, '共享 profile');
+    check.includes('promoted settings page shows profile name', savedPage.text, 'main');
+    const promotedHome = await fetchText(`${server.url}/`);
+    const promotedInfo = (/<div class="instance-pop"[\s\S]*?<\/div><\/div><\/div>/.exec(promotedHome.text) || [''])[0];
+    check.includes('promoted instance info pop marks profile kind', promotedInfo, 'data-instance-kind="profile"');
+    check.includes('promoted instance info pop shows profile label', promotedInfo, '持久实例');
+    check.includes('promoted instance info pop shows profile name', promotedInfo, 'main');
+    check.eq('promoted instance info pop still omits root path', promotedInfo.includes(server.root) || promotedInfo.includes(server.configDir), false);
     const savedConfig = await readFile(server.settingsPath, 'utf8');
     check.includes('save without restart persists config', savedConfig, 'max_preview = "2K"');
     const beforeRestart = await fetchText(`${server.url}/small.txt`);
     check.eq('save without restart does not apply runtime config yet', beforeRestart.text.includes('data-source-lite="1"'), false);
     const restart = await post(base);
     check.eq('settings save-and-restart redirects', restart.status, 303);
-    check.eq('settings save-and-restart returns to restarting page', restart.headers.get('location'), '/settings?__mirador=settings&restarting=1');
+    check.eq('settings save-and-restart returns to clean url', restart.headers.get('location'), '/settings?__mirador=settings');
     await sleep(700);
     check.eq('server answers after restart', await waitHttp(`${server.url}/`, 8000), true);
     const after = await fetchText(`${server.url}/small.txt`);
     check.includes('restart applied max-preview', after.text, 'data-source-lite="1"');
     const configText = await readFile(server.settingsPath, 'utf8');
     check.includes('settings persisted to config file', configText, 'max_preview = "1K"');
+    check.eq('save-and-restart revokes the settings link', (await openSettingsLink(cliLink)).status, 404);
     check.eq('old session invalid after restart', (await fetchText(cleanUrl, { headers: { cookie } })).status, 404);
     check.eq('old session ping invalid after restart', (await fetch(`${cleanUrl}&ping=1`, { headers: { cookie } })).status, 404);
-    const reopened = await openSettingsLink(newSettingsLink(server));
+    refreshServerRecord(server);
+    check.eq('restart keeps promoted profile identity', server.instanceConfigId, 'main');
+    const reopenedLink = newSettingsLink(server);
+    const reopened = await openSettingsLink(reopenedLink);
     check.eq('new link works after restart', reopened.status, 303);
     cookie = reopened.cookie;
     const settingsAfter = await fetchText(cleanUrl, { headers: { cookie } });
@@ -201,6 +286,7 @@ export default async function run(check) {
 
     const oldCookie = cookie;
     const thirdLink = newSettingsLink(server);
+    check.eq('new link invalidates the previous link', (await openSettingsLink(reopenedLink)).status, 404);
     const thirdOpen = await openSettingsLink(thirdLink);
     check.eq('new link replaces old session', thirdOpen.status, 303);
     cookie = thirdOpen.cookie;
@@ -218,6 +304,9 @@ export default async function run(check) {
     check.eq('leave lock endpoint returns no content', settingsLock.status, 204);
     check.includes('leave lock clears cookie', settingsLock.headers.get('set-cookie') || '', 'Max-Age=0');
     check.eq('locked session loses settings access', (await fetchText(cleanUrl, { headers: { cookie } })).status, 404);
+    const reentered = await openSettingsLink(thirdLink);
+    check.eq('same link can re-enter after leaving settings', reentered.status, 303);
+    check.eq('reentered session works', (await fetchText(cleanUrl, { headers: { cookie: reentered.cookie } })).status, 200);
 
     const expiredLink = newSettingsLink(server);
     await writeFile(server.linkPath, 'hash = "expired"\nexpires_unix = 1\n');
@@ -234,6 +323,9 @@ export default async function run(check) {
     await page.reload();
     check.eq('settings reload keeps session', await page.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
     check.eq('settings reload stays on settings origin', await page.evaluate(`location.origin`), server.settingsUrl);
+    await page.evaluate(`localStorage.setItem('mirador-theme', 'dark'); localStorage.setItem('mirador-palette', 'rose');`);
+    await page.goto(newSettingsLink(server));
+    check.eq('settings page applies stored theme and palette', await page.waitFor(`document.getElementById('settings-page') !== null && document.documentElement.dataset.theme === 'dark' && document.documentElement.dataset.palette === 'rose'`, 3000), true);
     check.eq('settings header sticky on desktop', await page.evaluate(`getComputedStyle(document.querySelector('.settings-standalone-head')).position`), 'sticky');
     check.eq('settings summary hover corners follow rounded group', await page.evaluate(`(() => { const style = getComputedStyle(document.querySelector('.settings-summary')); return parseFloat(style.borderTopLeftRadius) > 0 && parseFloat(style.borderTopRightRadius) > 0 && parseFloat(style.borderBottomLeftRadius) > 0 && parseFloat(style.borderBottomRightRadius) > 0; })()`), true);
     await page.evaluate(`(() => { const group = document.querySelectorAll('#settings-plugins details.plugin-group')[2]; group?.querySelector('summary')?.click(); })()`);
@@ -305,22 +397,26 @@ export default async function run(check) {
       await rm(customProfileDir, { recursive: true, force: true }).catch(() => {});
     }
 
-    const duplicate = spawnSync(server.binary, [
-      '--root', server.root, '--host', '127.0.0.1', '--port', String(await freePort()),
-      '--port-tries', '0', '--trust',
-    ], {
-      env: { ...process.env, MIRADOR_CONFIG_DIR: server.configDir },
-      encoding: 'utf8',
-      timeout: 5000,
+    const sameRootEphemeral = await startServer({
+      root: server.root,
+      mode: 'trusted',
+      configDir: server.configDir,
     });
-    check.eq('duplicate default instance is rejected', duplicate.status === 0, false);
-    check.includes('duplicate instance explains running process', `${duplicate.stderr}${duplicate.stdout}`, '已有进程在运行');
+    try {
+      check.eq('second ephemeral instance on same root starts', sameRootEphemeral.instanceKind, 'ephemeral');
+      check.eq('second ephemeral has distinct runtime code', sameRootEphemeral.runtimeCode !== server.runtimeCode, true);
+      check.eq('second ephemeral has no config dir', sameRootEphemeral.instanceDir, null);
+    } finally {
+      await sameRootEphemeral.stop();
+    }
 
     const staleConfigDir = await mkdtemp(join(tmpdir(), 'mirador-stale-'));
     try {
       await (await import('node:fs/promises')).mkdir(join(staleConfigDir, 'run'), { recursive: true });
-      await writeFile(join(staleConfigDir, 'run', 'stale1234.toml'), `code = "stale1234"\npid = 999999\nstarted_unix = 1\nroot = "/tmp"\nconfig_id = "root-x"\nconfig_dir = "/tmp/x"\nlock_path = "${join(staleConfigDir, 'run', 'locks', 'gone.lock').replaceAll('\\', '\\\\')}"\nmain_origin = "http://127.0.0.1:1"\nmain_port = 1\nsettings_origin = ""\n`);
+      await writeFile(join(staleConfigDir, 'run', 'stale1234.toml'), `code = "stale1234"\nkind = "ephemeral"\npid = 999999\nstarted_unix = 1\nversion = "test"\nroot = "/tmp"\nlock_path = "${join(staleConfigDir, 'run', 'locks', 'gone.lock').replaceAll('\\', '\\\\')}"\nmain_origin = "http://127.0.0.1:1"\nmain_port = 1\nsettings_origin = ""\n`);
       await writeFile(join(staleConfigDir, 'run', 'stale1234.toml.tmp'), 'partial');
+      await writeFile(join(staleConfigDir, 'run', 'stale1234.link.toml'), 'hash = "stale"\nexpires_unix = 1\n');
+      await writeFile(join(staleConfigDir, 'run', 'stale1234.link.lock'), '');
       const staleList = spawnSync(server.binary, ['instances'], {
         env: { ...process.env, MIRADOR_CONFIG_DIR: staleConfigDir },
         encoding: 'utf8',
@@ -358,14 +454,17 @@ export default async function run(check) {
         extraArgs: ['--profile', 'second'],
       });
       try {
-        check.eq('two instances share base config but use separate instance dirs', multiA.instanceDir !== multiB.instanceDir && multiA.runtimeCode !== multiB.runtimeCode, true);
+        check.eq('concurrent instances have distinct runtime codes', multiA.runtimeCode !== multiB.runtimeCode, true);
+        check.eq('first concurrent instance starts ephemeral', multiA.instanceKind, 'ephemeral');
+        check.eq('second concurrent instance starts with profile', multiB.instanceKind, 'profile');
+        check.eq('first ephemeral instance has no config dir', multiA.instanceDir, null);
         const bothInstances = spawnSync(server.binary, ['instances'], {
           env: { ...process.env, MIRADOR_CONFIG_DIR: multiConfigDir },
           encoding: 'utf8',
         });
         check.includes('instances lists first concurrent instance', bothInstances.stdout, multiA.runtimeCode);
         check.includes('instances lists second concurrent instance', bothInstances.stdout, multiB.runtimeCode);
-        check.includes('instances distinguishes both instance dirs', bothInstances.stdout, multiA.instanceDir);
+        check.includes('instances lists first ephemeral type', bothInstances.stdout, '临时');
         check.includes('instances lists second profile dir', bothInstances.stdout, multiB.instanceDir);
 
         const linkA = newSettingsLink(multiA);
@@ -402,7 +501,7 @@ export default async function run(check) {
           const form = new FormData();
           for (const [key, value] of Object.entries({
             csrf: token, host: '127.0.0.1', port: String(srv.port), port_tries: '0',
-            html_port: '', settings_port: '', root: srv.root, max_preview: '20M',
+            html_port: '', settings_port: '', root: srv.root, profile_name: 'multi-a', max_preview: '20M',
             export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
             security_level: '0', trusted: 'on', action: 'save', ...overrides,
           })) form.append(key, value);
@@ -418,6 +517,9 @@ export default async function run(check) {
           }), redirect: 'manual',
         });
         check.eq('first instance saves shared plugin revision', saveA.status, 303);
+        refreshServerRecord(multiA);
+        check.eq('first ephemeral save promotes to profile', multiA.instanceKind, 'profile');
+        check.eq('promoted first profile dir created', multiA.instanceDir, await realpath(join(multiConfigDir, 'instances', 'multi-a')));
         const sharedPlugins = await readFile(join(multiConfigDir, 'plugins.toml'), 'utf8');
         check.includes('first instance writes shared formatter path', sharedPlugins, pathA);
         const saveB = await fetch(`${multiB.settingsUrl}/settings?__mirador=settings`, {
@@ -448,13 +550,14 @@ export default async function run(check) {
         check.eq('first concurrent instance restarts independently', restartA.status, 303);
         await sleep(700);
         check.eq('first concurrent instance answers after restart', await waitHttp(`${multiA.url}/`, 8000), true);
+        refreshServerRecord(multiA);
         const stillB = await fetchText(`${multiB.url}/`);
         check.eq('second concurrent instance keeps serving during first restart', stillB.status, 200);
         const afterRestartInstances = spawnSync(server.binary, ['instances'], {
           env: { ...process.env, MIRADOR_CONFIG_DIR: multiConfigDir },
           encoding: 'utf8',
         });
-        check.includes('restarted instance keeps same config id', afterRestartInstances.stdout, multiA.instanceDir);
+        check.includes('restarted instance keeps promoted profile dir', afterRestartInstances.stdout, multiA.instanceDir);
         check.includes('second instance runtime record survives first restart', afterRestartInstances.stdout, multiB.runtimeCode);
         const stillSessionB = await fetchText(`${multiB.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: sessionB.cookie } });
         check.eq('second instance settings session survives first restart', stillSessionB.status, 200);
@@ -466,11 +569,255 @@ export default async function run(check) {
       await rm(multiConfigDir, { recursive: true, force: true }).catch(() => {});
     }
 
+    const sharedConfigDir = await mkdtemp(join(tmpdir(), 'mirador-shared-'));
+    try {
+      const ephA = await startServer({ root: join(FIXTURES, 'settings/root'), mode: 'trusted', configDir: sharedConfigDir });
+      const ephB = await startServer({ root: join(FIXTURES, 'settings/root'), mode: 'trusted', configDir: sharedConfigDir });
+      try {
+        check.eq('two ephemeral instances share one root', ephA.instanceKind === 'ephemeral' && ephB.instanceKind === 'ephemeral', true);
+        check.eq('two ephemeral instances get distinct codes', ephA.runtimeCode !== ephB.runtimeCode, true);
+        check.eq('ephemeral startup creates no instances dir', existsSync(join(sharedConfigDir, 'instances')), false);
+        const ephLink = newSettingsLink(ephA);
+        check.eq('ephemeral settings link lives under run', existsSync(join(sharedConfigDir, 'run', `${ephA.runtimeCode}.link.toml`)), true);
+        const ephOpen = await openSettingsLink(ephLink);
+        check.eq('ephemeral settings link opens', ephOpen.status, 303);
+        check.eq('ephemeral settings link leaves no instances dir', existsSync(join(sharedConfigDir, 'instances')), false);
+        const ephList = spawnSync(server.binary, ['instances'], {
+          env: { ...process.env, MIRADOR_CONFIG_DIR: sharedConfigDir },
+          encoding: 'utf8',
+        });
+        check.eq('instances command lists both ephemerals', ephList.stdout.includes(ephA.runtimeCode) && ephList.stdout.includes(ephB.runtimeCode), true);
+        check.eq('instances command marks both as ephemeral', (ephList.stdout.match(/临时/g) || []).length >= 2, true);
+        const sessionA = await openSettingsLink(newSettingsLink(ephA));
+        const sessionB = await openSettingsLink(newSettingsLink(ephB));
+        const pageA = await fetchText(`${ephA.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: sessionA.cookie } });
+        const pageB = await fetchText(`${ephB.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: sessionB.cookie } });
+        const tokenA2 = (/name="csrf" value="([^"]+)"/.exec(pageA.text) || [])[1] || '';
+        const tokenB2 = (/name="csrf" value="([^"]+)"/.exec(pageB.text) || [])[1] || '';
+        const raceForm = (srv, token, root) => {
+          const form = new FormData();
+          for (const [key, value] of Object.entries({
+            csrf: token, host: '127.0.0.1', port: String(srv.port), port_tries: '0',
+            html_port: '', settings_port: '', root, profile_name: 'race', max_preview: '2K',
+            export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
+            security_level: '0', trusted: 'on', action: 'save',
+          })) form.append(key, value);
+          return form;
+        };
+        const [raceA, raceB] = await Promise.all([
+          fetch(`${ephA.settingsUrl}/settings?__mirador=settings`, { method: 'POST', headers: { cookie: sessionA.cookie }, body: raceForm(ephA, tokenA2, ephA.root), redirect: 'manual' }),
+          fetch(`${ephB.settingsUrl}/settings?__mirador=settings`, { method: 'POST', headers: { cookie: sessionB.cookie }, body: raceForm(ephB, tokenB2, ephB.root), redirect: 'manual' }),
+        ]);
+        check.eq('concurrent profile creation allows only one winner', [raceA.status, raceB.status].sort((a, b) => a - b).join(','), '303,409');
+        const raceConfig = await readFile(join(await realpath(sharedConfigDir), 'instances', 'race', 'settings.toml'), 'utf8');
+        check.includes('concurrent profile creation writes settings once', raceConfig, 'max_preview = "2K"');
+        const instanceEntries = await readdir(join(await realpath(sharedConfigDir), 'instances'));
+        check.eq('concurrent profile creation leaves no staging dir', instanceEntries.some((name) => name.startsWith('.staging-')), false);
+      } finally {
+        await ephA.stop();
+        await ephB.stop();
+      }
+      check.eq('ephemeral runtime link is removed on exit', existsSync(join(sharedConfigDir, 'run', `${ephA.runtimeCode}.link.toml`)), false);
+
+      const blockedConfigDir = await mkdtemp(join(tmpdir(), 'mirador-blocked-instances-'));
+      try {
+        await writeFile(join(blockedConfigDir, 'instances'), 'not a directory');
+        const blockedServer = await startServer({ root: join(FIXTURES, 'settings/root'), mode: 'trusted', configDir: blockedConfigDir });
+        try {
+          const blockedSession = await openSettingsLink(newSettingsLink(blockedServer));
+          const blockedPage = await fetchText(`${blockedServer.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: blockedSession.cookie } });
+          const blockedToken = (/name="csrf" value="([^"]+)"/.exec(blockedPage.text) || [])[1] || '';
+          const blockedForm = new FormData();
+          for (const [key, value] of Object.entries({
+            csrf: blockedToken, host: '127.0.0.1', port: String(blockedServer.port), port_tries: '0',
+            html_port: '', settings_port: '', root: blockedServer.root, profile_name: 'blocked',
+            max_preview: '20M', export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
+            security_level: '0', trusted: 'on', action: 'save',
+          })) blockedForm.append(key, value);
+          const blockedSave = await fetch(`${blockedServer.settingsUrl}/settings?__mirador=settings`, {
+            method: 'POST', headers: { cookie: blockedSession.cookie }, body: blockedForm, redirect: 'manual',
+          });
+          check.eq('ephemeral save reports profile dir creation failure', blockedSave.status, 500);
+          check.includes('profile dir failure explains cause in Chinese', await blockedSave.text(), '创建 profile 暂存目录失败');
+          refreshServerRecord(blockedServer);
+          check.eq('failed profile creation keeps instance ephemeral', blockedServer.instanceKind, 'ephemeral');
+          check.eq('failed profile creation keeps session usable', (await fetchText(`${blockedServer.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: blockedSession.cookie } })).status, 200);
+        } finally {
+          await blockedServer.stop();
+        }
+      } finally {
+        await rm(blockedConfigDir, { recursive: true, force: true }).catch(() => {});
+      }
+
+      const unwritableProfileConfig = await mkdtemp(join(tmpdir(), 'mirador-unwritable-profile-'));
+      try {
+        await mkdir(join(unwritableProfileConfig, 'instances', 'locked'), { recursive: true });
+        await mkdir(join(unwritableProfileConfig, 'instances', 'locked', 'settings.toml.lock'));
+        const lockedProfile = await startServer({
+          root: join(FIXTURES, 'settings/root'), mode: 'trusted', configDir: unwritableProfileConfig,
+          extraArgs: ['--profile', 'locked'],
+        });
+        try {
+          const lockedSession = await openSettingsLink(newSettingsLink(lockedProfile));
+          const lockedPage = await fetchText(`${lockedProfile.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: lockedSession.cookie } });
+          const lockedToken = (/name="csrf" value="([^"]+)"/.exec(lockedPage.text) || [])[1] || '';
+          const lockedForm = new FormData();
+          for (const [key, value] of Object.entries({
+            csrf: lockedToken, host: '127.0.0.1', port: String(lockedProfile.port), port_tries: '0',
+            html_port: '', settings_port: '', root: lockedProfile.root,
+            max_preview: '20M', export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
+            security_level: '0', trusted: 'on', action: 'save',
+          })) lockedForm.append(key, value);
+          const lockedSave = await fetch(`${lockedProfile.settingsUrl}/settings?__mirador=settings`, {
+            method: 'POST', headers: { cookie: lockedSession.cookie }, body: lockedForm, redirect: 'manual',
+          });
+          check.eq('profile save reports settings lock failure', lockedSave.status, 500);
+          check.includes('profile save failure explains cause in Chinese', await lockedSave.text(), '保存设置失败');
+          check.eq('profile session remains usable after failed save', (await fetchText(`${lockedProfile.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: lockedSession.cookie } })).status, 200);
+        } finally {
+          await lockedProfile.stop();
+        }
+      } finally {
+        await rm(unwritableProfileConfig, { recursive: true, force: true }).catch(() => {});
+      }
+
+      const profA = await startServer({
+        root: join(FIXTURES, 'settings/root'), mode: 'trusted', configDir: sharedConfigDir,
+        extraArgs: ['--profile', 'shared'],
+      });
+      const profB = await startServer({
+        root: join(FIXTURES, 'plugins/root'), mode: 'trusted', configDir: sharedConfigDir,
+        extraArgs: ['--profile', 'shared'],
+      });
+      try {
+        check.eq('two instances may share one profile', profA.instanceKind === 'profile' && profB.instanceKind === 'profile', true);
+        check.eq('shared profile uses one config dir', profA.instanceDir === profB.instanceDir && profA.instanceDir === join(await realpath(sharedConfigDir), 'instances', 'shared'), true);
+        check.eq('shared profile instances get distinct codes', profA.runtimeCode !== profB.runtimeCode, true);
+        const sharedList = spawnSync(server.binary, ['instances'], {
+          env: { ...process.env, MIRADOR_CONFIG_DIR: sharedConfigDir },
+          encoding: 'utf8',
+        });
+        check.eq('instances lists both shared profile instances', sharedList.stdout.includes(profA.runtimeCode) && sharedList.stdout.includes(profB.runtimeCode), true);
+        const sharedLinkA = newSettingsLink(profA);
+        const sharedToken = new URL(sharedLinkA).searchParams.get('access') || '';
+        const sharedLinkB = `${profB.settingsUrl}/settings?__mirador=settings&access=${sharedToken}`;
+        const sessA = await openSettingsLink(sharedLinkA);
+        const sessB = await openSettingsLink(sharedLinkB);
+        check.eq('shared profile sessions open independently', sessA.status === 303 && sessB.status === 303, true);
+        const pageA = await fetchText(`${profA.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: sessA.cookie } });
+        const pageB = await fetchText(`${profB.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: sessB.cookie } });
+        check.includes('shared profile settings page notes sharing', pageA.text, '共享 profile');
+        check.includes('shared profile second instance page works', pageB.text, 'settings-config-banner');
+        const tokenA = (/name="csrf" value="([^"]+)"/.exec(pageA.text) || [])[1] || '';
+        const sharedForm = new FormData();
+        for (const [key, value] of Object.entries({
+          csrf: tokenA, host: '127.0.0.1', port: String(profA.port), port_tries: '0',
+          html_port: '', settings_port: '', root: profA.root, max_preview: '3K',
+          export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
+          security_level: '0', trusted: 'on', action: 'save',
+        })) sharedForm.append(key, value);
+        const sharedSave = await fetch(`${profA.settingsUrl}/settings?__mirador=settings`, {
+          method: 'POST', headers: { cookie: sessA.cookie }, body: sharedForm, redirect: 'manual',
+        });
+        check.eq('shared profile instance saves settings', sharedSave.status, 303);
+        const sharedConfig = await readFile(join(sharedConfigDir, 'instances', 'shared', 'settings.toml'), 'utf8');
+        check.includes('shared profile settings written', sharedConfig, 'max_preview = "3K"');
+        const staleB = await fetchText(`${profB.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: sessB.cookie } });
+        check.eq('other shared profile instance keeps startup snapshot', staleB.status, 200);
+        check.eq('other shared profile instance still uses old snapshot', staleB.text.includes('value="3K"'), false);
+        const tokenB = (/name="csrf" value="([^"]+)"/.exec(pageB.text) || [])[1] || '';
+        const sharedFormB = new FormData();
+        for (const [key, value] of Object.entries({
+          csrf: tokenB, host: '127.0.0.1', port: String(profB.port), port_tries: '0',
+          html_port: '', settings_port: '', root: profB.root, max_preview: '5K',
+          export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
+          security_level: '0', trusted: 'on', action: 'save',
+        })) sharedFormB.append(key, value);
+        const sharedFormA2 = new FormData();
+        for (const [key, value] of Object.entries({
+          csrf: tokenA, host: '127.0.0.1', port: String(profA.port), port_tries: '0',
+          html_port: '', settings_port: '', root: profA.root, max_preview: '4K',
+          export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
+          security_level: '0', trusted: 'on', action: 'save',
+        })) sharedFormA2.append(key, value);
+        const [concurrentSaveA, concurrentSaveB] = await Promise.all([
+          fetch(`${profA.settingsUrl}/settings?__mirador=settings`, { method: 'POST', headers: { cookie: sessA.cookie }, body: sharedFormA2, redirect: 'manual' }),
+          fetch(`${profB.settingsUrl}/settings?__mirador=settings`, { method: 'POST', headers: { cookie: sessB.cookie }, body: sharedFormB, redirect: 'manual' }),
+        ]);
+        check.eq('concurrent shared profile saves both succeed', concurrentSaveA.status === 303 && concurrentSaveB.status === 303, true);
+        const sharedConfigAfterRace = await readFile(join(await realpath(sharedConfigDir), 'instances', 'shared', 'settings.toml'), 'utf8');
+        check.eq('concurrent shared profile saves keep a complete file', sharedConfigAfterRace.includes('max_preview = "4K"') || sharedConfigAfterRace.includes('max_preview = "5K"'), true);
+      } finally {
+        await profA.stop();
+        await profB.stop();
+      }
+    } finally {
+      await rm(sharedConfigDir, { recursive: true, force: true }).catch(() => {});
+    }
+
+    const modalConfigDir = await mkdtemp(join(tmpdir(), 'mirador-profile-dialog-'));
+    const modalServer = await startServer({
+      root: join(FIXTURES, 'settings/root'),
+      mode: 'trusted',
+      configDir: modalConfigDir,
+    });
+    try {
+      const modalPage = await browser.openPage();
+      try {
+        await modalPage.goto(newSettingsLink(modalServer));
+        check.eq('ephemeral settings page opens for profile dialog test', await modalPage.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
+        check.eq('profile dialog starts closed', await modalPage.evaluate(`document.getElementById('settings-profile-dialog')?.open === false`), true);
+        await mkdir(join(modalConfigDir, 'instances', 'taken'), { recursive: true });
+        await modalPage.evaluate(`document.querySelector('button[value="save"]').click()`);
+        check.eq('save button opens profile dialog', await modalPage.waitFor(`document.getElementById('settings-profile-dialog')?.open === true`, 2000), true);
+        check.eq('profile dialog confirm label for save', await modalPage.evaluate(`document.getElementById('settings-profile-confirm')?.textContent`), '创建并保存');
+        check.eq('profile dialog blocks submit until confirmed', await modalPage.evaluate(`location.search.includes('saved=1')`), false);
+        await modalPage.evaluate(`(() => { const input = document.getElementById('settings-profile-input'); input.value = 'taken'; input.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('settings-profile-confirm').click(); })()`);
+        check.eq('duplicate profile precheck shows error inside dialog', await modalPage.waitFor(`document.getElementById('settings-profile-error')?.textContent.includes('profile 已存在：taken') && document.getElementById('settings-profile-error')?.hidden === false`, 3000), true);
+        check.eq('duplicate profile precheck keeps dialog open', await modalPage.evaluate(`document.getElementById('settings-profile-dialog')?.open === true && location.search === '?__mirador=settings'`), true);
+        check.eq('duplicate profile precheck opens no settings sections', await modalPage.evaluate(`document.querySelectorAll('#settings-page details[open]').length`), 0);
+        await modalPage.evaluate(`(() => {
+          const originalFetch = window.fetch.bind(window);
+          window.fetch = (input, init) => String(input).includes('check_profile')
+            ? Promise.reject(new Error('skip precheck'))
+            : originalFetch(input, init);
+          const input = document.getElementById('settings-profile-input');
+          input.value = 'taken';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          document.getElementById('settings-profile-confirm').click();
+        })()`);
+        check.eq('server duplicate fallback reopens dialog with error', await modalPage.waitFor(`document.getElementById('settings-profile-dialog')?.open === true && document.getElementById('settings-profile-error')?.textContent.includes('profile 已存在：taken') && location.search === '?__mirador=settings'`, 5000), true);
+        check.eq('server duplicate fallback keeps sections collapsed', await modalPage.evaluate(`document.querySelectorAll('#settings-page details[open]').length`), 0);
+        await modalPage.evaluate(`document.getElementById('settings-profile-cancel').click()`);
+        check.eq('cancel closes profile dialog', await modalPage.evaluate(`document.getElementById('settings-profile-dialog')?.open === false`), true);
+        check.eq('cancel creates no profile directory', existsSync(join(modalConfigDir, 'instances', 'browser-profile')), false);
+        await modalPage.evaluate(`document.querySelector('button[value="restart"]').click()`);
+        check.eq('restart button opens profile dialog', await modalPage.waitFor(`document.getElementById('settings-profile-dialog')?.open === true`, 2000), true);
+        check.eq('profile dialog confirm label for restart', await modalPage.evaluate(`document.getElementById('settings-profile-confirm')?.textContent`), '创建并重启');
+        await modalPage.evaluate(`(() => { document.getElementById('settings-profile-input').value = 'bad/name'; document.getElementById('settings-profile-confirm').click(); })()`);
+        check.eq('invalid profile name keeps dialog open', await modalPage.evaluate(`document.getElementById('settings-profile-dialog')?.open === true`), true);
+        check.includes('invalid profile name shows client error', await modalPage.evaluate(`document.getElementById('settings-profile-error')?.textContent || ''`), '只能包含字母');
+        await modalPage.evaluate(`document.getElementById('settings-profile-cancel').click()`);
+        await modalPage.evaluate(`document.querySelector('button[value="save"]').click()`);
+        await modalPage.waitFor(`document.getElementById('settings-profile-dialog')?.open === true`, 2000);
+        await modalPage.evaluate(`(() => { const input = document.getElementById('settings-profile-input'); input.value = 'browser-profile'; input.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('settings-profile-confirm').click(); })()`);
+        check.eq('confirmed profile save redirects to clean saved page', await modalPage.waitFor(`location.search === '?__mirador=settings' && document.getElementById('settings-page') !== null && document.getElementById('settings-profile-dialog') === null && document.body.innerText.includes('设置已保存')`, 5000), true);
+        check.eq('browser profile dialog creates profile dir', existsSync(join(await realpath(modalConfigDir), 'instances', 'browser-profile', 'settings.toml')), true);
+        check.eq('profile dialog disappears after promotion', await modalPage.evaluate(`document.getElementById('settings-profile-dialog') === null`), true);
+      } finally {
+        await modalPage.close();
+      }
+    } finally {
+      await modalServer.stop();
+      await rm(modalConfigDir, { recursive: true, force: true }).catch(() => {});
+    }
+
     await page.goto(`${server.url}/`);
     await sleep(250);
     await page.goto(cleanUrl);
     const afterLeave = await page.html();
     check.eq('leaving settings page invalidates session', afterLeave.includes('id="settings-page"'), false);
+    check.includes('leaving settings page shows clear expired message', afterLeave, '设置会话已失效或尚未通过设置链接打开');
 
     if (hasCommand('openssl')) {
       const dir = await mkdtemp(join(tmpdir(), 'mirador-settings-tls-'));
@@ -557,6 +904,55 @@ export default async function run(check) {
           req.on('timeout', () => { req.destroy(); resolve(false); });
         });
         check.eq('server restarted with https settings origin', tlsUp, true);
+
+        const ephemeralTlsConfig = await mkdtemp(join(tmpdir(), 'mirador-ephemeral-tls-'));
+        const ephemeralTls = await startServer({
+          root: join(FIXTURES, 'settings/root'),
+          mode: 'trusted',
+          configDir: ephemeralTlsConfig,
+        });
+        try {
+          const ephSession = await openSettingsLink(newSettingsLink(ephemeralTls));
+          check.eq('ephemeral tls test opens settings session', ephSession.status, 303);
+          const ephPage = await fetchText(`${ephemeralTls.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: ephSession.cookie } });
+          const ephToken = (/name="csrf" value="([^"]+)"/.exec(ephPage.text) || [])[1] || '';
+          const ephForm = new FormData();
+          for (const [key, value] of Object.entries({
+            csrf: ephToken, host: '127.0.0.1', port: String(ephemeralTls.port), port_tries: '0',
+            html_port: '', settings_port: '', root: ephemeralTls.root, profile_name: 'promoted-tls',
+            max_preview: '20M', export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
+            security_level: '0', trusted: 'on', action: 'save',
+          })) ephForm.append(key, value);
+          ephForm.append('tls_cert_file', new Blob([await readFile(certPath)], { type: 'application/x-pem-file' }), 'cert.pem');
+          ephForm.append('tls_key_file', new Blob([await readFile(keyPath)], { type: 'application/x-pem-file' }), 'key.pem');
+          const badPortForm = new FormData();
+          for (const [key, value] of Object.entries({
+            csrf: ephToken, host: '127.0.0.1', port: String(ephemeralTls.port), port_tries: '0',
+            html_port: String(ephemeralTls.port), settings_port: '', root: ephemeralTls.root,
+            profile_name: 'promoted-tls', max_preview: '20M', export_max_bytes: '50M',
+            export_max_pages: '200', export_max_depth: '16', security_level: '0', trusted: 'on', action: 'save',
+          })) badPortForm.append(key, value);
+          badPortForm.append('tls_cert_file', new Blob([await readFile(certPath)], { type: 'application/x-pem-file' }), 'cert.pem');
+          badPortForm.append('tls_key_file', new Blob([await readFile(keyPath)], { type: 'application/x-pem-file' }), 'key.pem');
+          const preflightTls = await fetch(`${ephemeralTls.settingsUrl}/settings?__mirador=settings`, {
+            method: 'POST', headers: { cookie: ephSession.cookie }, body: badPortForm, redirect: 'manual',
+          });
+          check.eq('tls save rejects conflicting port before writing profile', preflightTls.status, 400);
+          check.eq('failed port preflight writes no profile tls', existsSync(join(ephemeralTlsConfig, 'instances', 'promoted-tls')), false);
+          const ephSave = await fetch(`${ephemeralTls.settingsUrl}/settings?__mirador=settings`, {
+            method: 'POST', headers: { cookie: ephSession.cookie }, body: ephForm, redirect: 'manual',
+          });
+          check.eq('ephemeral tls save promotes profile', ephSave.status, 303);
+          const promotedDir = join(await realpath(ephemeralTlsConfig), 'instances', 'promoted-tls');
+          const promotedSettings = await readFile(join(promotedDir, 'settings.toml'), 'utf8');
+          check.includes('promoted profile settings stores final tls cert path', promotedSettings, join(promotedDir, 'tls', 'cert.pem'));
+          check.excludes('promoted profile settings omits staging tls path', promotedSettings, '.staging-');
+          const promotedTlsFiles = await readdir(join(promotedDir, 'tls'));
+          check.eq('promoted profile keeps uploaded tls files', promotedTlsFiles.includes('cert.pem') && promotedTlsFiles.includes('key.pem'), true);
+        } finally {
+          await ephemeralTls.stop();
+          await rm(ephemeralTlsConfig, { recursive: true, force: true }).catch(() => {});
+        }
       } finally {
         await rm(dir, { recursive: true, force: true });
       }

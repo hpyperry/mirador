@@ -88,8 +88,15 @@ function collectChunk(chunk: HTMLElement): SourceLine[] {
   return lines;
 }
 
-function buildModel(): SourceModel {
-  const chunks = Array.from(document.querySelectorAll<HTMLElement>('.source-chunk'));
+function activeSourceWrap(): HTMLElement | null {
+  return (
+    document.querySelector<HTMLElement>('.source-wrap:not([hidden])') ||
+    document.querySelector<HTMLElement>('.source-wrap')
+  );
+}
+
+function buildModel(wrap: HTMLElement): SourceModel {
+  const chunks = Array.from(wrap.querySelectorAll<HTMLElement>('.source-chunk'));
   if (chunks.length > 0) {
     const collected = chunks
       .map((chunk) => ({
@@ -97,14 +104,11 @@ function buildModel(): SourceModel {
         lines: collectChunk(chunk),
       }))
       .sort((a, b) => a.start - b.start);
-    const reported = Number.parseInt(
-      document.querySelector<HTMLElement>('.source-chunked')?.getAttribute('data-source-lines') ?? '',
-      10,
-    ) || 0;
+    const reported = Number.parseInt(wrap.getAttribute('data-source-lines') ?? '', 10) || 0;
     const total = Math.max(reported, ...collected.map((chunk) => chunk.start + chunk.lines.length));
     return { total, chunks: collected };
   }
-  const code = document.querySelector<HTMLElement>('.source .code code');
+  const code = wrap.querySelector<HTMLElement>('.source .code code');
   const lines = code ? collectRuns(code) : [];
   return { total: lines.length, chunks: [{ start: 0, lines }] };
 }
@@ -112,9 +116,10 @@ function buildModel(): SourceModel {
 export function mountMinimap(): void {
   const card = document.querySelector<HTMLElement>('.content-card');
   const main = card?.parentElement;
-  const sourceWrap = document.querySelector<HTMLElement>('.source-wrap');
-  const code = document.querySelector<HTMLElement>('.source .code code, .source-chunk .code code');
+  const sourceWrap = activeSourceWrap();
+  const code = sourceWrap?.querySelector<HTMLElement>('.source .code code, .source-chunk .code code');
   if (!card || !main || !sourceWrap || sourceWrap.hasAttribute('data-source-lite') || !code) return;
+  let activeWrap = sourceWrap;
 
   const host = document.createElement('div');
   host.className = 'minimap';
@@ -352,7 +357,7 @@ export function mountMinimap(): void {
     const nextDpr = Math.max(1, window.devicePixelRatio || 1);
     const dprChanged = nextDpr !== dpr;
     dpr = nextDpr;
-    const codeElement = document.querySelector<HTMLElement>('.source .code code, .source-chunk .code code');
+    const codeElement = activeWrap.querySelector<HTMLElement>('.source .code code, .source-chunk .code code');
     const lineHeight = codeElement ? Number.parseFloat(getComputedStyle(codeElement).lineHeight) : 21;
     editorLineHeight = Number.isFinite(lineHeight) && lineHeight > 0 ? lineHeight : 21;
     const bodyTop = Math.round(cardTop + card!.clientTop + headHeight);
@@ -398,7 +403,7 @@ export function mountMinimap(): void {
     if (allDirty) {
       allDirty = false;
       dirtyChunks.clear();
-      model = buildModel();
+      model = buildModel(activeWrap);
       tiles.clear();
       render();
       return;
@@ -520,19 +525,22 @@ export function mountMinimap(): void {
   window.addEventListener('resize', scheduleLayout);
   const schemeQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
   const onSchemeChange = (): void => {
-    model = buildModel();
+    model = buildModel(activeWrap);
     tiles.clear();
     render();
   };
   schemeQuery?.addEventListener('change', onSchemeChange);
+  let resizeObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(scheduleLayout);
-    observer.observe(card);
-    observer.observe(sourceWrap);
+    resizeObserver = new ResizeObserver(scheduleLayout);
+    resizeObserver.observe(card);
+    resizeObserver.observe(activeWrap);
   }
+  let colorObserver: MutationObserver | null = null;
+  let themeObserver: MutationObserver | null = null;
   if (typeof MutationObserver === 'function') {
-    const themeObserver = new MutationObserver(() => {
-      model = buildModel();
+    themeObserver = new MutationObserver(() => {
+      model = buildModel(activeWrap);
       tiles.clear();
       render();
     });
@@ -540,7 +548,7 @@ export function mountMinimap(): void {
       attributes: true,
       attributeFilter: ['data-theme', 'data-theme-mode'],
     });
-    const colorObserver = new MutationObserver((mutations) => {
+    colorObserver = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
         const target = mutation.target.nodeType === Node.ELEMENT_NODE
           ? (mutation.target as HTMLElement)
@@ -554,8 +562,25 @@ export function mountMinimap(): void {
       window.clearTimeout(colorTimer);
       colorTimer = window.setTimeout(refreshColors, COLOR_REFRESH_MS);
     });
-    colorObserver.observe(sourceWrap, { subtree: true, childList: true, characterData: true });
+    colorObserver.observe(activeWrap, { subtree: true, childList: true, characterData: true });
   }
+  document.addEventListener('mirador:source-format-change', () => {
+    const next = activeSourceWrap();
+    if (!next) return;
+    if (next !== activeWrap) {
+      resizeObserver?.unobserve(activeWrap);
+      resizeObserver?.observe(next);
+      colorObserver?.disconnect();
+      colorObserver?.observe(next, { subtree: true, childList: true, characterData: true });
+      activeWrap = next;
+    }
+    allDirty = false;
+    dirtyChunks.clear();
+    model = buildModel(activeWrap);
+    tiles.clear();
+    scheduleLayout();
+    render();
+  });
 
   // Paint the empty panel with the page, then build the full line model and
   // first tile on the next frame. Building synchronously delayed the whole
@@ -565,7 +590,7 @@ export function mountMinimap(): void {
   // source text, then build the line model and first tile.
   window.requestAnimationFrame(() => {
     window.requestAnimationFrame(() => {
-      model = buildModel();
+      model = buildModel(activeWrap);
       layout();
     });
   });

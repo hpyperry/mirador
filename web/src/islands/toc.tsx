@@ -139,13 +139,15 @@ function Toc({ headings, inlineNav, rail }: TocProps) {
   const [pinned, setPinned] = useState(false);
   const [tip, setTip] = useState<Tip | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const ticksRef = useRef<HTMLDivElement>(null);
   const islandListRef = useRef<HTMLElement>(null);
   const pendingSelectRef = useRef<{ id: string; top: number } | null>(null);
 
-  function close(): void {
+  function close(restoreFocus = false): void {
     setPinned(false);
     setTip(null);
+    if (restoreFocus) triggerRef.current?.focus();
   }
 
   function select(id: string): void {
@@ -250,11 +252,11 @@ function Toc({ headings, inlineNav, rail }: TocProps) {
   useLayoutEffect(() => {
     if (!pinned) return;
     function onKey(event: KeyboardEvent): void {
-      if (event.key === 'Escape') close();
+      if (event.key === 'Escape') close(true);
     }
     function onPointer(event: MouseEvent): void {
       const target = event.target as Element | null;
-      if (!target?.closest('.toc-rail')) close();
+      if (!target?.closest('.toc-rail')) close(true);
     }
     document.addEventListener('keydown', onKey);
     document.addEventListener('click', onPointer);
@@ -323,6 +325,7 @@ function Toc({ headings, inlineNav, rail }: TocProps) {
         </button>
       </div>
       <button
+        ref={triggerRef}
         class="toc-rail-btn"
         type="button"
         aria-label="本页目录"
@@ -358,7 +361,7 @@ function Toc({ headings, inlineNav, rail }: TocProps) {
       {pinned && (
         <div class="toc-pop" ref={panelRef}>
           <div class="toc-pop-head">
-            <button class="toc-close" type="button" aria-label="收起本页目录" onClick={close}>
+            <button class="toc-close" type="button" aria-label="收起本页目录" onClick={() => close(true)}>
               <Icon name="chevrons-right" />
             </button>
           </div>
