@@ -32,8 +32,8 @@ use walkdir::WalkDir;
 use crate::archive::{self, ArchiveRequest, ArchiveStore, Extracted};
 use crate::assets::{
     APP_CSS, APP_JS, FORMATWORKER_CORE_JS, FORMATWORKER_JAVA_JS, HIGHLIGHT_CSS, HIGHLIGHT_JS,
-    HLWORKER_JS, MARKDOWN_CSS, MATERIAL_SYMBOLS_FONT, ROBOTO_ITALIC, ROBOTO_MONO, ROBOTO_NORMAL,
-    TREE_SITTER_JAVA_WASM, WEB_TREE_SITTER_WASM,
+    HLWORKER_JS, MARKDOWN_CSS, MATERIAL_SYMBOLS_FONT, MATERIAL_SYMBOLS_UI_FONT, ROBOTO_ITALIC,
+    ROBOTO_MONO, ROBOTO_NORMAL, TREE_SITTER_JAVA_WASM, WEB_TREE_SITTER_WASM,
 };
 use crate::cli::Cli;
 use crate::encoding;
@@ -474,6 +474,10 @@ pub fn app(state: AppState) -> Router {
             "/_assets/material-symbols-rounded.woff2",
             get(asset_material_symbols),
         )
+        .route(
+            "/_assets/material-symbols-rounded-ui.woff2",
+            get(asset_material_symbols_ui),
+        )
         .fallback(handle)
         .with_state(state.clone())
         .layer(middleware::from_fn_with_state(state, log_request))
@@ -505,6 +509,10 @@ pub fn settings_app(state: AppState) -> Router {
         .route(
             "/_assets/material-symbols-rounded.woff2",
             get(settings_asset_material_symbols),
+        )
+        .route(
+            "/_assets/material-symbols-rounded-ui.woff2",
+            get(settings_asset_material_symbols_ui),
         )
         .fallback(settings_not_found)
         .with_state(state.clone())
@@ -570,6 +578,16 @@ async fn settings_asset_roboto_mono(Query(query): Query<HashMap<String, String>>
 async fn settings_asset_material_symbols(Query(query): Query<HashMap<String, String>>) -> Response {
     if internal_marker(&query) == Some("asset") {
         asset_response(MATERIAL_SYMBOLS_FONT, "font/woff2")
+    } else {
+        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
+    }
+}
+
+async fn settings_asset_material_symbols_ui(
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if internal_marker(&query) == Some("asset") {
+        asset_response(MATERIAL_SYMBOLS_UI_FONT, "font/woff2")
     } else {
         plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
     }
@@ -917,6 +935,25 @@ async fn asset_material_symbols(
         headers,
         query,
         MATERIAL_SYMBOLS_FONT,
+        "font/woff2",
+    )
+    .await
+}
+
+async fn asset_material_symbols_ui(
+    State(state): State<AppState>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    asset_or_file(
+        state,
+        method,
+        uri,
+        headers,
+        query,
+        MATERIAL_SYMBOLS_UI_FONT,
         "font/woff2",
     )
     .await
@@ -4167,6 +4204,22 @@ async fn render_settings_page(
     settings_document(state, status, body, false).await
 }
 
+fn font_preloads(version: &str) -> String {
+    [
+        "roboto-latin-wght-normal.woff2",
+        "roboto-latin-wght-italic.woff2",
+        "roboto-mono-latin-wght-normal.woff2",
+        "material-symbols-rounded-ui.woff2",
+    ]
+    .iter()
+    .map(|name| {
+        format!(
+            "<link rel=\"preload\" href=\"/_assets/{name}?__mirador=asset&v={version}\" as=\"font\" type=\"font/woff2\" crossorigin>"
+        )
+    })
+    .collect::<String>()
+}
+
 async fn settings_document(
     state: &AppState,
     status: StatusCode,
@@ -4177,6 +4230,7 @@ async fn settings_document(
     let version = crate::assets::asset_version();
     let html = format!(
         "<!doctype html><html lang=\"zh-CN\" class=\"no-js settings-standalone-html\" data-palette=\"tide\"><head><meta charset=\"utf-8\">\
+         {font_preloads}\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <meta name=\"robots\" content=\"noindex,nofollow\">\
          <title>设置 · mirador</title>\
@@ -4186,7 +4240,8 @@ async fn settings_document(
          <script nonce=\"{nonce}\" src=\"/_assets/app.js?__mirador=asset&v={version}\" defer></script>\
          </head><body class=\"settings-standalone-body\" data-page=\"settings\" data-islands=\"settings\">\
          <main class=\"settings-standalone-main\">{body}</main></body></html>",
-        body = body
+        body = body,
+        font_preloads = font_preloads(version)
     );
     let length = html.len();
     let mut builder = Response::builder()
@@ -6320,6 +6375,12 @@ fn icon(name: &str) -> &'static str {
         "more" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"more_vert\" aria-hidden=\"true\"></span>"
         }
+        "more-horiz" => {
+            "<span class=\"icon material-symbols-rounded\" data-icon=\"more_horiz\" aria-hidden=\"true\"></span>"
+        }
+        "info" => {
+            "<span class=\"icon material-symbols-rounded\" data-icon=\"info\" aria-hidden=\"true\"></span>"
+        }
         "home" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"home\" aria-hidden=\"true\"></span>"
         }
@@ -6737,13 +6798,25 @@ fn island_head_html(
     } else {
         String::new()
     };
+    let meta_attr = if meta.is_empty() {
+        ""
+    } else {
+        " data-has-meta=\"1\""
+    };
     Some(format!(
-        "<div class=\"island-head\"><div class=\"island-actions\">{actions_html}</div>\
+        "<div class=\"island-head\"{meta_attr}><div class=\"island-actions\">{actions_html}</div>\
          <div class=\"more-menu island-more\"><button class=\"icon-btn more-btn\" type=\"button\" \
-         aria-label=\"更多\" data-tip=\"更多\" aria-expanded=\"false\">{more}</button>\
+         aria-label=\"更多\" data-tip=\"更多\" aria-expanded=\"false\">{more}\
+         <span class=\"more-label\">更多</span></button>\
          <div class=\"more-panel\" hidden><div class=\"page-actions\"></div></div></div>\
-         <div class=\"island-meta\">{meta_html}</div>{find_panel}</div>",
-        more = icon("more")
+         <div class=\"island-meta\">{meta_html}</div>\
+         <div class=\"more-menu island-meta-menu\"><button class=\"icon-btn more-btn meta-btn\" type=\"button\" \
+         aria-label=\"文件信息\" data-tip=\"信息\" aria-expanded=\"false\">{info}\
+         <span class=\"more-label\">信息</span></button>\
+         <div class=\"more-panel meta-panel\" hidden><div class=\"meta-panel-body\"></div></div></div>\
+         {find_panel}</div>",
+        more = icon("more-horiz"),
+        info = icon("info")
     ))
 }
 
@@ -6985,9 +7058,7 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
         }
     }
     islands.push("totop");
-    if page.kind != PageKind::Source || source_lite {
-        islands.push("scrollbar");
-    }
+    islands.push("scrollbar");
     if is_doc || page.kind == PageKind::Source {
         islands.push("filetools");
     }
@@ -7023,7 +7094,7 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
             let code = escape_html(&runtime.instance.code);
             format!(
                 "<footer class=\"app-foot\" data-instance-code=\"{code}\" title=\"在服务器执行 mirador settings-link {code} 生成设置链接\">\
-                 <span>实例运行码</span><code>{code}</code></footer>"
+                 <span>运行码</span><code>{code}</code></footer>"
             )
         })
         .unwrap_or_default();
@@ -7055,10 +7126,12 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
     };
     let html = format!(
         "<!doctype html><html lang=\"zh-CN\" class=\"no-js\" data-palette=\"tide\"><head><meta charset=\"utf-8\">\
+         {font_preloads}\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <meta name=\"description\" content=\"mirador：单文件、零外部请求的离线只读目录与工作区浏览服务器\">\
          <title>{title} · mirador</title>\
-         <script nonce=\"{nonce}\">(function(){{try{{var d=document.documentElement;\
+         <script nonce=\"{nonce}\">(function(){{var d=document.documentElement;\
+         d.classList.remove('no-js');d.classList.add('js');try{{\
          var t=localStorage.getItem('mirador-theme');\
          if(t==='light'||t==='dark'){{d.dataset.theme=t;d.dataset.themeMode=t;}}\
          else if(t==='system'){{d.dataset.themeMode='system';}}\
@@ -7117,6 +7190,7 @@ async fn html_page(state: &AppState, status: StatusCode, page: Page, is_head: bo
         title = escape_html(&page.title),
         nonce = nonce,
         version = version,
+        font_preloads = font_preloads(version),
         highlight_css = highlight_css,
         highlight_js = highlight_js,
         source_lite_attr = if source_lite {
@@ -10669,6 +10743,7 @@ mod tests {
             ("roboto-latin-wght-italic.woff2", 30_000),
             ("roboto-mono-latin-wght-normal.woff2", 20_000),
             ("material-symbols-rounded.woff2", 4_000_000),
+            ("material-symbols-rounded-ui.woff2", 20_000),
         ] {
             let path = format!("/_assets/{name}?__mirador=asset");
             let (status, headers, body) = call(app.clone(), Method::GET, &path).await;
@@ -10709,6 +10784,7 @@ mod tests {
             "roboto-latin-wght-italic.woff2",
             "roboto-mono-latin-wght-normal.woff2",
             "material-symbols-rounded.woff2",
+            "material-symbols-rounded-ui.woff2",
         ] {
             assert!(
                 css.contains(&format!("/_assets/{name}?__mirador=asset&v={version}")),
@@ -10780,6 +10856,20 @@ mod tests {
         assert!(!html.contains("favicon."));
         assert!(html.contains("class=\"icon-btn brand\""));
         assert!(html.contains("data-icon=\"home\""));
+        for name in [
+            "roboto-latin-wght-normal.woff2",
+            "roboto-latin-wght-italic.woff2",
+            "roboto-mono-latin-wght-normal.woff2",
+            "material-symbols-rounded-ui.woff2",
+        ] {
+            assert!(
+                html.contains(&format!(
+                    "rel=\"preload\" href=\"/_assets/{name}?__mirador=asset&v={}\" as=\"font\" type=\"font/woff2\" crossorigin",
+                    crate::assets::asset_version()
+                )),
+                "missing preload for {name}"
+            );
+        }
         assert!(html.contains(&format!(
             "__mirador=asset&v={}",
             crate::assets::asset_version()

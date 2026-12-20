@@ -12,13 +12,26 @@ export default async function run(check) {
     check.eq('media viewer opens on image click', await page.waitFor(`document.querySelector('dialog.media-viewer')?.open === true`, 3000), true);
     check.eq('media viewer shows image', await page.evaluate(`document.querySelector('dialog.media-viewer img') !== null`), true);
     check.eq('media viewer playlist counter shows position', await page.evaluate(`document.querySelector('.media-count')?.textContent.replace(/\s+/g, ' ').trim()`), '2 / 4');
+    check.eq('playlist toolbar marks nav layout', await page.evaluate(`document.querySelector('.media-toolbar')?.classList.contains('has-nav')`), true);
+    const navBefore = await page.evaluate(`(() => {
+      const pos = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width)]; };
+      return { prev: pos('[data-media="prev"]'), next: pos('[data-media="next"]'), name: pos('.media-name') };
+    })()`);
     await page.evaluate(`document.querySelector('button[data-media="next"]').click()`);
     check.eq('next switches to audio media', await page.waitFor(`document.querySelector('dialog.media-viewer .media-audio') !== null`, 2000), true);
+    const navAfter = await page.evaluate(`(() => {
+      const pos = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width)]; };
+      return { prev: pos('[data-media="prev"]'), next: pos('[data-media="next"]'), name: pos('.media-name') };
+    })()`);
+    check.eq('playlist nav stays fixed when media name and actions change', JSON.stringify(navBefore), JSON.stringify(navAfter));
     await page.evaluate(`document.querySelector('button[data-media="prev"]').click()`);
     check.eq('prev returns to image media', await page.waitFor(`document.querySelector('dialog.media-viewer img') !== null`, 2000), true);
     const close = await page.evaluate(`(() => { const b = document.querySelector('dialog.media-viewer .media-close, dialog.media-viewer [data-media-close], dialog.media-viewer button[aria-label*="关闭"]'); if (b) b.click(); return Boolean(b); })()`);
     check.eq('media viewer has close button', close, true);
     check.eq('media viewer closes', await page.waitFor(`document.querySelector('dialog.media-viewer')?.open !== true`, 2000), true);
+    await page.evaluate(`document.querySelector('.dir-row[data-media="video"] .meta-time').click()`);
+    check.eq('media row metadata opens row preview', await page.waitFor(`document.querySelector('dialog.media-viewer')?.open === true && document.querySelector('dialog.media-viewer .media-video') !== null`, 2000), true);
+    await page.evaluate(`document.querySelector('dialog.media-viewer button[aria-label*="关闭"]')?.click()`);
     await page.goto(`${server.url}/demo.md`);
     check.eq('markdown image zoom link present', await page.evaluate(`document.querySelector('.markdown-body a.zoom img') !== null`), true);
     const pdf = await fetch(`${server.url}/sample.pdf`);

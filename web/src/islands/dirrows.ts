@@ -48,6 +48,58 @@ function saveDirectoryPosition(): void {
   saveReturnTarget({ dir: window.location.pathname, y: Math.round(card.scrollTop) });
 }
 
+/// The filename is the only link in a directory row. Tapping the icon,
+/// metadata or blank space should follow it as well, except for row actions
+/// and media rows (which open the preview viewer from the whole row).
+function mountRowNavigation(): void {
+  let pressedRow: HTMLElement | null = null;
+  let pressX = 0;
+  let pressY = 0;
+  let clearTimer = 0;
+  const clearPressed = (): void => {
+    window.clearTimeout(clearTimer);
+    pressedRow?.classList.remove('is-pressed');
+    pressedRow = null;
+  };
+  // 点击行会立即导航：提示保持到页面卸载或短暂延时后再撤掉，
+  // 这样触屏按压不会出现“亮一下又灭”的闪烁。
+  const releasePressed = (): void => {
+    window.clearTimeout(clearTimer);
+    clearTimer = window.setTimeout(clearPressed, 450);
+  };
+  document.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    const target = event.target as Element | null;
+    const row = target?.closest<HTMLElement>('.dir-row');
+    if (!row || target?.closest('.row-actions')) return;
+    clearPressed();
+    pressX = event.clientX;
+    pressY = event.clientY;
+    row.classList.add('is-pressed');
+    pressedRow = row;
+  }, { passive: true });
+  document.addEventListener('pointermove', (event) => {
+    if (!pressedRow) return;
+    if (Math.abs(event.clientX - pressX) > 8 || Math.abs(event.clientY - pressY) > 8) clearPressed();
+  }, { passive: true });
+  document.addEventListener('pointerup', releasePressed, { passive: true });
+  document.addEventListener('pointercancel', clearPressed, { passive: true });
+  window.addEventListener('pagehide', clearPressed, { passive: true });
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const target = event.target as Element | null;
+    const row = target?.closest<HTMLElement>('.dir-row');
+    if (!row || row.dataset.media) return;
+    if (target?.closest('a, button, summary, input, select, textarea, label, [role="button"], .row-actions, .more-panel')) return;
+    const link = row.querySelector<HTMLAnchorElement>('a.nm[href]');
+    if (!link) return;
+    const selection = window.getSelection?.();
+    if (selection && selection.toString().trim().length > 0) return;
+    link.click();
+  });
+}
+
 interface RowState {
   actions: HTMLElement;
   more: HTMLElement;
@@ -145,6 +197,7 @@ function mountDirSort(): void {
 
 export function mountDirRows(): void {
   mountDirSort();
+  mountRowNavigation();
   applyReturnTarget(takeReturnTarget());
   for (const link of document.querySelectorAll<HTMLAnchorElement>('.dir-row[data-file] a[href]')) {
     link.addEventListener('click', saveDirectoryPosition);

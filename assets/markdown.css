@@ -316,12 +316,12 @@ a:hover {
 	text-decoration: underline;
 }
 
-a:focus,
-input:focus,
-select:focus,
-textarea:focus {
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
 	outline: 1px solid -webkit-focus-ring-color;
-	outline-offset: -1px;
+	outline-offset: 2px;
 }
 
 p {

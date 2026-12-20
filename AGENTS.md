@@ -164,12 +164,12 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
    `--read-width + 32px + TOC 宽度` 并居中。常驻 TOC 岛的“回到顶部”在岛内；
    细轨模式全局回顶按钮右移 46px，其他宽度保持右下。TOC 岛挂载时只播放约 240ms
    的 `toc-island-in` 淡入，两列轨道首帧就存在。阅读行最大 1200px。
-   **≥901px** 固定顶栏与主岛：`.content-card` 作为滚动容器，页面 body 不滚动。
+   全宽度固定顶栏与主岛：`.content-card` 作为滚动容器，页面 body 不滚动（窄屏同样使用主岛内部滚动与 `overscroll-behavior-y: none`）。
    顶栏最左是 home 首页图标与导航、居中文件名、全局搜索与主题；不使用自定义品牌标与 favicon；面包屑左对齐放在顶栏与主岛之间
    的缝隙，长路径换行时缝隙自然增高。文件信息右对齐、操作左对齐，固定在主岛顶部
    sticky 栏；窄屏先收「更多」再隐藏文件信息。目录页列表限宽 1100px 居中，文件
-   预览页铺满并做 240ms 淡入。顶栏、主岛、TOC 岛间距统一 24px。
-   TOC 岛与主岛同高，目录列表在岛内滚动；**≤900px** 保留普通文档滚动。
+   预览页铺满且首帧直接显示，不做整卡淡入。顶栏、主岛、TOC 岛间距统一 24px。
+   TOC 岛与主岛同高，目录列表在岛内滚动；**≤900px** 保留移动布局但不再切回整页滚动。
    全站导航是默认收起的浮层（桌面浮岛 / 移动抽屉），不占用正文列。改布局后跑浏览器探针。
 6. **目录 `rel` 带尾斜杠**：`list_dir` 入口会 `trim_end_matches('/')`；新增目录页逻辑
    注意不要拼出 `//` 或把 `/sub/` 的上级算成 `/sub/`。
@@ -286,6 +286,11 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     URL 必须带 `?__mirador=asset&v=<hash>`，字体返回 `font/woff2`；`app.css` 的
     `@font-face` 用 `__MIRADOR_ASSET_VERSION__` 占位符，由 `assets::app_css()` 注入
     版本（源码用 `https://mirador.invalid` 占位主机避免 esbuild 尝试打包字体）。
+    常用图标另用 `material-symbols-rounded-ui.woff2` 子集（由
+    `tools/build-assets/subset-material-symbols.py` 生成，覆盖 `app.css` 的 UI
+    `data-icon` 列表与 `meta-chip`），Roboto 正体/斜体、Roboto Mono 与图标子集都在
+    页面 `<head>` 预载，首页加载时一次取齐；新增图标名时同步重新生成子集并更新
+    `app.css` 选择器，未收录名称回退全量字体。
     界面图标统一用 `.icon.material-symbols-rounded[data-icon]` + `::before` 连字
     （保持按钮 `textContent` 干净），服务端 `src/server.rs::icon()` 与
     `web/src/icons.tsx` 只做旧名→Symbols 名映射；目录文件类型按后缀/文件名显示
@@ -393,7 +398,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 - **文件夹打包下载**：只在可信根且非 `--safe` 时显示；临时 zip 放系统临时目录，
   下载结束/中断后删除，token 绑定目录、单次、10 分钟过期；跳过软链接。
 - **目录页**：列表限宽 1100px 居中，目录行操作常驻、固定两槽位，超出收进「更多」；
-  不要再渲染「目录」「项目数」文字。文件页铺满并有 240ms 淡入。文件行带
+  不要再渲染「目录」「项目数」文字。文件页铺满且首帧直接显示，不做整卡淡入。文件行带
   `data-file`；文件页面包屑保持普通目录 URL，点面包屑时用 `sessionStorage` 记录
   来源文件，目录页 `dirrows` 岛滚动到该行并短暂高亮；后退时恢复 `scrollTop`。
 - **搜索结果行**：整条 `.hit` 是链接；Markdown 内容行到渲染页 `#L<n>`，文件标题
