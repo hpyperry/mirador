@@ -13,12 +13,14 @@ export default async function run(check) {
     check.eq('media viewer shows image', await page.evaluate(`document.querySelector('dialog.media-viewer img') !== null`), true);
     check.eq('media viewer playlist counter shows position', await page.evaluate(`document.querySelector('.media-count')?.textContent.replace(/\s+/g, ' ').trim()`), '2 / 4');
     check.eq('playlist toolbar marks nav layout', await page.evaluate(`document.querySelector('.media-toolbar')?.classList.contains('has-nav')`), true);
+    check.eq('media viewer open animation settles', await page.waitFor(`(() => { const d = document.querySelector('dialog.media-viewer'); return d && d.getAnimations({ subtree: true }).every((a) => a.playState === 'finished'); })()`, 2000), true);
     const navBefore = await page.evaluate(`(() => {
       const pos = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width)]; };
       return { prev: pos('[data-media="prev"]'), next: pos('[data-media="next"]'), name: pos('.media-name') };
     })()`);
     await page.evaluate(`document.querySelector('button[data-media="next"]').click()`);
     check.eq('next switches to audio media', await page.waitFor(`document.querySelector('dialog.media-viewer .media-audio') !== null`, 2000), true);
+    await page.waitFor(`(() => { const d = document.querySelector('dialog.media-viewer'); return d && d.getAnimations({ subtree: true }).every((a) => a.playState === 'finished'); })()`, 2000);
     const navAfter = await page.evaluate(`(() => {
       const pos = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width)]; };
       return { prev: pos('[data-media="prev"]'), next: pos('[data-media="next"]'), name: pos('.media-name') };
