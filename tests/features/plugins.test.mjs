@@ -61,7 +61,8 @@ timeout_ms = 5000
     check.eq('settings renders java plugin switch', await page.evaluate(`document.querySelector('input[name="plugin:format-prettier-java"]')?.checked === true`), true);
     check.includes('settings lists syntax highlight plugin', settingsHtml, '语法高亮');
     check.includes('source page loads bundled highlight assets', (await fetchText(`${server.url}/demo.rs`)).text, '/_assets/highlight.js');
-    check.includes('settings lists detected system formatter', settingsHtml, '系统工具 · rustfmt');
+    check.includes('settings lists detected system formatter', settingsHtml, '系统工具 · 外部能力');
+    check.includes('settings lists rustfmt plugin card', settingsHtml, 'data-plugin-id="format-system-rustfmt"');
     check.includes('settings lists external manifest plugin', settingsHtml, 'Fake Formatter');
     check.includes('settings reports broken manifest diagnostic', settingsHtml, '解析失败');
     check.includes('settings reports unavailable plugin reason', settingsHtml, '找不到插件命令');
@@ -71,24 +72,22 @@ timeout_ms = 5000
     check.includes('settings groups content plugins', settingsHtml, '内容与预览');
     check.includes('settings groups formatters', settingsHtml, '格式化器');
     check.eq('formatter cards do not show provider count chip', await page.evaluate(`Array.from(document.querySelectorAll('.plugin-card')).every((card) => !/个格式化器/.test(card.textContent || ''))`), true);
-    check.eq('prettier card describes handled file types', await page.evaluate(`(() => {
-      const card = Array.from(document.querySelectorAll('.plugin-card')).find((node) => node.querySelector('.plugin-id')?.textContent === 'format-prettier');
-      const text = card?.querySelector('.plugin-desc')?.textContent || '';
+    check.eq('prettier card tooltip describes handled file types', await page.evaluate(`(() => {
+      const card = document.querySelector('.plugin-card[data-plugin-id="format-prettier"]');
+      const text = card?.querySelector('.fmt-card-title .fmt-card-info')?.getAttribute('data-tip') || '';
       return text.includes('JSON') && text.includes('TypeScript') && text.includes('Markdown') && text.includes('.editorconfig') && text.includes('.env');
     })()`), true);
     check.eq('system formatter cards describe handled languages and extensions', await page.evaluate(`(() => {
-      const desc = (id) => Array.from(document.querySelectorAll('.plugin-card')).find((node) => node.querySelector('.plugin-id')?.textContent === id)?.querySelector('.plugin-desc')?.textContent || '';
+      const desc = (id) => document.querySelector('.plugin-card[data-plugin-id="' + id + '"] .fmt-card-title .fmt-card-info')?.getAttribute('data-tip') || '';
       return desc('format-system-biome').includes('JavaScript') && desc('format-system-biome').includes('JSON/JSONC') &&
         desc('format-system-clang-format').includes('Java') && desc('format-system-clang-format').includes('.proto') &&
         desc('format-system-rustfmt').includes('.rs') && desc('format-system-ruff').includes('.py');
     })()`), true);
+    check.eq('formatter capabilities live in info tooltip not visible body', await page.evaluate(`document.querySelectorAll('.plugin-card.fmt-card .plugin-desc').length === 0 && document.querySelectorAll('.plugin-card.fmt-card .fmt-card-title .fmt-card-info[data-tip]').length > 0`), true);
     check.eq('settings renders plugin switch checked', await page.evaluate(`document.querySelector('input[name="plugin:format-prettier"]')?.checked === true`), true);
     check.eq('settings sections are collapsible details', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure').length`), 5);
     check.eq('settings sections start collapsed', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure[open]').length`), 0);
-    check.eq('settings summary shows help tooltip instead of metadata', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure > summary .settings-help[data-tip]').length`), 5);
-    check.includes('settings service help contains current values', settingsHtml, '当前值：监听范围 仅本机（127.0.0.1:');
-    await page.evaluate(`document.querySelector('#settings-page details.settings-disclosure .settings-help').click()`);
-    check.eq('settings help click does not toggle section', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure[open]').length`), 0);
+    check.eq('settings summaries omit question help icons', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure > summary .settings-help[data-tip]').length`), 0);
     await page.evaluate(`document.querySelector('#settings-plugins > summary').click()`);
     check.eq('settings plugin section expands', await page.evaluate(`document.getElementById('settings-plugins')?.open === true`), true);
     check.eq('plugin capability groups are nested disclosures', await page.evaluate(`(() => {
@@ -109,6 +108,32 @@ timeout_ms = 5000
     await page.evaluate(`document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config')?.querySelector('summary')?.click()`);
     check.eq('formatter path config expands inside plugin card', await page.evaluate(`document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config')?.open === true`), true);
     await page.evaluate(`document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config')?.querySelector('summary')?.click()`);
+    await page.evaluate(`document.querySelectorAll('#settings-plugins details.plugin-group')[2].open = true`);
+    await page.evaluate(`(() => { const details = document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config'); if (details) details.open = true; })()`);
+    check.eq('expanded formatter path config keeps small typography', await page.evaluate(`(() => {
+      const body = document.querySelector('input[name="formatter_path_biome"]')?.closest('.plugin-config-body');
+      const label = body?.querySelector('.settings-field > span');
+      const input = body?.querySelector('.path-picker-input');
+      const help = body?.querySelector('.settings-path');
+      const px = (el) => parseFloat(getComputedStyle(el).fontSize);
+      return px(label) <= 12 && px(input) <= 12 && px(help) <= 11;
+    })()`), true);
+    await page.evaluate(`(() => { const details = document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config'); if (details) details.open = false; })()`);
+    check.eq('all formatter titles match capability group title size', await page.evaluate(`(() => { const size = (el) => getComputedStyle(el).fontSize; const group = size(document.querySelector('#settings-plugins .plugin-group-title')); const title = size(document.querySelector('.plugin-card.fmt-card .fmt-card-title .plugin-name')); const pathTitle = size(document.querySelector('.plugin-card.fmt-card .plugin-config-label')); const alertTitle = size(document.querySelector('.plugin-card.fmt-card .fmt-card-alert-title')); return group === '14px' && title === group && pathTitle === group && alertTitle === group; })()`), true);
+    await page.evaluate(`document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info')?.focus()`);
+    await sleep(180);
+    check.eq('formatter info tooltip is not clipped by card', await page.evaluate(`(() => {
+      const help = document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info');
+      const card = help?.closest('.plugin-card');
+      if (!help || !card) return false;
+      const cardStyle = getComputedStyle(card);
+      const tip = getComputedStyle(help, '::after');
+      return cardStyle.overflow === 'visible' &&
+        tip.visibility === 'visible' && tip.opacity === '1' && tip.boxShadow === 'none' &&
+        tip.whiteSpace === 'normal' && parseFloat(tip.maxWidth) <= 420 &&
+        parseFloat(tip.height) > 40 && (tip.content || '').includes('JavaScript');
+    })()`), true);
+    await page.evaluate(`document.activeElement?.blur?.()`);
     check.includes('settings shows plugin dependency chips', settingsHtml, 'plugin-deps');
     check.eq('export plugin card lists markdown and html dependencies with help', await page.evaluate(`(() => {
       const card = Array.from(document.querySelectorAll('.plugin-card')).find((node) => node.querySelector('.plugin-id')?.textContent === 'ext-export');
@@ -297,8 +322,9 @@ core-fs = false
       check.eq('enabled formatter without executable shows ineffective state', await page4.evaluate(`(() => {
         const card = document.querySelector('input[name="formatter_path_ruff"]')?.closest('.plugin-card');
         const text = card?.textContent || '';
-        return text.includes('未生效') && text.includes('没有找到可执行文件');
+        return text.includes('未生效') && text.includes('找不到可执行文件') && text.includes('尚未配置有效的执行路径');
       })()`), true);
+      check.eq('formatter status pill sits next to plugin name', await page4.evaluate(`(() => { const card = document.querySelector('input[name="formatter_path_ruff"]')?.closest('.plugin-card'); return Boolean(card?.querySelector('.fmt-card-title .plugin-config-state')) && card?.querySelector('details.plugin-config summary .plugin-config-state') === null; })()`), true);
       await page4.evaluate(`(() => {
         const input = document.querySelector('input[name="formatter_path_biome"]');
         const details = input.closest('details.plugin-config');

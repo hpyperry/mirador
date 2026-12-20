@@ -3765,6 +3765,7 @@ fn plugin_card_html(
     overrides: &std::collections::BTreeMap<String, bool>,
     providers: &std::collections::BTreeMap<String, Vec<&crate::plugin::PluginRecord>>,
     formatter_paths: &BTreeMap<String, String>,
+    formatter_style: bool,
 ) -> String {
     let descriptor = &record.descriptor;
     let core = descriptor.kind == crate::plugin::PluginKind::Core;
@@ -3893,6 +3894,11 @@ fn plugin_card_html(
             tip = escape_html(&tip)
         )
     };
+    let control_label = if formatter_style {
+        if checked { "已启用" } else { "已停用" }
+    } else {
+        "启用"
+    };
     let control = if core {
         format!(
             "<span class=\"plugin-locked\">{}始终启用</span>",
@@ -3902,10 +3908,11 @@ fn plugin_card_html(
         format!(
             "<label class=\"plugin-toggle\"><input type=\"checkbox\" name=\"plugin:{id}\"{checked} \
              aria-label=\"启用插件 {name}\"><span class=\"plugin-switch\" aria-hidden=\"true\"></span>\
-             <span class=\"plugin-toggle-label\">启用</span></label>",
+             <span class=\"plugin-toggle-label\">{control_label}</span></label>",
             id = escape_html(&descriptor.id),
             checked = if checked { " checked" } else { "" },
-            name = escape_html(&descriptor.name)
+            name = escape_html(&descriptor.name),
+            control_label = control_label
         )
     };
     let path_config = system_command
@@ -3916,6 +3923,104 @@ fn plugin_card_html(
     } else {
         " plugin-card-expandable"
     };
+    if formatter_style {
+        let title = system_command.unwrap_or(descriptor.name.as_str());
+        let subtitle = if system_command.is_some() {
+            format!("系统工具 · {}", descriptor.kind.label())
+        } else if descriptor.kind == crate::plugin::PluginKind::Builtin {
+            "内置 · 格式化器".to_string()
+        } else {
+            format!("外部插件 · {}", descriptor.kind.label())
+        };
+        let icon_name = if system_command.is_some() {
+            "terminal"
+        } else {
+            "code"
+        };
+        let description = if system_command.is_some() {
+            let base = descriptor.description.trim().trim_end_matches('。');
+            if base.is_empty() {
+                format!("用于 {title} 代码格式化。")
+            } else {
+                format!("{base}，用于代码格式化和规范检查。")
+            }
+        } else if descriptor.id == "format-prettier" {
+            format!(
+                "处理前端、样式与配置文件；{}",
+                descriptor.description.trim().trim_end_matches('。')
+            )
+        } else if descriptor.description.trim().is_empty() {
+            format!("用于 {title} 代码格式化。")
+        } else {
+            descriptor.description.clone()
+        };
+        let raw_reason = record
+            .reason
+            .clone()
+            .unwrap_or_else(|| record.status.label().to_string());
+        let alert = if !record.active && record.status != crate::plugin::PluginStatus::Disabled {
+            let (alert_title, alert_detail) = if let Some(command) = system_command {
+                if raw_reason.contains("找不到可执行文件") {
+                    (
+                        "找不到可执行文件".to_string(),
+                        format!("系统无法找到 {command}，请检查可执行文件路径配置。"),
+                    )
+                } else if raw_reason.contains("可执行文件") {
+                    ("可执行文件不可用".to_string(), raw_reason.clone())
+                } else {
+                    (record.status.label().to_string(), raw_reason.clone())
+                }
+            } else {
+                (record.status.label().to_string(), raw_reason.clone())
+            };
+            format!(
+                "<div class=\"fmt-card-alert\"><span class=\"fmt-card-alert-icon\">{icon}</span>\
+                 <div class=\"fmt-card-alert-copy\"><div class=\"fmt-card-alert-title\">{alert_title}</div>\
+                 <p class=\"fmt-card-alert-detail plugin-reason\">{alert_detail}</p></div></div>",
+                icon = icon("error"),
+                alert_title = escape_html(&alert_title),
+                alert_detail = escape_html(&alert_detail)
+            )
+        } else {
+            String::new()
+        };
+        let (state_class, state_label) = if record.status == crate::plugin::PluginStatus::Disabled {
+            ("is-muted", "已禁用")
+        } else if record.active {
+            ("is-active", "已生效")
+        } else {
+            ("is-inactive", "未生效")
+        };
+        let alert_body = if alert.is_empty() {
+            String::new()
+        } else {
+            format!("<div class=\"fmt-card-body\">{alert}</div>")
+        };
+        return format!(
+            "<div class=\"plugin-card fmt-card{core_class}{expandable_class}\" data-plugin-id=\"{id}\"><div class=\"fmt-card-head\">\
+             <div class=\"fmt-card-head-main\"><span class=\"fmt-card-icon\">{icon}</span>\
+             <div class=\"fmt-card-heading\"><div class=\"fmt-card-title\"><span class=\"plugin-name\">{title}</span>\
+             <span class=\"plugin-config-state {state_class}\">{state_label}</span>\
+             <span class=\"fmt-card-info\" tabindex=\"0\" role=\"note\" aria-label=\"{description}\" data-tip=\"{description}\">{info_icon}</span></div>\
+             <span class=\"plugin-chip plugin-kind\">{subtitle}</span></div></div>\
+             <div class=\"fmt-card-side\">{control}</div></div>\
+             <div class=\"fmt-card-divider\"></div>{alert_body}{path_config}\
+             <code class=\"plugin-id\">{id}</code></div>",
+            core_class = if core { " is-core" } else { "" },
+            expandable_class = expandable_class,
+            id = escape_html(&descriptor.id),
+            icon = icon(icon_name),
+            title = escape_html(title),
+            subtitle = escape_html(&subtitle),
+            state_class = state_class,
+            state_label = state_label,
+            description = escape_html(&description),
+            info_icon = icon("info"),
+            control = control,
+            alert_body = alert_body,
+            path_config = path_config
+        );
+    }
     format!(
         "<div class=\"plugin-card{core_class}{expandable_class}\"><div class=\"plugin-card-row\">\
          <div class=\"plugin-card-main\">\
@@ -3959,83 +4064,46 @@ fn plugin_path_config_html(
             "PATH 探测"
         }
     });
-    let (state_class, state_label, summary_value, detail_html) = if record.active {
-        if let Some(path) = effective.as_deref() {
-            let source = source.unwrap_or("PATH 探测");
-            (
-                "is-active",
-                "已生效",
-                path.to_string(),
-                format!(
-                    "已生效路径：<code>{}</code>（{}）",
-                    escape_html(path),
-                    escape_html(source)
-                ),
-            )
-        } else {
-            (
-                "is-inactive",
-                "未生效",
-                "未找到可执行文件".to_string(),
-                "未生效：没有找到可执行文件；请填写下方路径或确认它在 PATH 中。".to_string(),
-            )
-        }
-    } else if record.status == crate::plugin::PluginStatus::Disabled {
-        (
-            "is-muted",
-            "已禁用",
-            if value.is_empty() {
-                "未配置".to_string()
-            } else {
-                value.to_string()
-            },
-            "已禁用：启用并保存重启后才会生效。".to_string(),
-        )
-    } else if let Some(path) = effective.as_deref() {
-        (
-            "is-inactive",
-            "未生效",
-            path.to_string(),
-            format!(
-                "未生效：可执行文件当前不可用：<code>{}</code>",
-                escape_html(path)
-            ),
-        )
-    } else {
-        (
-            "is-inactive",
-            "未生效",
-            if value.is_empty() {
-                "未找到可执行文件".to_string()
-            } else {
-                "配置路径不可用".to_string()
-            },
-            "未生效：没有找到可执行文件；请填写下方路径或确认它在 PATH 中。".to_string(),
-        )
-    };
     let placeholder = format!("/usr/local/bin/{command}");
     let open_attr = "";
+    let summary_text = if record.active {
+        if let Some(path) = effective.as_deref() {
+            let source = source.unwrap_or("PATH 探测");
+            format!("{path}（{source}）")
+        } else {
+            "尚未配置有效的执行路径".to_string()
+        }
+    } else if record.status == crate::plugin::PluginStatus::Disabled {
+        if value.is_empty() {
+            "尚未配置有效的执行路径".to_string()
+        } else {
+            value.to_string()
+        }
+    } else if let Some(path) = effective.as_deref() {
+        format!("{path}（不可用）")
+    } else if value.is_empty() {
+        "尚未配置有效的执行路径".to_string()
+    } else {
+        format!("{value}（不可用）")
+    };
     format!(
         "<details class=\"plugin-config\"{open_attr}><summary class=\"plugin-config-summary\">\
-         <span class=\"plugin-config-label\">路径配置</span>\
-         <span class=\"plugin-config-state {state_class}\">{state_label}</span>\
-         <span class=\"plugin-config-value\">{summary}</span>\
+         <span class=\"fmt-path-icon\">{folder_icon}</span>\
+         <span class=\"fmt-path-copy\"><span class=\"plugin-config-label\">可执行文件路径</span>\
+         <span class=\"plugin-config-value\" title=\"{summary}\">{summary}</span></span>\
          <span class=\"plugin-config-chevron\">{chevron}</span></summary>\
          <div class=\"plugin-config-body\">\
-         <p class=\"plugin-path-state {state_class}\">{detail}</p>\
-         <div class=\"settings-field\"><span>服务器可执行文件路径</span>\
+         <div class=\"settings-field\"><span>服务器上的工具路径</span>\
          <div class=\"path-picker\">\
          <input class=\"path-picker-input\" name=\"formatter_path_{command}\" value=\"{value}\" placeholder=\"{placeholder}\" autocomplete=\"off\" spellcheck=\"false\">\
          <label class=\"path-picker-button\" title=\"选择本机可执行文件上传\"><span class=\"path-picker-label\">选择文件</span>\
          <input class=\"path-picker-file\" type=\"file\" name=\"formatter_file_{command}\" aria-label=\"上传 {command} 可执行文件\"></label>\
          </div></div>\
-         <p class=\"settings-path\">可手动填写服务器绝对路径，或点击“选择文件”上传到全局配置目录 <code>tools/</code> 并自动填入路径；两者同时提供时上传文件优先。留空则按 PATH 探测，路径不可执行时自动回退 PATH 同名工具，再回落内置 Prettier。</p>\
+         <p class=\"settings-path\">填写服务器上的工具路径，或点击“选择文件”上传；上传的文件会保存到全局 <code>tools/</code> 目录并自动填入路径，优先于手动填写。留空时会从系统 PATH 自动查找同名工具；找不到或无法使用时改用内置 Prettier。</p>\
          </div></details>",
         open_attr = open_attr,
-        state_class = state_class,
-        state_label = state_label,
-        summary = escape_html(&summary_value),
-        detail = detail_html,
+        summary = escape_html(&summary_text),
+        folder_icon = icon("folder"),
         chevron = icon("chevron"),
         command = escape_html(command),
         value = escape_html(value),
@@ -4053,13 +4121,23 @@ fn plugin_group_html(
     providers: &std::collections::BTreeMap<String, Vec<&crate::plugin::PluginRecord>>,
     formatter_paths: &BTreeMap<String, String>,
     extra: &str,
+    formatter_style: bool,
 ) -> String {
     if records.is_empty() && extra.is_empty() {
         return String::new();
     }
     let cards = records
         .iter()
-        .map(|record| plugin_card_html(record, form, overrides, providers, formatter_paths))
+        .map(|record| {
+            plugin_card_html(
+                record,
+                form,
+                overrides,
+                providers,
+                formatter_paths,
+                formatter_style,
+            )
+        })
         .collect::<String>();
     let open_attr = "";
     format!(
@@ -4139,14 +4217,14 @@ fn plugin_summary_html(state: &AppState, form: Option<&HashMap<String, String>>)
             record.descriptor.kind != crate::plugin::PluginKind::Core && is_format_plugin(record)
         })
         .collect();
-    let dirs = if host.plugin_dirs.is_empty() {
+    let dirs_lines = if host.plugin_dirs.is_empty() {
         "（仅内置插件）".to_string()
     } else {
         host.plugin_dirs
             .iter()
-            .map(|dir| dir.display().to_string())
+            .map(|dir| escape_html(&dir.display().to_string()))
             .collect::<Vec<_>>()
-            .join("；")
+            .join("<br>")
     };
     let diagnostics = if host.diagnostics.is_empty() {
         String::new()
@@ -4179,6 +4257,7 @@ fn plugin_summary_html(state: &AppState, form: Option<&HashMap<String, String>>)
         &providers,
         &formatter_paths,
         "",
+        false,
     );
     let content_html = plugin_group_html(
         "内容与预览",
@@ -4189,6 +4268,7 @@ fn plugin_summary_html(state: &AppState, form: Option<&HashMap<String, String>>)
         &providers,
         &formatter_paths,
         "",
+        false,
     );
     let format_extra = format!(
         "<input type=\"hidden\" name=\"format_paths_form\" value=\"1\">\
@@ -4208,29 +4288,21 @@ fn plugin_summary_html(state: &AppState, form: Option<&HashMap<String, String>>)
         &providers,
         &formatter_paths,
         &format_extra,
-    );
-    let help_text = format!(
-        "共 {} 个插件，已启用 {} 个；未检测到 {} 个系统工具；清单与配置诊断 {} 条；插件目录：{}。",
-        host.records.len(),
-        host.records.iter().filter(|record| record.active).count(),
-        host.missing_system_tools.len(),
-        host.diagnostics.len(),
-        dirs
+        true,
     );
     let open_attr = "";
     format!(
         "<details class=\"settings-group settings-disclosure settings-plugins\" id=\"settings-plugins\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">插件与能力</span>\
          <span class=\"settings-summary-desc\">核心能力、内容与预览、格式化器的启用状态与开关</span></span>\
-         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{help}\" data-tip=\"{help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
          <p class=\"settings-path\">插件开关随设置一起写入，点击“保存”或“保存并重启”后生效；核心能力不可关闭。</p>\
          {core_html}{content_html}{format_html}\
-         <div class=\"plugin-footnote\"><p class=\"settings-path\">插件目录：{dirs}</p>{diagnostics}</div>\
+         <div class=\"plugin-footnote\"><p class=\"settings-path\">插件目录：<br>{dirs_lines}</p>{diagnostics}</div>\
          <input type=\"hidden\" name=\"plugins_form\" value=\"1\"></div></details>",
-        help = escape_html(&help_text),
         chevron = icon("chevron"),
-        dirs = escape_html(&dirs),
+        dirs_lines = dirs_lines,
         open_attr = open_attr
     )
 }
@@ -4592,48 +4664,6 @@ async fn render_settings_page(
     };
     let open_attr = "";
     let chevron = icon("chevron");
-    let html_port_info = if html_port.trim().is_empty() {
-        "自动".to_string()
-    } else {
-        html_port.clone()
-    };
-    let settings_port_info = if settings_port.trim().is_empty() {
-        "自动".to_string()
-    } else {
-        settings_port.clone()
-    };
-    let service_help = format!(
-        "当前值：监听范围 {}（{}:{}）；端口回退 {} 次；HTML 第二 origin 端口 {}；设置页端口 {}；根目录 {}。",
-        host_mode_label(&host),
-        host,
-        port,
-        port_tries,
-        html_port_info,
-        settings_port_info,
-        root
-    );
-    let content_help = format!(
-        "当前值：安全模式{}；预览上限 {}；搜索{}；当前根目录{}；安全级别 {}。",
-        if safe { "开启" } else { "关闭" },
-        max_preview,
-        if no_search { "关闭" } else { "开启" },
-        if trusted { "信任" } else { "不信任" },
-        security_level
-    );
-    let export_help = format!(
-        "当前值：导出资源上限 {}；最大页数 {}；最大深度 {}。",
-        export_max_bytes, export_max_pages, export_max_depth
-    );
-    let tls_help = format!(
-        "当前值：{}；{}；请求日志{}。",
-        current_tls,
-        if effective.tls_cert.is_some() {
-            "HTTPS 已配置，重启后生效"
-        } else {
-            "当前为 HTTP"
-        },
-        if verbose { "开启" } else { "关闭" }
-    );
     let instance_ctx = &runtime.instance;
     let profile_location = instance_ctx.profile_location();
     let host_local = selected(host == "127.0.0.1");
@@ -4890,7 +4920,7 @@ async fn render_settings_page(
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">服务</span>\
          <span class=\"settings-summary-desc\">监听地址、端口、HTML 第二 origin 与根目录</span></span>\
-         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{service_help}\" data-tip=\"{service_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
          <label class=\"settings-field\"><span>监听范围{mark_host}</span>\
          <select name=\"host\" required>\
@@ -4906,7 +4936,7 @@ async fn render_settings_page(
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">内容与预览</span>\
          <span class=\"settings-summary-desc\">安全模式、预览上限、搜索、Trust 与安全级别</span></span>\
-         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{content_help}\" data-tip=\"{content_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
          <label class=\"settings-check\"><input type=\"checkbox\" name=\"safe\"{safe}><span>安全模式（只预览 Markdown、图片与 HTML 源码）{mark_safe}</span></label>\
          <label class=\"settings-field\"><span>预览上限（max-preview）{mark_max_preview}</span>\
@@ -4922,7 +4952,7 @@ async fn render_settings_page(
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">导出</span>\
          <span class=\"settings-summary-desc\">单文件 HTML 与离线包资源上限、页数与深度</span></span>\
-         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{export_help}\" data-tip=\"{export_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
          <label class=\"settings-field\"><span>导出资源上限{mark_export_max_bytes}</span>\
          <input type=\"hidden\" name=\"export_max_bytes\" value=\"{export_max_bytes}\" data-label=\"导出资源上限\">\
@@ -4934,7 +4964,7 @@ async fn render_settings_page(
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">TLS 与诊断</span>\
          <span class=\"settings-summary-desc\">HTTPS 证书与私钥、移除 TLS、请求日志</span></span>\
-         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-help\" tabindex=\"0\" role=\"note\" aria-label=\"{tls_help}\" data-tip=\"{tls_help}\">?</span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
          <p class=\"settings-path\">{current_tls}</p>\
          <div class=\"settings-field\"><span>TLS 证书服务器路径{mark_tls_cert}</span><div class=\"path-picker\">\
@@ -4964,10 +4994,6 @@ async fn render_settings_page(
         html_port = escape_html(&html_port),
         settings_port = escape_html(&settings_port),
         root = escape_html(&root),
-        service_help = escape_html(&service_help),
-        content_help = escape_html(&content_help),
-        export_help = escape_html(&export_help),
-        tls_help = escape_html(&tls_help),
         max_preview = escape_html(&max_preview),
         max_preview_value = escape_html(&max_preview_value),
         max_unit_b = selected(max_preview_unit == "B"),
@@ -5055,10 +5081,9 @@ async fn render_settings_page(
              <div class=\"settings-config-meta\"><span class=\"settings-config-kind is-ephemeral\">临时实例</span>\
              <span class=\"settings-config-code\">运行码 <code>{code}</code></span></div></div>\
              <dl class=\"settings-config-rows\">\
-             <div class=\"settings-config-row\"><dt>配置来源</dt><dd><span class=\"settings-config-state is-pending\">内存（启动参数与默认值）</span></dd></div>\
-             <div class=\"settings-config-row\"><dt>配置文件</dt><dd><span class=\"settings-config-state is-pending\">首次保存时命名 profile</span></dd></div>\
+             <div class=\"settings-config-row\"><dt>配置来源</dt><dd><span class=\"settings-config-state is-pending\">内存</span></dd></div>\
+             <div class=\"settings-config-row\"><dt>配置文件</dt><dd><span class=\"settings-config-state is-pending\">无</span></dd></div>\
              </dl>\
-             <p class=\"settings-config-footnote\">临时实例只保存在内存，退出即丢失；保存时会要求填写 profile 名称并创建共享 profile。</p>\
              </section>",
             code = escape_html(&instance_ctx.code)
         ),
@@ -5066,7 +5091,7 @@ async fn render_settings_page(
     let shared_panel = format!(
         "<section class=\"settings-config-section settings-config-section-shared\">\
          <div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">全局共享配置</h2>\
-         <span class=\"settings-config-note\">所有实例共用</span></div>\
+         </div>\
          <dl class=\"settings-config-rows\">\
          <div class=\"settings-config-row\"><dt>插件与格式化器</dt><dd class=\"settings-config-path-row\">\
          <code class=\"settings-config-path\" id=\"settings-plugins-path\" title=\"{plugins}\">{plugins}</code>\
@@ -5084,9 +5109,7 @@ async fn render_settings_page(
         "<div class=\"settings-config-banner\" id=\"settings-config-banner\">\
          <div class=\"settings-config-head\">\
          <span class=\"settings-config-icon\">{icon}</span>\
-         <div class=\"settings-config-heading\"><span class=\"settings-config-title\">配置位置</span>\
-         <span class=\"settings-config-caption\">只读；点击“保存”写入，重启后生效</span></div>\
-         <span class=\"settings-config-badge\">只读</span></div>\
+         <div class=\"settings-config-heading\"><span class=\"settings-config-title\">配置位置</span></div></div>\
          <div class=\"settings-config-grid\">{current_panel}{shared_panel}</div></div>",
         icon = icon("description"),
         current_panel = current_panel,

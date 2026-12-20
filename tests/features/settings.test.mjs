@@ -78,7 +78,8 @@ export default async function run(check) {
     check.includes('settings form exposes settings port', settingsHtml, 'name="settings_port"');
     check.includes('settings shows prominent config file banner', settingsHtml, 'id="settings-config-banner"');
     check.includes('settings banner shows ephemeral instance', settingsHtml, '临时实例');
-    check.includes('settings banner shows ephemeral setup hint', settingsHtml, '保存时会要求填写 profile 名称并创建共享 profile');
+    check.includes('settings banner ephemeral config file shows none', settingsHtml, '<dt>配置文件</dt><dd><span class=\"settings-config-state is-pending\">无</span></dd>');
+    check.includes('settings banner ephemeral config source is memory', settingsHtml, '<dt>配置来源</dt><dd><span class=\"settings-config-state is-pending\">内存</span></dd>');
     check.includes('settings banner shows global shared config', settingsHtml, '全局共享配置');
     check.eq('ephemeral instance has no config dir', server.instanceDir, null);
     check.eq('ephemeral instance has no settings.toml path', server.settingsPath, null);
@@ -127,7 +128,8 @@ export default async function run(check) {
     check.includes('instances lists ephemeral type', instancesCli.stdout, '临时');
     check.includes('instances lists ephemeral config marker', instancesCli.stdout, '无（内存配置）');
     check.eq('instances omits ephemeral config dir', instancesCli.stdout.includes('instances/'), false);
-    check.includes('settings config path marked read-only', settingsHtml, 'settings-config-badge">只读');
+    check.eq('settings config banner omits caption badge and shared note', settingsHtml.includes('settings-config-caption') || settingsHtml.includes('settings-config-badge') || settingsHtml.includes('所有实例共用'), false);
+    check.eq('ephemeral config banner omits explanatory footnote', settingsHtml.includes('临时实例只保存在内存，退出即丢失'), false);
     check.eq('settings removes old subtitle text', settingsHtml.includes('设置保存到配置文件，重启服务后生效'), false);
     check.eq('settings removes old meta text', settingsHtml.includes('命令行的持久化配置'), false);
     check.includes('settings form uploads multipart', settingsHtml, 'enctype="multipart/form-data"');
