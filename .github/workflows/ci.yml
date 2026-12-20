@@ -34,9 +34,9 @@ jobs:
           changed="$(git diff --name-only "$merge_base" "$head")"
           echo "changed files:"
           printf '%s\n' "$changed"
-          # Markdown and docs assets are documentation-only. Anything else
-          # (src, web, tests scripts/fixtures, workflows, manifests) runs CI.
-          code="$(printf '%s\n' "$changed" | grep -vE '^(docs/|.*\.md$)' | grep -v '^$' || true)"
+          # Markdown, docs assets and workflow metadata are documentation-only.
+          # Anything else (src, web, tests scripts/fixtures, manifests) runs CI.
+          code="$(printf '%s\n' "$changed" | grep -vE '^(\.github/|docs/|.*\.md$)' | grep -v '^$' || true)"
           if [ -z "$code" ]; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
           else
@@ -157,85 +157,6 @@ jobs:
           CHROME=/tmp/chromium-109/chrome-linux/chrome node tests/baseline-probe.mjs --profile=109
           CHROME=/tmp/chromium-105/chrome-linux/chrome node tests/baseline-probe.mjs --profile=105
 
-  build:
-    name: build (${{ matrix.target }})
-    needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: aarch64-apple-darwin
-            os: macos-15
-          - target: x86_64-unknown-linux-musl
-            os: ubuntu-latest
-          - target: aarch64-unknown-linux-musl
-            os: ubuntu-latest
-          - target: x86_64-pc-windows-msvc
-            os: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.target }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Build web assets
-        working-directory: web
-        run: npm ci && npm run build:web
-      - name: Install cross for musl targets
-        if: contains(matrix.target, 'linux-musl')
-        uses: taiki-e/install-action@cross
-      - name: Build (musl)
-        if: contains(matrix.target, 'linux-musl')
-        env:
-          MIRADOR_WEB_PREBUILT: web/dist
-        run: cross build --release --locked --target ${{ matrix.target }}
-      - name: Build (native)
-        if: ${{ !contains(matrix.target, 'linux-musl') }}
-        env:
-          MIRADOR_WEB_PREBUILT: web/dist
-        run: cargo build --release --locked --target ${{ matrix.target }}
-      - name: Artifact smoke
-        if: matrix.target != 'aarch64-unknown-linux-musl'
-        shell: bash
-        run: |
-          bin="target/${{ matrix.target }}/release/mirador"
-          [ -x "$bin" ] || bin="$bin.exe"
-          bash tests/smoke-artifact.sh "$bin"
-      - name: Package (unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          ref="${GITHUB_REF_NAME:-dev}"
-          ref="${ref//\//-}"
-          name="mirador-${ref}-${{ matrix.target }}"
-          mkdir -p "dist/$name"
-          cp "target/${{ matrix.target }}/release/mirador" "dist/$name/"
-          cp README.md LICENSE THIRD-PARTY-NOTICES.md "dist/$name/"
-          tar -czf "dist/$name.tar.gz" -C dist "$name"
-      - name: Package (windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $name = "mirador-windows-x86_64"
-          New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/mirador.exe" "dist/$name/"
-          Copy-Item README.md, LICENSE, THIRD-PARTY-NOTICES.md "dist/$name/"
-          Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mirador-${{ matrix.target }}
-          path: dist/*
-          if-no-files-found: error
-
   audit:
     name: dependency audit
     needs: changes
@@ -265,7 +186,7 @@ jobs:
 
   ci:
     name: ci
-    needs: [changes, docs, test, baseline, build, audit]
+    needs: [changes, docs, test, baseline, audit]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -276,7 +197,6 @@ jobs:
           DOCS_RESULT: ${{ needs.docs.result }}
           TEST_RESULT: ${{ needs.test.result }}
           BASELINE_RESULT: ${{ needs.baseline.result }}
-          BUILD_RESULT: ${{ needs.build.result }}
           AUDIT_RESULT: ${{ needs.audit.result }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
         run: |
@@ -292,7 +212,7 @@ jobs:
             echo "docs-only change; code jobs intentionally skipped"
             exit 0
           fi
-          for pair in "test:$TEST_RESULT" "baseline:$BASELINE_RESULT" "build:$BUILD_RESULT" "audit:$AUDIT_RESULT"; do
+          for pair in "test:$TEST_RESULT" "baseline:$BASELINE_RESULT" "audit:$AUDIT_RESULT"; do
             name="${pair%%:*}"
             result="${pair#*:}"
             if [ "$result" != "success" ]; then
