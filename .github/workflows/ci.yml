@@ -34,9 +34,9 @@ jobs:
           changed="$(git diff --name-only "$merge_base" "$head")"
           echo "changed files:"
           printf '%s\n' "$changed"
-          # Markdown and docs assets are documentation-only. Anything else
-          # (src, web, tests scripts/fixtures, workflows, manifests) runs CI.
-          code="$(printf '%s\n' "$changed" | grep -vE '^(docs/|.*\.md$)' | grep -v '^$' || true)"
+          # Markdown, docs assets and workflow metadata are documentation-only.
+          # Anything else (src, web, tests scripts/fixtures, manifests) runs CI.
+          code="$(printf '%s\n' "$changed" | grep -vE '^(\.github/|docs/|.*\.md$)' | grep -v '^$' || true)"
           if [ -z "$code" ]; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
           else
