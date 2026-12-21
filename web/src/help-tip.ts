@@ -5,8 +5,11 @@
  * CSS `::after` tooltips cannot be selected or copied, so the content is
  * rendered as a real DOM bubble instead. Hover/focus opens it, and the pointer
  * may move into the bubble to select text because leaving the host is delayed
- * briefly; entering the bubble cancels that delay.
+ * briefly; entering the bubble cancels that delay. While visible it sits on top
+ * of the shared dismiss layer stack, so Escape and outside clicks close the
+ * tooltip before whatever dialog or page layer is beneath it.
  */
+import { pushLayer } from './ui/layers';
 
 let helpTipCounter = 0;
 const handles = new WeakMap<HTMLElement, HelpTipHandle>();
@@ -53,23 +56,46 @@ export function bindHelpTip(
   let hideTimer = 0;
   let pinned = false;
   let disposed = false;
+  let offLayer: (() => void) | null = null;
   const cancelHide = (): void => {
     if (hideTimer) window.clearTimeout(hideTimer);
     hideTimer = 0;
   };
-  const open = (): void => {
-    cancelHide();
-    host.classList.add('is-open');
-    options.onOpen?.(host, tip);
+  const hasSelection = (): boolean => {
+    const selection = window.getSelection();
+    return Boolean(
+      selection &&
+        !selection.isCollapsed &&
+        selection.toString().trim() &&
+        host.contains(selection.anchorNode),
+    );
   };
   const close = (): void => {
     pinned = false;
     cancelHide();
+    offLayer?.();
+    offLayer = null;
     host.classList.remove('is-open');
   };
+  const open = (): void => {
+    cancelHide();
+    host.classList.add('is-open');
+    if (!offLayer) {
+      offLayer = pushLayer({
+        id: `help-tip:${tip.id}`,
+        // A drag-selection that ends outside the bubble still dispatches a click
+        // on a common ancestor; treat that as inside so the selected text stays.
+        contains: (target) => host.contains(target) || hasSelection(),
+        onDismiss: () => close(),
+      });
+    }
+    options.onOpen?.(host, tip);
+  };
   const hideIfIdle = (): void => {
-    if (pinned || host.matches(':hover') || host.contains(document.activeElement)) return;
-    host.classList.remove('is-open');
+    // Keep the bubble around while its text is selected, otherwise a drag that
+    // leaves the host would hide the very text the pointer is selecting.
+    if (pinned || host.matches(':hover') || host.contains(document.activeElement) || hasSelection()) return;
+    close();
   };
   const scheduleHide = (): void => {
     cancelHide();
@@ -83,19 +109,6 @@ export function bindHelpTip(
       open();
     }
   };
-  // Capture phase so stopPropagation() in settings.ts cannot hide this from a
-  // previously pinned tooltip.
-  const onDocumentClick = (event: MouseEvent): void => {
-    if (!pinned) return;
-    if (event.target instanceof Node && host.contains(event.target)) return;
-    close();
-  };
-  const onDocumentKeydown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || !host.classList.contains('is-open')) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    close();
-  };
 
   host.addEventListener('mouseenter', open);
   host.addEventListener('mouseleave', scheduleHide);
@@ -104,8 +117,6 @@ export function bindHelpTip(
   host.addEventListener('focusin', open);
   host.addEventListener('focusout', scheduleHide);
   host.addEventListener('click', onHostClick);
-  document.addEventListener('click', onDocumentClick, true);
-  document.addEventListener('keydown', onDocumentKeydown, true);
 
   const dispose = (): void => {
     if (disposed) return;
@@ -118,8 +129,6 @@ export function bindHelpTip(
     host.removeEventListener('focusin', open);
     host.removeEventListener('focusout', scheduleHide);
     host.removeEventListener('click', onHostClick);
-    document.removeEventListener('click', onDocumentClick, true);
-    document.removeEventListener('keydown', onDocumentKeydown, true);
     tip.remove();
     host.classList.remove('has-help-tip');
     host.removeAttribute('aria-describedby');

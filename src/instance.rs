@@ -9,7 +9,6 @@
 //! `run/locks/`; stale records are removed once that lock is no longer held.
 
 use std::fs::{File, OpenOptions};
-use std::io::Write as _;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -17,7 +16,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+
+use crate::fsutil::{self, AtomicFallback, LockMode, WriteMode};
 
 const RUN_DIR: &str = "run";
 const LOCK_DIR: &str = "locks";
@@ -316,12 +316,7 @@ fn lexical_clean(path: &Path) -> PathBuf {
 }
 
 pub fn short_hash(text: &str) -> String {
-    let digest = Sha256::digest(text.as_bytes());
-    let mut out = String::with_capacity(12);
-    for byte in digest.iter().take(6) {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
+    crate::util::sha256_hex_prefix(text, 6)
 }
 
 pub fn run_dir(base: &Path) -> PathBuf {
@@ -364,16 +359,16 @@ pub struct RestartRequest {
 
 pub fn request_restart(base: &Path, code: &str, profile: Option<&str>) -> Result<()> {
     let path = restart_request_path(base, code);
-    let temp = path.with_extension("toml.tmp");
     let request = RestartRequest {
         profile: profile.map(str::to_string),
     };
     let text = toml::to_string(&request).context("无法序列化重启请求")?;
-    write_private(&temp, &text)?;
-    if std::fs::rename(&temp, &path).is_err() {
-        write_private(&path, &text)?;
-        let _ = std::fs::remove_file(&temp);
-    }
+    fsutil::write_atomic(
+        &path,
+        text.as_bytes(),
+        WriteMode::Private,
+        AtomicFallback::Memory,
+    )?;
     Ok(())
 }
 
@@ -418,13 +413,13 @@ pub fn update_runtime_settings_origin(
     };
     record.settings_origin = origin.to_string();
     record.settings_port = port;
-    let temp = dir.join(format!("{code}.toml.tmp"));
     let text = toml::to_string_pretty(&record).context("无法序列化实例运行信息")?;
-    write_private(&temp, &text)?;
-    if std::fs::rename(&temp, &path).is_err() {
-        write_private(&path, &text)?;
-        let _ = std::fs::remove_file(&temp);
-    }
+    fsutil::write_atomic(
+        &path,
+        text.as_bytes(),
+        WriteMode::Private,
+        AtomicFallback::Memory,
+    )?;
     Ok(())
 }
 
@@ -438,13 +433,13 @@ pub fn clear_runtime_cli_overrides(base: &Path, code: &str) -> Result<()> {
         return Ok(());
     };
     record.cli_overrides.clear();
-    let temp = dir.join(format!("{code}.toml.tmp"));
     let text = toml::to_string_pretty(&record).context("无法序列化实例运行信息")?;
-    write_private(&temp, &text)?;
-    if std::fs::rename(&temp, &path).is_err() {
-        write_private(&path, &text)?;
-        let _ = std::fs::remove_file(&temp);
-    }
+    fsutil::write_atomic(
+        &path,
+        text.as_bytes(),
+        WriteMode::Private,
+        AtomicFallback::Memory,
+    )?;
     Ok(())
 }
 
@@ -473,19 +468,14 @@ impl InstanceLock {
         let parent = lock_path.parent().expect("lock path has parent");
         std::fs::create_dir_all(parent)
             .with_context(|| format!("无法创建运行锁目录: {}", parent.display()))?;
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&lock_path)
+        let file = fsutil::open_lock(&lock_path)
             .with_context(|| format!("无法打开实例锁: {}", lock_path.display()))?;
-        match file.try_lock() {
+        match fsutil::acquire_lock(&file, LockMode::Immediate) {
             Ok(()) => {}
-            Err(std::fs::TryLockError::WouldBlock) => {
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 bail!("运行码 {code} 的实例锁已被占用，请重试");
             }
-            Err(std::fs::TryLockError::Error(error)) => {
+            Err(error) => {
                 bail!("无法锁定实例 {}: {error}", lock_path.display());
             }
         }
@@ -511,13 +501,12 @@ fn lock_held(lock_path: &Path) -> bool {
     let Ok(file) = OpenOptions::new().read(true).write(true).open(lock_path) else {
         return false;
     };
-    match file.try_lock() {
+    match fsutil::acquire_lock(&file, LockMode::Immediate) {
         Ok(()) => {
             let _ = file.unlock();
             false
         }
-        Err(std::fs::TryLockError::WouldBlock) => true,
-        Err(std::fs::TryLockError::Error(_)) => true,
+        Err(_) => true,
     }
 }
 
@@ -581,10 +570,7 @@ impl Drop for RuntimeFileGuard {
 }
 
 pub fn now_unix() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
+    crate::util::now_unix()
 }
 
 pub fn generate_code(base: &Path) -> String {
@@ -608,13 +594,13 @@ pub fn write_runtime(base: &Path, record: &RuntimeRecord) -> Result<RuntimeFileG
     std::fs::create_dir_all(&dir)
         .with_context(|| format!("无法创建运行目录: {}", dir.display()))?;
     let path = dir.join(format!("{}.toml", record.code));
-    let temp = dir.join(format!("{}.toml.tmp", record.code));
     let text = toml::to_string_pretty(record).context("无法序列化实例运行信息")?;
-    write_private(&temp, &text)?;
-    if std::fs::rename(&temp, &path).is_err() {
-        write_private(&path, &text)?;
-        let _ = std::fs::remove_file(&temp);
-    }
+    fsutil::write_atomic(
+        &path,
+        text.as_bytes(),
+        WriteMode::Private,
+        AtomicFallback::Memory,
+    )?;
     let mut extra_paths = Vec::new();
     if record.kind == InstanceKind::Ephemeral {
         let link = ephemeral_link_path(base, &record.code);
@@ -652,13 +638,13 @@ pub fn update_runtime_profile(
             record.settings_path = None;
         }
     }
-    let temp = dir.join(format!("{code}.toml.tmp"));
     let text = toml::to_string_pretty(&record).context("无法序列化实例运行信息")?;
-    write_private(&temp, &text)?;
-    if std::fs::rename(&temp, &path).is_err() {
-        write_private(&path, &text)?;
-        let _ = std::fs::remove_file(&temp);
-    }
+    fsutil::write_atomic(
+        &path,
+        text.as_bytes(),
+        WriteMode::Private,
+        AtomicFallback::Memory,
+    )?;
     Ok(())
 }
 
@@ -873,23 +859,15 @@ fn acquire_profile_create_lock(base: &Path) -> Result<ProfileCreateLock> {
     std::fs::create_dir_all(&dir)
         .with_context(|| format!("无法创建运行锁目录: {}", dir.display()))?;
     let lock_path = dir.join("profile-create.lock");
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&lock_path)
+    let file = fsutil::open_lock(&lock_path)
         .with_context(|| format!("无法打开 profile 创建锁: {}", lock_path.display()))?;
-    for _ in 0..400 {
-        match file.try_lock() {
-            Ok(()) => return Ok(ProfileCreateLock { _file: file }),
-            Err(std::fs::TryLockError::WouldBlock) => {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            Err(error) => bail!("无法锁定 profile 创建操作: {error}"),
+    match fsutil::acquire_lock(&file, LockMode::Retry) {
+        Ok(()) => Ok(ProfileCreateLock { _file: file }),
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+            bail!("等待 profile 创建锁超时")
         }
+        Err(error) => bail!("无法锁定 profile 创建操作: {error}"),
     }
-    bail!("等待 profile 创建锁超时")
 }
 
 /// Atomically publish a staged profile directory after checking the name is
@@ -902,22 +880,6 @@ pub fn commit_new_profile(base: &Path, location: &InstanceLocation, staging: &Pa
     }
     std::fs::rename(staging, &location.config_dir)
         .with_context(|| format!("无法创建 profile 目录 {}", location.config_dir.display()))?;
-    Ok(())
-}
-
-fn write_private(path: &Path, text: &str) -> Result<()> {
-    let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options
-        .open(path)
-        .with_context(|| format!("无法写入 {}", path.display()))?;
-    file.write_all(text.as_bytes())
-        .with_context(|| format!("无法写入 {}", path.display()))?;
     Ok(())
 }
 

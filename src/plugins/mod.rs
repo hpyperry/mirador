@@ -15,9 +15,9 @@ pub(crate) mod media;
 mod search;
 mod source;
 
+pub(crate) use crate::plugin::descriptor;
 use crate::plugin::{
-    ActionKind, AssetKind, Effect, IslandKind, Plugin, PluginDescriptor, PluginKind, PreviewKind,
-    ServiceKind,
+    ActionKind, AssetKind, Effect, IslandKind, Plugin, PluginDescriptor, PreviewKind, ServiceKind,
 };
 
 pub(crate) enum Contribution {
@@ -65,24 +65,6 @@ impl Plugin for BuiltinPlugin {
             });
         }
         Ok(effect)
-    }
-}
-
-pub(crate) fn descriptor(
-    id: &str,
-    name: &str,
-    kind: PluginKind,
-    requires: &[&str],
-    provides: &[&str],
-    description: &str,
-) -> PluginDescriptor {
-    PluginDescriptor {
-        id: id.to_string(),
-        name: name.to_string(),
-        kind,
-        requires: requires.iter().map(|value| value.to_string()).collect(),
-        provides: provides.iter().map(|value| value.to_string()).collect(),
-        description: description.to_string(),
     }
 }
 

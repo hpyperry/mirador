@@ -4,8 +4,10 @@
 //! Moved out of `server.rs` as part of #161 (settings / instance configuration
 //! subdomain). Behaviour, routes and copy are unchanged.
 
+use super::asset_routes::with_settings_assets;
 use super::document::{DocumentHead, document_head};
 use super::*;
+use crate::fsutil::{self, LockMode};
 
 struct SettingsProcessLock {
     path: PathBuf,
@@ -17,13 +19,8 @@ impl SettingsProcessLock {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path)?;
-        file.try_lock()
+        let file = fsutil::open_lock(path)?;
+        fsutil::acquire_lock(&file, LockMode::Immediate)
             .map_err(|_| anyhow::anyhow!("已有设置页进程在运行"))?;
         Ok(Self {
             path: path.to_path_buf(),
@@ -246,109 +243,27 @@ async fn bind_settings(
 /// embedded assets it needs are exposed here; the main origin has no settings
 /// routes and cannot share DOM/script access with this origin.
 pub fn settings_app(state: AppState) -> Router {
-    Router::new()
+    let router = Router::new()
         .route("/settings", get(settings_page).post(settings_save))
-        .route("/settings/lock", any(settings_lock))
-        .route("/_assets/markdown.css", get(settings_asset_markdown_css))
-        .route("/_assets/app.css", get(settings_asset_app_css))
-        .route("/_assets/app.js", get(settings_asset_app_js))
-        .route(
-            "/_assets/roboto-latin-wght-normal.woff2",
-            get(settings_asset_roboto_normal),
-        )
-        .route(
-            "/_assets/roboto-latin-wght-italic.woff2",
-            get(settings_asset_roboto_italic),
-        )
-        .route(
-            "/_assets/roboto-mono-latin-wght-normal.woff2",
-            get(settings_asset_roboto_mono),
-        )
-        .route(
-            "/_assets/material-symbols-rounded.woff2",
-            get(settings_asset_material_symbols),
-        )
-        .route(
-            "/_assets/material-symbols-rounded-ui.woff2",
-            get(settings_asset_material_symbols_ui),
-        )
+        .route("/settings/lock", any(settings_lock));
+    with_settings_assets(router)
         .fallback(settings_not_found)
         .with_state(state.clone())
         .layer(middleware::from_fn_with_state(state, log_request))
         .layer(CompressionLayer::new())
 }
 
+/// Shared 404 body for the settings origin (page routes and asset routes).
+pub(super) fn settings_not_found_response(is_head: bool) -> Response {
+    plain_error(StatusCode::NOT_FOUND, "页面不存在", is_head)
+}
+
 async fn settings_not_found(method: Method) -> Response {
-    plain_error(StatusCode::NOT_FOUND, "页面不存在", method == Method::HEAD)
+    settings_not_found_response(method == Method::HEAD)
 }
 
-async fn settings_asset_markdown_css(Query(query): Query<HashMap<String, String>>) -> Response {
-    if internal_marker(&query) == Some("asset") {
-        asset_response(MARKDOWN_CSS.as_bytes(), "text/css; charset=utf-8")
-    } else {
-        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
-    }
-}
-
-async fn settings_asset_app_css(Query(query): Query<HashMap<String, String>>) -> Response {
-    if internal_marker(&query) == Some("asset") {
-        asset_response_owned(
-            crate::assets::app_css().into_bytes(),
-            "text/css; charset=utf-8",
-        )
-    } else {
-        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
-    }
-}
-
-async fn settings_asset_app_js(Query(query): Query<HashMap<String, String>>) -> Response {
-    if internal_marker(&query) == Some("asset") {
-        asset_response(APP_JS, "text/javascript; charset=utf-8")
-    } else {
-        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
-    }
-}
-
-async fn settings_asset_roboto_normal(Query(query): Query<HashMap<String, String>>) -> Response {
-    if internal_marker(&query) == Some("asset") {
-        asset_response(ROBOTO_NORMAL, "font/woff2")
-    } else {
-        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
-    }
-}
-
-async fn settings_asset_roboto_italic(Query(query): Query<HashMap<String, String>>) -> Response {
-    if internal_marker(&query) == Some("asset") {
-        asset_response(ROBOTO_ITALIC, "font/woff2")
-    } else {
-        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
-    }
-}
-
-async fn settings_asset_roboto_mono(Query(query): Query<HashMap<String, String>>) -> Response {
-    if internal_marker(&query) == Some("asset") {
-        asset_response(ROBOTO_MONO, "font/woff2")
-    } else {
-        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
-    }
-}
-
-async fn settings_asset_material_symbols(Query(query): Query<HashMap<String, String>>) -> Response {
-    if internal_marker(&query) == Some("asset") {
-        asset_response(MATERIAL_SYMBOLS_FONT, "font/woff2")
-    } else {
-        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
-    }
-}
-
-async fn settings_asset_material_symbols_ui(
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    if internal_marker(&query) == Some("asset") {
-        asset_response(MATERIAL_SYMBOLS_UI_FONT, "font/woff2")
-    } else {
-        plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
-    }
+fn settings_method_not_allowed() -> Response {
+    plain_error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", false)
 }
 
 fn settings_cookie_name(runtime: &RuntimeSettings) -> String {
@@ -390,16 +305,6 @@ fn settings_session_state(runtime: &RuntimeSettings, headers: &HeaderMap) -> Opt
             .unwrap_or(u64::MAX)
             .max(1),
     ))
-}
-
-fn redirect_see_other(location: &str) -> Response {
-    Response::builder()
-        .status(StatusCode::SEE_OTHER)
-        .header(header::LOCATION, location)
-        .header(header::CONTENT_LENGTH, "0")
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::empty())
-        .unwrap()
 }
 
 fn origin_matches_host(origin: &str, host: &str) -> bool {
@@ -654,22 +559,6 @@ fn save_uploaded_tool(base_dir: &Path, command: &str, bytes: &[u8]) -> Result<Pa
     Ok(target)
 }
 
-fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options
-        .open(path)
-        .map_err(|error| format!("无法写入 {}：{error}", path.display()))?;
-    file.write_all(bytes)
-        .map_err(|error| format!("无法写入 {}：{error}", path.display()))
-}
-
 fn parse_tls_path_field(
     form: &HashMap<String, String>,
     name: &str,
@@ -750,13 +639,15 @@ fn resolve_tls_settings(
         let _ = std::fs::remove_file(&key_tmp);
     };
     if let Some(bytes) = cert_upload
-        && let Err(error) = write_private_file(&cert_tmp, bytes)
+        && let Err(error) = fsutil::write_private(&cert_tmp, bytes)
+            .map_err(|error| format!("无法写入 {}：{error}", cert_tmp.display()))
     {
         cleanup();
         return Err(error);
     }
     if let Some(bytes) = key_upload
-        && let Err(error) = write_private_file(&key_tmp, bytes)
+        && let Err(error) = fsutil::write_private(&key_tmp, bytes)
+            .map_err(|error| format!("无法写入 {}：{error}", key_tmp.display()))
     {
         cleanup();
         return Err(error);
@@ -1954,7 +1845,7 @@ async fn render_settings_page(
     };
     let confirm_error_text = escape_html(confirm_error.unwrap_or(""));
     let confirm_dialog = format!(
-        "<dialog class=\"settings-profile-dialog settings-confirm-dialog\" id=\"settings-confirm-dialog\" aria-labelledby=\"settings-confirm-title\"{confirm_open_attr}>\
+        "<dialog class=\"settings-profile-dialog settings-confirm-dialog\" id=\"settings-confirm-dialog\" aria-modal=\"true\" aria-labelledby=\"settings-confirm-title\"{confirm_open_attr}>\
          <form class=\"settings-profile-form\" id=\"settings-confirm-form\" method=\"dialog\">\
          <div class=\"settings-profile-head\"><span class=\"settings-profile-icon\">{icon}</span>\
          <div class=\"settings-profile-heading\"><h2 class=\"settings-profile-title\" id=\"settings-confirm-title\">确认保存设置</h2>\
@@ -1991,7 +1882,7 @@ async fn render_settings_page(
             "创建并保存"
         };
         format!(
-            "<dialog class=\"settings-profile-dialog\" id=\"settings-profile-dialog\" aria-labelledby=\"settings-profile-title\"{dialog_open_attr}>\
+            "<dialog class=\"settings-profile-dialog\" id=\"settings-profile-dialog\" aria-modal=\"true\" aria-labelledby=\"settings-profile-title\"{dialog_open_attr}>\
              <form class=\"settings-profile-form\" id=\"settings-profile-form\" method=\"dialog\">\
              <div class=\"settings-profile-head\"><span class=\"settings-profile-icon\">{icon}</span>\
              <div class=\"settings-profile-heading\"><h2 class=\"settings-profile-title\" id=\"settings-profile-title\">保存为持久 Profile</h2>\
@@ -2248,28 +2139,16 @@ async fn settings_document(
          <main class=\"settings-standalone-main\">{body}</main></body></html>",
         body = body
     );
-    let length = html.len();
-    let mut builder = Response::builder()
-        .status(status)
-        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-        .header(header::CONTENT_LENGTH, length.to_string())
-        .header(header::CACHE_CONTROL, "no-store")
-        .header("X-Content-Type-Options", "nosniff");
+    let mut extra_headers = Vec::new();
     if let Some(csp) = csp_header(state.trust.security_level, &nonce) {
-        builder = builder.header(
+        extra_headers.push((
             "Content-Security-Policy",
             format!("{csp}; frame-ancestors 'none'"),
-        );
+        ));
     }
-    builder = builder
-        .header("X-Frame-Options", "DENY")
-        .header(header::REFERRER_POLICY, "same-origin");
-    let body = if is_head {
-        Body::empty()
-    } else {
-        Body::from(html)
-    };
-    builder.body(body).unwrap()
+    extra_headers.push(("X-Frame-Options", "DENY".to_string()));
+    extra_headers.push(("Referrer-Policy", "same-origin".to_string()));
+    html_response(status, html, is_head, &extra_headers)
 }
 
 async fn settings_session_ended_page(state: &AppState, message: &str) -> Response {
@@ -2289,13 +2168,13 @@ async fn settings_page(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if internal_marker(&query) != Some("settings") {
-        return plain_error(StatusCode::NOT_FOUND, "页面不存在", method == Method::HEAD);
+        return settings_not_found_response(method == Method::HEAD);
     }
     if method != Method::GET && method != Method::HEAD {
-        return plain_error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", false);
+        return settings_method_not_allowed();
     }
     let Some(runtime) = state.runtime.clone() else {
-        return plain_error(StatusCode::NOT_FOUND, "页面不存在", method == Method::HEAD);
+        return settings_not_found_response(method == Method::HEAD);
     };
     if method == Method::GET
         && let Some(access) = query.get("access")
@@ -2311,7 +2190,7 @@ async fn settings_page(
             )
             .await;
         };
-        let session = random_session_token();
+        let session = random_hex(32);
         let now = Instant::now();
         let remaining = record
             .expires_unix
@@ -2339,19 +2218,17 @@ async fn settings_page(
         if state.tls {
             cookie.push_str("; Secure");
         }
-        return Response::builder()
-            .status(StatusCode::SEE_OTHER)
-            .header(header::LOCATION, "/settings?__mirador=settings")
-            .header(header::SET_COOKIE, cookie)
-            .header(header::CACHE_CONTROL, "no-store")
-            .header(header::REFERRER_POLICY, "no-referrer")
-            .header(header::CONTENT_LENGTH, "0")
-            .body(Body::empty())
-            .unwrap();
+        return see_other_with_headers(
+            "/settings?__mirador=settings",
+            &[
+                ("set-cookie", cookie.as_str()),
+                ("referrer-policy", "no-referrer"),
+            ],
+        );
     }
     let Some((session_token, session_ms)) = settings_session_state(&runtime, &headers) else {
         if query.get("ping").is_some_and(|value| value == "1") {
-            return plain_error(StatusCode::NOT_FOUND, "页面不存在", method == Method::HEAD);
+            return settings_not_found_response(method == Method::HEAD);
         }
         return settings_session_ended_page(
             &state,
@@ -2360,12 +2237,7 @@ async fn settings_page(
         .await;
     };
     if query.get("ping").is_some_and(|value| value == "1") {
-        return Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(Body::from("ok"))
-            .unwrap();
+        return text_response(StatusCode::OK, "ok");
     }
     if let Some(name) = query.get("check_profile") {
         let payload = match instance::location_for_new_profile(&runtime.instance.base_dir, name) {
@@ -2382,12 +2254,7 @@ async fn settings_page(
                 "error": format!("profile 名称无效：{error}"),
             }),
         };
-        return Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(Body::from(payload.to_string()))
-            .unwrap();
+        return json_response(StatusCode::OK, payload);
     }
     let flash = {
         let mut sessions = runtime.settings_sessions.lock().unwrap();
@@ -2428,10 +2295,10 @@ async fn settings_lock(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     if internal_marker(&query) != Some("settings") {
-        return plain_error(StatusCode::NOT_FOUND, "页面不存在", false);
+        return settings_not_found_response(false);
     }
     if method != Method::POST {
-        return plain_error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", false);
+        return settings_method_not_allowed();
     }
     let runtime = state.runtime.clone();
     if let Some(runtime) = runtime.as_ref()
@@ -2465,11 +2332,7 @@ async fn settings_lock(
             });
         }
     }
-    Response::builder()
-        .status(StatusCode::NO_CONTENT)
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::empty())
-        .unwrap()
+    empty_response(StatusCode::NO_CONTENT)
 }
 
 struct ProfileStagingGuard {
@@ -2492,13 +2355,13 @@ async fn settings_save(
     mut multipart: Multipart,
 ) -> Response {
     if internal_marker(&query) != Some("settings") {
-        return plain_error(StatusCode::NOT_FOUND, "页面不存在", false);
+        return settings_not_found_response(false);
     }
     if method != Method::POST {
-        return plain_error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", false);
+        return settings_method_not_allowed();
     }
     let Some(runtime) = state.runtime.clone() else {
-        return plain_error(StatusCode::NOT_FOUND, "页面不存在", false);
+        return settings_not_found_response(false);
     };
     let Some((session_token, session_ms)) = settings_session_state(&runtime, &headers) else {
         return settings_session_ended_page(
@@ -3022,7 +2885,7 @@ async fn settings_save(
         {
             session.flash = Some(SettingsFlash::Saved);
         }
-        return redirect_see_other("/settings?__mirador=settings");
+        return see_other("/settings?__mirador=settings");
     }
     if let Err(error) = instance::request_restart(
         &runtime.instance.base_dir,
@@ -3057,5 +2920,5 @@ async fn settings_save(
         std::thread::sleep(Duration::from_millis(250));
         restart.notify_one();
     });
-    redirect_see_other("/settings?__mirador=settings")
+    see_other("/settings?__mirador=settings")
 }

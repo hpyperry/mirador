@@ -4,6 +4,7 @@
 //! Moved out of `server.rs` as part of #170 (nav subdomain). Behaviour,
 //! routes and payload fields are unchanged.
 
+use super::page::root_display_name;
 use super::*;
 
 /// How many directory levels the initial navigation response contains. The
@@ -69,14 +70,6 @@ fn nav_file_kind(path: &Path) -> &'static str {
     } else {
         "binary"
     }
-}
-
-fn nav_root_name(root: &Path) -> String {
-    root.file_name()
-        .and_then(OsStr::to_str)
-        .filter(|name| !name.is_empty())
-        .unwrap_or("docs")
-        .to_string()
 }
 
 fn nav_rel_path(root: &Path, path: &Path) -> String {
@@ -249,7 +242,7 @@ fn nav_payload(root: &Path, safe: bool, active: Option<&str>) -> std::io::Result
     let mut partial = false;
     let tree = nav_children(root, root, 0, NAV_PRELOAD_DEPTH, &spine, safe, &mut partial)?;
     Ok(NavPayload {
-        root: nav_root_name(root),
+        root: root_display_name(root),
         partial,
         tree,
     })
@@ -284,7 +277,7 @@ fn nav_dir_payload(root: &Path, raw: &str, safe: bool) -> Result<NavDirPayload, 
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
     Ok(NavDirPayload {
-        root: nav_root_name(root),
+        root: root_display_name(root),
         dir: rel,
         partial,
         nodes,

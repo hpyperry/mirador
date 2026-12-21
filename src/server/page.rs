@@ -186,14 +186,16 @@ pub(super) fn icon(name: &str) -> &'static str {
     }
 }
 
-pub(super) fn root_name(state: &AppState) -> String {
-    state
-        .root
-        .file_name()
+pub(super) fn root_display_name(root: &Path) -> String {
+    root.file_name()
         .and_then(OsStr::to_str)
         .filter(|name| !name.is_empty())
         .unwrap_or("docs")
         .to_string()
+}
+
+pub(super) fn root_name(state: &AppState) -> String {
+    root_display_name(&state.root)
 }
 
 fn crumbs_html(rel: &str, kind: PageKind) -> String {
@@ -945,22 +947,11 @@ pub(super) async fn html_page(
         palette_options = crate::theme::palette_options_html(),
         body = page.body
     );
-    let length = html.len();
-    let mut builder = Response::builder()
-        .status(status)
-        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-        .header(header::CONTENT_LENGTH, length.to_string())
-        .header(header::CACHE_CONTROL, "no-store")
-        .header("X-Content-Type-Options", "nosniff");
+    let mut extra_headers = Vec::new();
     if let Some(csp) = csp_header(state.trust.security_level, &nonce) {
-        builder = builder.header("Content-Security-Policy", csp);
+        extra_headers.push(("Content-Security-Policy", csp));
     }
-    let body = if is_head {
-        Body::empty()
-    } else {
-        Body::from(html)
-    };
-    builder.body(body).unwrap()
+    html_response(status, html, is_head, &extra_headers)
 }
 
 pub(super) async fn error_page(

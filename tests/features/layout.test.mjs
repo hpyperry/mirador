@@ -247,6 +247,28 @@ export default async function run(check) {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
     check.eq('appearance escape closes and restores focus', await page.waitFor(`document.getElementById('appearance-pop')?.hidden === true && document.activeElement?.id === 'appearance-toggle'`, 1000), true);
+
+    // F-72: shared dismiss stack — Escape only closes the top layer and opening
+    // another overlay dismisses the one that was open.
+    await page.evaluate(`document.getElementById('appearance-toggle').click()`);
+    await page.waitFor(`document.getElementById('appearance-pop')?.hidden === false`, 1000);
+    await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }))`);
+    check.eq('slash opens search above the appearance popover', await page.waitFor(`document.getElementById('search-pop')?.hidden === false && document.getElementById('appearance-pop')?.hidden === false`, 1000), true);
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+    check.eq('first Escape closes only the top search layer', await page.waitFor(`document.getElementById('search-pop')?.hidden === true && document.getElementById('appearance-pop')?.hidden === false`, 1000), true);
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+    check.eq('second Escape closes the remaining appearance layer and restores focus', await page.waitFor(`document.getElementById('appearance-pop')?.hidden === true && document.activeElement?.id === 'appearance-toggle'`, 1000), true);
+    await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }))`);
+    await page.waitFor(`document.getElementById('search-pop')?.hidden === false`, 1000);
+    await page.evaluate(`document.querySelector('.island-more .more-btn')?.click()`);
+    check.eq('opening the more menu dismisses the search popover', await page.waitFor(`document.getElementById('search-pop')?.hidden === true && document.querySelector('.island-more .more-panel')?.hidden === false`, 1000), true);
+    await page.evaluate(`document.getElementById('appearance-toggle').click()`);
+    check.eq('opening appearance dismisses the more menu', await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true && document.getElementById('appearance-pop')?.hidden === false`, 1000), true);
+    await page.evaluate(`document.body.click()`);
+    check.eq('outside click closes the top layer', await page.waitFor(`document.getElementById('appearance-pop')?.hidden === true`, 1000), true);
+
     await page.evaluate(`document.getElementById('nav-toggle').click()`);
     await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'false'`, 2000);
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });

@@ -1,27 +1,37 @@
+import { pushLayer } from '../ui/layers';
+
 function closeMenu(button: HTMLElement, panel: HTMLElement): void {
   panel.hidden = true;
   button.setAttribute('aria-expanded', 'false');
 }
 
-function mountMenu(wrap: HTMLElement, closers: Array<() => void>): void {
+function mountMenu(wrap: HTMLElement, id: string): void {
   const button = wrap.querySelector<HTMLElement>('.more-btn');
   const panel = wrap.querySelector<HTMLElement>('.more-panel');
   if (!button || !panel) return;
 
   let closeTimer = 0;
+  let offLayer: (() => void) | null = null;
   function close(): void {
     window.clearTimeout(closeTimer);
+    offLayer?.();
+    offLayer = null;
     closeMenu(button!, panel!);
   }
-  closers.push(close);
+  function open(): void {
+    panel!.hidden = false;
+    button!.setAttribute('aria-expanded', 'true');
+    offLayer = pushLayer({
+      id,
+      contains: (target) => wrap.contains(target),
+      onDismiss: () => close(),
+    });
+  }
 
-  button.addEventListener('click', (event) => {
-    event.stopPropagation();
+  button.addEventListener('click', () => {
     window.clearTimeout(closeTimer);
-    const opening = panel!.hidden;
-    if (opening) for (const closeOther of closers) closeOther();
-    panel!.hidden = !opening;
-    button!.setAttribute('aria-expanded', String(!panel!.hidden));
+    if (panel!.hidden) open();
+    else close();
   });
 
   panel.addEventListener('click', (event) => {
@@ -40,18 +50,7 @@ function mountMenu(wrap: HTMLElement, closers: Array<() => void>): void {
 /// Mount every "more" popup on the page: the island head and the per-row
 /// action menus in directory listings.
 export function mountMore(): void {
-  const closers: Array<() => void> = [];
-  for (const wrap of document.querySelectorAll<HTMLElement>('.more-menu')) {
-    mountMenu(wrap, closers);
-  }
-  if (closers.length === 0) return;
-
-  document.addEventListener('click', (event) => {
-    if (!(event.target as Element | null)?.closest('.more-menu')) {
-      for (const close of closers) close();
-    }
-  });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') for (const close of closers) close();
+  document.querySelectorAll<HTMLElement>('.more-menu').forEach((wrap, index) => {
+    mountMenu(wrap, `more-${index}`);
   });
 }

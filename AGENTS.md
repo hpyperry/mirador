@@ -128,6 +128,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 | `src/plugin.rs` | 插件宿主/Context/Effect、类型化端口、FormatProvider 与系统工具/manifest 插件探测执行 |
 | `src/plugins/` | 内置插件声明与贡献注册；`format/` 拆分 Prettier core 与 Java 提供者 |
 | `src/settings.rs` / `src/settings_link.rs` / `src/instance.rs` | 临时实例与共享 profile 配置定位/持久化、全局配置路径、设置页一次性链接/会话、按运行码的存活锁/注册表/`instances` 运维；`web/src/format/` 为分提供者 Worker |
+| `src/fsutil.rs` | 配置文件私有写（Unix 0600）、原子写 temp+rename+回退、文件锁（阻塞/立即/400×5ms 重试）helper |
 | `src/archive.rs` | 压缩包检测、ZIP/tar 家族/7z 解压、路径/编码/上限、临时缓存与淘汰 |
 | `build.rs` | 编译时执行 web 构建；支持 `MIRADOR_WEB_PREBUILT` |
 | `web/src/` | TypeScript/Preact 岛屿源码与应用 CSS |
