@@ -62,7 +62,7 @@ use page::{
     Page, PageAction, PageHead, PageKind, PageMeta, error_page, gap_crumb_html, html_page, icon,
     island_head_html, page_crumbs, root_name,
 };
-use search::{search, search_scope_input};
+use search::{page_search_dir, search, search_scope_input};
 use settings_ui::font_preloads;
 pub use settings_ui::{run_settings_process, settings_app};
 use source::source_page;

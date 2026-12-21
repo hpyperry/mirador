@@ -28,6 +28,18 @@ export default async function run(check) {
     const scoped = await fetchText(`${server.url}/search?__mirador=search&q=needle&dir=nested`);
     const scopedHtml = scoped.text;
     check.eq('current directory results rank before other results', scopedHtml.indexOf('nested/child.md') >= 0 && scopedHtml.indexOf('nested/child.md') < scopedHtml.indexOf('doc.md'), true);
+    // #188: real directories keep their scope in the topbar search; invalid or
+    // virtual `dir` values fall back to global search without leaving a stale
+    // `dir` in the address bar.
+    const nestedDoc = await fetchText(`${server.url}/nested/child.md`);
+    check.includes('real directory keeps topbar search dir', nestedDoc.text, 'id="search-open" href="/search?__mirador=search&dir=nested"');
+    check.includes('real directory keeps hidden search dir input', nestedDoc.text, 'name="dir" value="nested"');
+    const fallback = await fetchText(`${server.url}/search?__mirador=search&q=needle&dir=nested%2Fmissing`, { redirect: 'manual' });
+    check.eq('invalid search dir redirects to canonical global search', fallback.status, 302);
+    check.eq('invalid search dir redirect drops dir and keeps q', fallback.headers.get('location'), '/search?__mirador=search&q=needle');
+    const fallbackPage = await fetchText(`${server.url}/search?__mirador=search&q=needle&dir=nested%2Fmissing`);
+    check.includes('invalid search dir fallback renders global results', fallbackPage.text, 'doc.md');
+    check.excludes('invalid search dir fallback form has no dir input', fallbackPage.text, 'name="dir"');
     check.includes('search form uses marker', await page.evaluate(`document.querySelector('form')?.querySelector('input[name="__mirador"]')?.value`), 'search');
     await page.setViewport(390, 844);
     await page.goto(`${server.url}/search?__mirador=search&q=needle`);

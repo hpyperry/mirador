@@ -694,16 +694,7 @@ pub(super) async fn html_page(
 ) -> Response {
     let nonce = random_nonce();
     let version = crate::assets::asset_version();
-    let search_dir = match page.kind {
-        PageKind::Dir => page.rel.trim_end_matches('/').to_string(),
-        PageKind::Doc | PageKind::Source => page
-            .rel
-            .rsplit_once('/')
-            .map(|(dir, _)| dir.to_string())
-            .unwrap_or_default(),
-        PageKind::Search => page.rel.clone(),
-        PageKind::Other => String::new(),
-    };
+    let search_dir = page_search_dir(&state.root, page.kind, &page.rel);
     let search = if state.no_search {
         String::new()
     } else {

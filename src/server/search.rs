@@ -43,6 +43,12 @@ pub(super) async fn search(
     let scope = query
         .get("dir")
         .and_then(|raw| search_scope_rel(&state.root, raw));
+    if query.contains_key("dir") && scope.is_none() {
+        // Archive virtual paths (and hidden/skipped directories) are not valid
+        // search roots. Fall back to global search and drop `dir` from the URL
+        // so the address bar agrees with the rendered search form (#188).
+        return search_redirect(&search_fallback_location(&q, cursor));
+    }
     let results = if q.is_empty() {
         SearchResults::default()
     } else {
@@ -340,6 +346,43 @@ fn search_scope_rel(root: &Path, raw: &str) -> Option<String> {
         return None;
     }
     Some(parts.join("/"))
+}
+
+/// Top-bar search scope for a page. Only real, searchable directories keep a
+/// `dir`; archive virtual paths and hidden/skipped directories fall back to
+/// global search so the URL and form agree (#188).
+pub(super) fn page_search_dir(root: &Path, kind: PageKind, rel: &str) -> String {
+    let dir = match kind {
+        PageKind::Dir => rel.trim_end_matches('/').to_string(),
+        PageKind::Doc | PageKind::Source => rel
+            .rsplit_once('/')
+            .map(|(dir, _)| dir.to_string())
+            .unwrap_or_default(),
+        PageKind::Search => rel.to_string(),
+        PageKind::Other => String::new(),
+    };
+    search_scope_rel(root, &dir).unwrap_or_default()
+}
+
+fn search_fallback_location(q: &str, cursor: usize) -> String {
+    let mut location = format!(
+        "/search?__mirador=search&q={}",
+        utf8_percent_encode(q, NON_ALPHANUMERIC)
+    );
+    if cursor > 0 {
+        location.push_str(&format!("&cursor={cursor}"));
+    }
+    location
+}
+
+fn search_redirect(location: &str) -> Response {
+    Response::builder()
+        .status(StatusCode::FOUND)
+        .header(header::LOCATION, location)
+        .header(header::CONTENT_LENGTH, "0")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(Body::empty())
+        .unwrap()
 }
 
 fn encode_search_cursor(phase: u8, index: usize) -> usize {
