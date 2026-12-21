@@ -19,7 +19,8 @@
 | `check-doc-links.mjs` | 检查 Markdown 内部链接 | `node tests/check-doc-links.mjs` |
 | `check-css-baseline.mjs` | 检查 Chromium 111 CSS 基线与两份深色色板 | `node tests/check-css-baseline.mjs` |
 | `check-js-baseline.mjs` | 检查构建 target `chrome111` 与 >111 JS/Web API | `node tests/check-js-baseline.mjs` |
-| `run-all.sh` | 依次执行类型检查、fmt/clippy、cargo 测试、文档链接、CSS/JS 基线、全部模块 feature 测试（默认并行）、TTY Trust、性能与产物冒烟，并输出各阶段耗时 | `bash tests/run-all.sh` |
+| `check-code-standards.mjs` + `code-size-baseline.json` | 检查生产/测试文件行数与生产函数长度；超限项基线只许下降，`--update` 只收紧，`--update --allow-growth` 显式接受新增/增长 | `node tests/check-code-standards.mjs` |
+| `run-all.sh` | 依次执行类型检查、fmt/clippy、cargo 测试、文档链接、CSS/JS 基线、代码规模门禁、全部模块 feature 测试（默认并行）、TTY Trust、性能与产物冒烟，并输出各阶段耗时 | `bash tests/run-all.sh` |
 
 ## 开发流程中的测试
 

@@ -75,6 +75,8 @@ jobs:
         run: node tests/check-css-baseline.mjs
       - name: JS baseline
         run: node tests/check-js-baseline.mjs
+      - name: Code size standards
+        run: node tests/check-code-standards.mjs
       - name: Install expect (Linux)
         if: runner.os == 'Linux'
         run: |

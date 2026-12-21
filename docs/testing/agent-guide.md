@@ -14,7 +14,8 @@
 
 - **单元/渲染**：`cargo test`，包括 `src/` 单元测试、`tests/render_compat.rs` 和 `tests/golden.rs`（32 条 golden）。适合解析器、URL/协议、缓存、Trust 配置等纯逻辑。
 - **模块 feature 测试**：`tests/features/<module>.test.mjs`，使用真实二进制 + 模块夹具 + headless Chrome。每个模块一个文件，可单独运行，也可通过 `node tests/run-feature.mjs <module>` 运行；覆盖 HTTP 路由、页面渲染、真实点击/滚动/主题/导航等。
-- **静态与发布检查**：`check-css-baseline.mjs`、`check-js-baseline.mjs`、`baseline-probe.mjs`、`format-probe.mjs`、`format-stress.mjs`、`perf-source.mjs`、`smoke-artifact.sh`、`trust-tty.sh`；`run-all.sh` 汇总核心阶段，`format-probe.mjs`、`baseline-probe.mjs` 与 `visual-walkthrough.mjs` 按需单独运行。
+- **静态与发布检查**：`check-css-baseline.mjs`、`check-js-baseline.mjs`、`check-code-standards.mjs`、`baseline-probe.mjs`、`format-probe.mjs`、`format-stress.mjs`、`perf-source.mjs`、`smoke-artifact.sh`、`trust-tty.sh`；`run-all.sh` 汇总核心阶段，`format-probe.mjs`、`baseline-probe.mjs` 与 `visual-walkthrough.mjs` 按需单独运行。
+- **代码规模门禁**：`node tests/check-code-standards.mjs` 检查文件行数（生产文件 1000 行、测试文件 1500 行）与生产函数长度（150 行；Rust 非测试 `fn` 去注释/字符串后按花括号配平，TS 用 TypeScript AST；测试文件不检查函数长度）。超限项登记在 [`tests/code-size-baseline.json`](../../tests/code-size-baseline.json)，只许下降：新超限、超出基线、低于基线（未收紧）都会失败，输出 `文件:行` 与当前值/阈值/基线值。拆分或缩小后运行 `--update` 收紧基线；确需新增/增长或首次建基线时显式用 `--update --allow-growth`，并在 PR 里说明。`run-all.sh` 与 CI 只跑检查，不调用 `--update`。
 - **全量后自动视觉验收（必须）**：每次功能/fix 全量测试通过后，必须用真实浏览器/自动化脚本对本次改动做截图对比；截图无法体现交互过程或动画时录制动图（GIF）。证据放 `docs/testing/evidence/<YYYY-MM-DD>/`，报告放 `docs/testing/reports/` 并登记到 `docs/testing/reports/README.md`。只有纯文档改动可跳过报告。
 
 ## 3. 夹具规则
@@ -51,10 +52,20 @@ CHROME=/path/to/chromium-109 node tests/baseline-probe.mjs --profile=109
 CHROME=/path/to/chromium-105 node tests/baseline-probe.mjs --profile=105
 ```
 
+代码规模门禁（已接入 `run-all.sh` 与 CI；需要 `web/node_modules` 里的 TypeScript，先 `npm --prefix web ci`）：
+
+```bash
+node tests/check-code-standards.mjs          # 与基线完全一致才通过
+node tests/check-code-standards.mjs --update # 只收紧基线（接受变小/移除），拒绝新增或抬高峰值
+node tests/check-code-standards.mjs --update --allow-growth  # 首次建基线或评审可见的合法增长
+```
+
+阈值与范围：生产文件 1000 行（`src/**/*.rs`、`build.rs`、`web/src/**/*.{ts,tsx,css}`、`assets/*.css`），测试文件 1500 行（`tests/**`，不含 `fixtures/` 与 `golden/`），生产函数 150 行。`--update` 只应在本地收紧基线时使用；CI 与 `run-all.sh` 只跑普通检查。当前值与基线不一致（缩小未收紧、或新增/增大）都会失败，需在同一个 PR 里收紧基线或拆分代码。
+
 ## 5. 开发与回归流程
 
 1. **改代码前**：阅读相关 `F-xx`、`tests/fixtures/<module>/README.md` 和 `tests/features/<module>.test.mjs`。
-2. **改代码时**：同步更新受影响模块的夹具说明、测试断言与 `features.md` 的映射；新功能追加 `F-xx` 编号。
+2. **改代码时**：同步更新受影响模块的夹具说明、测试断言与 `features.md` 的映射；新功能追加 `F-xx` 编号。改到生产文件/函数后跑 `node tests/check-code-standards.mjs`；拆分或缩小后记得用 `--update` 收紧基线并一起提交。
 3. **局部验证**：只跑受影响模块，例如 `node tests/run-feature.mjs search`；需要新场景时直接加进该模块测试文件，不要再写跨全部功能的单体探针。
 4. **全量验收**：用户确认效果后运行 `bash tests/run-all.sh`，并把结果写入 `docs/testing/selftest.md`；失败项记录可复现步骤与夹具模块。
 5. **自动截图对比与报告（必须）**：全量通过后自己启动真实浏览器/自动化脚本，对本次改动执行截图对比验证；静态截图看不出交互/动画时录 GIF。证据放 `docs/testing/evidence/<YYYY-MM-DD>/`，按 `docs/testing/reports/TEMPLATE.md` 写日期报告，并在 `docs/testing/reports/README.md` 登记；测试用的临时配置与进程清理掉，证据和报告保留。
