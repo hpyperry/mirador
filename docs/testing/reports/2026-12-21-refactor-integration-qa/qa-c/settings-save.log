@@ -1,0 +1,14 @@
+(node:38414) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[PASS] SAVE-01 展开内容与预览，真实输入预览上限 1 并键盘切到 KB，真实点击「保存」
+[PASS] SAVE-02 在 Profile 弹窗内真实输入非法名称 bad/name 并点击「创建并保存」，再输入 qa-c-profile 并确认
+[PASS] SAVE-03 在二次确认弹窗点击「取消」
+[PASS] SAVE-04 再次点击「保存」（Profile 名已确认）→ 确认弹窗 → 点击「确认保存」
+[PASS] SAVE-05 保存后刷新设置页
+[PASS] SAVE-06 展开导出组，把导出最大页数 200 改 150；真实点击「保存并重启」→ 查看确认弹窗 → 点击「取消」
+[PASS] SAVE-07 再次点击「保存并重启」→ 点击「确认保存并重启」
+[PASS] SAVE-08 重启后用旧链接打开、用旧会话 Cookie 访问，再生成新链接打开设置页并验证 /small.txt 行为
+[PASS] SAVE-09 重启后在普通页面真实点击实例信息按钮
+[PASS] SAVE-10 注入剪贴板 writeText 拒绝 + execCommand 返回 false 后，真实点击横幅复制图标
+RESULT_FILE /private/tmp/mirador-qa-refactor-c/qa-c/evidence/settings-save.json
+SUMMARY {"total":10,"pass":10,"fail":0,"suspicious":0}

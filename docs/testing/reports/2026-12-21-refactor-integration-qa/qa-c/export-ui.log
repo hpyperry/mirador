@@ -1,0 +1,17 @@
+(node:42320) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[PASS] EXP-01 在 /doc.md 真实点击导出 HTML 按钮，键盘 ArrowDown、Esc，再点外部关闭
+[PASS] EXP-02 真实点击导出菜单 → 单文件 HTML，等待浏览器下载完成并检查文件
+[PASS] EXP-03 用浏览器 file:// 打开导出的 doc.html；真实点击 Guide 内嵌链接；真实点击代码块复制按钮
+[PASS] EXP-04 回到 /doc.md，真实点击导出菜单 → 离线包，等待 ZIP 下载并检查包内容
+[PASS] EXP-05 解压离线包后用 file:// 打开 index.html，真实点击 Guide 链接
+[PASS] EXP-06 打开 /missing-links.md，真实点击导出菜单 → 单文件 HTML，等待「部分内容未内嵌」弹窗
+[PASS] EXP-07 在确认弹窗真实 hover 未内嵌清单 info → 指针移入气泡 → 拖选 → Cmd+C → Esc
+[PASS] EXP-08 真实点击「复制反馈信息」按钮
+[PASS] EXP-09 在确认弹窗按 Esc
+[PASS] EXP-10 重新打开确认弹窗并真实点击「继续导出」，等待下载
+[PASS] EXP-11 再次打开确认弹窗并点击「取消」按钮
+[PASS] NAV-01 在 /doc.md 真实点击全站导航按钮，展开 sub 目录，再点击关闭
+[PASS] PAGE-01 访问不存在的路径，检查 404 页面外壳
+RESULT_FILE /private/tmp/mirador-qa-refactor-c/qa-c/evidence/export-ui.json
+SUMMARY {"total":13,"pass":13,"fail":0,"suspicious":0}

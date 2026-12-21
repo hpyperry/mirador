@@ -1,0 +1,1933 @@
+{
+  "meta": {
+    "commit": "9f299fc",
+    "binary": "/tmp/mirador-qa-9f299fc-bin",
+    "runAt": "2026-12-21T14:37:28.023Z",
+    "node": "v22.22.3",
+    "chrome": "",
+    "root": "/tmp/mirador-qa-a-root",
+    "viewportDesktop": "1440x900",
+    "viewportRail": "1180x800",
+    "viewportMobile": "390x844"
+  },
+  "scenarios": [
+    {
+      "id": "S01",
+      "title": "首页入口：顶栏 home 图标、根目录与面包屑",
+      "category": "home",
+      "note": "",
+      "checks": [
+        {
+          "action": "S01 打开文档页后顶栏文件名、正文 H1 与面包屑正确",
+          "expected": "topbar=guide.md；正文 h1=QA 验收指南；crumbs=[根目录, docs, guide.md]",
+          "actual": "{\"title\":\"guide.md\",\"h1\":\"QA 验收指南\",\"crumbs\":[\"mirador-qa-a-root\",\"docs\",\"guide.md\"]}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S01 点击顶栏 home 图标返回根目录",
+          "expected": "path=/ 且根目录列表可见（>=12 行，>=7 个目录）",
+          "actual": "{\"path\":\"/\",\"dirs\":7,\"files\":6,\"head\":true,\"currentDir\":\"1\",\"title\":\"mirador-qa-a-root · mirador\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S01 根目录点击 welcome.md 进入文档",
+          "expected": "path=/welcome.md；H1=根目录入口",
+          "actual": "{\"path\":\"/welcome.md\",\"h1\":\"根目录入口\",\"crumbLinks\":1}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S01 文档页再次点击 home 图标回首页",
+          "expected": "path=/",
+          "actual": "/",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S01-home-root.png",
+          "note": "根目录（home 入口）"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md",
+        "http://127.0.0.1:57984/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/welcome.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=welcome.md",
+        "http://127.0.0.1:57984/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 0
+    },
+    {
+      "id": "S02",
+      "title": "目录页：文件夹/文件名/元信息点击、面包屑与返回高亮",
+      "category": "directory",
+      "note": "",
+      "checks": [
+        {
+          "action": "S02 点击 docs 目录行名称进入目录",
+          "expected": "path=/docs/；行含 guide.md/long.md/plain.txt/img.png；crumb current=docs",
+          "actual": "{\"path\":\"/docs/\",\"rows\":[\"guide.md\",\"img.png\",\"long.md\",\"plain.txt\"],\"current\":\"docs\",\"crumbsLinks\":[\"mirador-qa-a-root\"]}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S02 点击 guide.md 文件名打开文档，面包屑链完整",
+          "expected": "crumbs=[mirador-qa-a-root, docs, guide.md]",
+          "actual": "[\"mirador-qa-a-root\",\"docs\",\"guide.md\"]",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S02 点击面包屑 docs 返回目录并按来源文件高亮行",
+          "expected": "guide.md 行带 is-return",
+          "actual": "{\"path\":\"/docs/\",\"ret\":\"guide.md\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S02 点击 plain.txt 行的大小元信息仍打开源文件页",
+          "expected": "path=/docs/plain.txt；data-page=source",
+          "actual": "{\"path\":\"/docs/plain.txt\",\"page\":\"source\",\"title\":\"plain.txt\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S02 特殊文件名 a#b.md 行点击后路由正确编码",
+          "expected": "pathname=/a%23b.md，页面标题 a#b.md",
+          "actual": "{\"path\":\"/a%23b.md\",\"title\":\"a#b.md\",\"h1\":\"特殊文件名\"}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S02-docs-dir.png",
+          "note": "docs 目录页"
+        },
+        {
+          "path": "qa-a-evidence/S02-return-highlight.png",
+          "note": "从 guide.md 面包屑返回，guide.md 行高亮"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/docs/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs",
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md",
+        "http://127.0.0.1:57984/docs/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs",
+        "http://127.0.0.1:57984/docs/plain.txt",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fplain.txt",
+        "http://127.0.0.1:57984/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/a%23b.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=a%23b.md"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 39
+    },
+    {
+      "id": "S03",
+      "title": "目录页：排序按钮（大小升/降、名称升）与滚动粘性表头",
+      "category": "directory",
+      "note": "",
+      "checks": [
+        {
+          "action": "S03 点击大小排序：升序并更新 aria-sort 与行顺序",
+          "expected": "aria-sort=ascending；文件按 data-size 升序",
+          "actual": "{\"sort\":\"ascending\",\"order\":[[\"gbk.txt\",18],[\"a#b.md\",54],[\"zeta.txt\",93],[\"alpha.md\",130],[\"page.html\",140],[\"welcome.md\",277]]}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S03 再次点击大小排序：降序",
+          "expected": "aria-sort=descending；文件大小非增",
+          "actual": "{\"sort\":\"descending\",\"order\":[277,140,130,93,54,18]}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S03 点击名称排序：恢复升序（目录在前，文件按名称）",
+          "expected": "aria-sort=ascending；文件名称升序",
+          "actual": "{\"sort\":\"ascending\",\"order\":[\"a#b.md\",\"alpha.md\",\"gbk.txt\",\"page.html\",\"welcome.md\",\"zeta.txt\"]}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S03 初始文件顺序按名称升序（对照）",
+          "expected": "名称升序",
+          "actual": "[\"a#b.md\",\"alpha.md\",\"gbk.txt\",\"page.html\",\"welcome.md\",\"zeta.txt\"]",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S03 目录滚动后表头保持 sticky 且未滚动整页",
+          "expected": "content-card.scrollTop>0；.dir-head 顶部贴合 content-card 顶部",
+          "actual": "{\"top\":1992,\"headTop\":108,\"cardTop\":108,\"position\":\"sticky\",\"winY\":0}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S03-sort-size.png",
+          "note": "按大小升序排序后的根目录"
+        },
+        {
+          "path": "qa-a-evidence/S03-sticky-head.png",
+          "note": "batch/ 滚动后表头粘性"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/batch/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=batch"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 107
+    },
+    {
+      "id": "S04",
+      "title": "目录页：长列表滚动后进入文件，面包屑返回保留滚动并高亮目标行",
+      "category": "directory",
+      "note": "",
+      "checks": [
+        {
+          "action": "S04 长目录底部点击 batch-40.md 进入文档",
+          "expected": "path=/batch/batch-40.md；H1=batchneedle 40",
+          "actual": "{\"path\":\"/batch/batch-40.md\",\"h1\":\"batchneedle 40\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S04 面包屑返回：保留滚动位置并高亮来源行",
+          "expected": "scrollTop>1000；batch-40.md 行 is-return 且位于视口内",
+          "actual": "{\"path\":\"/batch/\",\"top\":1992,\"ret\":\"batch-40.md\",\"rect\":562,\"cardTop\":108}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S04 返回前滚动位置记录",
+          "expected": "大于 1000",
+          "actual": "1992",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S04-return-row.png",
+          "note": "返回 batch/ 后滚动到 batch-40.md 并高亮"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/batch/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=batch",
+        "http://127.0.0.1:57984/batch/batch-40.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=batch%2Fbatch-40.md",
+        "http://127.0.0.1:57984/batch/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=batch"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 125
+    },
+    {
+      "id": "S05",
+      "title": "全站导航：默认关闭→打开→逐层展开→悬停预取→导航文件",
+      "category": "navigation",
+      "note": "",
+      "checks": [
+        {
+          "action": "S05 导航默认收起",
+          "expected": "aria-hidden=true；aria-expanded=false",
+          "actual": "{\"hidden\":\"true\",\"expanded\":\"false\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S05 点击导航按钮打开面板，并显示当前文件与脊柱",
+          "expected": "aria-hidden=false；active=guide.md；docs 展开；焦点在关闭按钮",
+          "actual": "{\"hidden\":\"false\",\"active\":\"guide.md\",\"docsExpanded\":\"true\",\"focus\":\"nav-close\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S05 逐层展开 level1/level2 不离开当前页，level3 行出现",
+          "expected": "path 仍 /docs/guide.md；level1/level2 展开；level3 行存在且未展开",
+          "actual": "{\"path\":\"/docs/guide.md\",\"dirs\":[[\"batch\",\"false\"],[\"docs\",\"true\"],[\"empty-folder\",\"false\"],[\"folder with space\",\"false\"],[\"level1\",\"true\"],[\"level2\",\"true\"],[\"level3\",\"false\"],[\"search\",\"false\"],[\"source\",\"false\"]]}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S05 悬停 level3 约 150ms 触发单层目录预取",
+          "expected": "发生 1 次 /_nav?__mirador=nav&dir=level1/level2/level3；未整树预取",
+          "actual": "{\"dirReqs\":[\"http://127.0.0.1:57984/_nav?__mirador=nav&dir=level1%2Flevel2%2Flevel3\"],\"allNav\":2}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S05 点击已预取的 level3 立即展开 level4，且不重复请求",
+          "expected": "level4 行出现；dir 请求仍为 1 次",
+          "actual": "{\"dirs\":[[\"batch\",\"false\"],[\"docs\",\"true\"],[\"empty-folder\",\"false\"],[\"folder with space\",\"false\"],[\"level1\",\"true\"],[\"level2\",\"true\"],[\"level3\",\"true\"],[\"level4\",\"false\"],[\"search\",\"false\"],[\"source\",\"false\"]],\"dirReqs\":1}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S05 展开 level4 后出现 deep.md 文件行",
+          "expected": "deep.md 在导航中",
+          "actual": "4",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S05 点击导航中的 deep.md 跳转深页并自动收起导航",
+          "expected": "path=/level1/level2/level3/level4/deep.md；panel aria-hidden=true；H1=深链目标",
+          "actual": "{\"path\":\"/level1/level2/level3/level4/deep.md\",\"hidden\":\"true\",\"h1\":\"深链目标\"}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S05-nav-open.png",
+          "note": "guide.md 打开全站导航，docs 展开且当前文件高亮"
+        },
+        {
+          "path": "qa-a-evidence/S05-nav-expanded.png",
+          "note": "导航展开到 level3 并悬停预取"
+        },
+        {
+          "path": "qa-a-evidence/S05-nav-deep.png",
+          "note": "通过全站导航进入四层深页"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&dir=level1%2Flevel2%2Flevel3",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&dir=level1%2Flevel2%2Flevel3%2Flevel4",
+        "http://127.0.0.1:57984/level1/level2/level3/level4/deep.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=level1%2Flevel2%2Flevel3%2Flevel4%2Fdeep.md"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 152
+    },
+    {
+      "id": "S06",
+      "title": "全站导航：深链自动展开脊柱、Escape 关闭并归还焦点、点遮罩关闭",
+      "category": "navigation",
+      "note": "",
+      "checks": [
+        {
+          "action": "S06 深链打开导航：level1..level4 自动展开，deep.md 激活且在面板可视范围内",
+          "expected": "active=deep.md；4 个祖先 expanded=true；active 在面板内",
+          "actual": "{\"active\":\"deep.md\",\"dirs\":[[\"batch\",\"false\"],[\"docs\",\"true\"],[\"empty-folder\",\"false\"],[\"folder with space\",\"false\"],[\"level1\",\"true\"],[\"level2\",\"true\"],[\"level3\",\"true\"],[\"level4\",\"true\"],[\"search\",\"false\"],[\"source\",\"false\"]],\"inPanel\":true}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S06 Escape 关闭导航并把焦点还给导航按钮",
+          "expected": "aria-hidden=true；activeElement=nav-toggle",
+          "actual": "{\"hidden\":\"true\",\"focus\":\"nav-toggle\",\"vis\":\"visible\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S06 点击导航外遮罩关闭面板",
+          "expected": "aria-hidden=true",
+          "actual": "true",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S06-deep-spine.png",
+          "note": "深链页面打开导航：祖先脊柱自动展开，deep.md 激活"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/level1/level2/level3/level4/deep.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=level1%2Flevel2%2Flevel3%2Flevel4%2Fdeep.md"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 175
+    },
+    {
+      "id": "S07",
+      "title": "全站导航：目录行只展开、文件行才导航，展开状态持久化",
+      "category": "navigation",
+      "note": "",
+      "checks": [
+        {
+          "action": "S07 根目录首次打开导航：所有目录默认收起",
+          "expected": "所有 .nav-dir 行 aria-expanded=false",
+          "actual": "[[\"batch\",\"false\"],[\"docs\",\"false\"],[\"empty-folder\",\"false\"],[\"folder with space\",\"false\"],[\"level1\",\"false\"],[\"search\",\"false\"],[\"source\",\"false\"]]",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S07 点击导航目录行只展开、不导航，并显示子文件",
+          "expected": "path 仍为 /；docs expanded=true；出现 guide.md 文件行；localStorage 记录 docs",
+          "actual": "{\"path\":\"/\",\"expanded\":true,\"files\":[\"guide.md\",\"img.png\",\"long.md\",\"plain.txt\",\"a#b.md\",\"alpha.md\",\"gbk.txt\",\"page.html\",\"welcome.md\",\"zeta.txt\"],\"ls\":\"[\\\"docs\\\"]\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S07 再次点击 docs 折叠：docs 子文件消失（根文件保留），仍不导航",
+          "expected": "path=/；docs expanded=false；无 /docs/ 文件行；.nav-file 只有 6 个根文件",
+          "actual": "{\"path\":\"/\",\"files\":[\"a#b.md\",\"alpha.md\",\"gbk.txt\",\"page.html\",\"welcome.md\",\"zeta.txt\"],\"expanded\":\"false\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S07 刷新后展开状态经 localStorage 恢复",
+          "expected": "docs 仍 expanded=true，子文件可见",
+          "actual": "{\"expanded\":\"true\",\"files\":[\"guide.md\",\"img.png\",\"long.md\",\"plain.txt\",\"a#b.md\",\"alpha.md\",\"gbk.txt\",\"page.html\",\"welcome.md\",\"zeta.txt\"]}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S07 点击导航文件行才导航，并收起面板",
+          "expected": "path=/docs/guide.md；aria-hidden=true",
+          "actual": "{\"path\":\"/docs/guide.md\",\"hidden\":\"true\",\"h1\":\"QA 验收指南\"}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S07-nav-root.png",
+          "note": "根目录导航：docs 展开，路径仍为 /"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 184
+    },
+    {
+      "id": "S08",
+      "title": "全局搜索：/ 快捷键打开、输入回车、目录优先、命中高亮与行定位、后退",
+      "category": "search",
+      "note": "",
+      "checks": [
+        {
+          "action": "S08 按 / 打开搜索浮层并聚焦输入框",
+          "expected": "search-pop 可见；activeElement=search-input；aria-expanded=true",
+          "actual": "{\"hidden\":false,\"focus\":\"search-input\",\"expanded\":\"true\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S08 真实输入关键词",
+          "expected": "search-input.value=qaneedle",
+          "actual": "qaneedle",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S08 回车提交带 dir=docs 的搜索；当前目录结果排序在前；命中高亮",
+          "expected": "q=qaneedle，dir=docs；首组 docs/guide.md；第一组为 docs 前缀；mark>0；hidden dir=docs",
+          "actual": "{\"path\":\"/search\",\"search\":\"?__mirador=search&dir=docs&q=qaneedle\",\"dir\":\"docs\",\"dirInput\":\"docs\",\"groups\":[\"docs/guide.md\",\"docs/plain.txt\",\"level1/level2/level3/level4/deep.md\",\"source/chunked.ts\",\"source/demo.rs\"],\"marks\":8,\"badges\":[\"5 个文件\",\"8 条结果\"]}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S08 点击搜索结果命中：跳转到文档 #L85 并高亮/滚动到目标块",
+          "expected": "hash=#L85；.line-target 文本含 qaneedle；scrollTop>500；目标在视口内",
+          "actual": "{\"path\":\"/docs/guide.md\",\"hash\":\"#L85\",\"target\":\"P\",\"text\":\"Kappa 段落，补充内容。搜索关键词 qaneedle 在文档靠后的位置再次出现。\",\"top\":2269,\"targetTop\":172.203125,\"cardTop\":108}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S08 行定位高亮为瞬时（约 2.4s 后清除）",
+          "expected": ".line-target 数量=0",
+          "actual": "0",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S08 浏览器后退返回搜索页，查询与 dir 范围保留",
+          "expected": "path=/search；q=qaneedle；dir=docs；结果组恢复",
+          "actual": "{\"path\":\"/search\",\"search\":\"?__mirador=search&dir=docs&q=qaneedle\",\"dir\":\"docs\",\"groups\":5,\"qval\":\"qaneedle\"}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S08-search-scoped.png",
+          "note": "从 guide.md 的搜索浮层提交：带 dir=docs，目录优先且高亮命中"
+        },
+        {
+          "path": "qa-a-evidence/S08-line-target.png",
+          "note": "搜索结果命中跳转到 guide.md#L85，目标段落高亮"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md",
+        "http://127.0.0.1:57984/search?__mirador=search&dir=docs&q=qaneedle",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md",
+        "http://127.0.0.1:57984/search?__mirador=search&dir=docs&q=qaneedle",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 214
+    },
+    {
+      "id": "S09",
+      "title": "全局搜索：点击搜索按钮打开、输入关键词、点击提交、文件名结果打开",
+      "category": "search",
+      "note": "",
+      "checks": [
+        {
+          "action": "S09 点击顶栏搜索图标打开浮层并聚焦输入框",
+          "expected": "pop 可见；activeElement=search-input",
+          "actual": "{\"hidden\":false,\"focus\":\"search-input\",\"openHref\":\"/search?__mirador=search\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S09 点击搜索提交按钮：离开根目录时搜索无 dir 限制，文件名结果出现",
+          "expected": "q=welcome，无 dir；结果组含 welcome.md；badge=1 个文件/1 条结果",
+          "actual": "{\"path\":\"/search\",\"search\":\"?__mirador=search&q=welcome\",\"dir\":null,\"dirInput\":null,\"groups\":[\"welcome.md\"],\"badges\":[\"1 个文件\",\"1 条结果\"],\"headText\":\"welcome.md文档1 条结果\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S09 点击文件名结果打开文档：/welcome.md",
+          "expected": "path=/welcome.md；H1=根目录入口",
+          "actual": "{\"path\":\"/welcome.md\",\"h1\":\"根目录入口\"}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S09-search-filename.png",
+          "note": "点击提交按钮后的文件名搜索结果"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/search?__mirador=search&q=welcome",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/welcome.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=welcome.md"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 255
+    },
+    {
+      "id": "S10",
+      "title": "搜索页：三击全选改词、回车重新搜索",
+      "category": "search",
+      "note": "",
+      "checks": [
+        {
+          "action": "S10 三击搜索输入框全选原关键词",
+          "expected": "selectionStart=0, selectionEnd=6 (needle)",
+          "actual": "{\"s\":0,\"e\":6,\"v\":\"needle\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S10 输入 nested 后回车重新搜索，旧词被替换",
+          "expected": "q=nested（非 needlenested）；结果仅 search/nested/child.md",
+          "actual": "{\"search\":\"?__mirador=search&q=nested\",\"qval\":\"nested\",\"groups\":[\"search/nested/child.md\"]}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S10-research.png",
+          "note": "搜索页三击改词后重新搜索 nested 的结果"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/search?__mirador=search&q=needle",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/search?__mirador=search&q=nested",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 282
+    },
+    {
+      "id": "S11",
+      "title": "搜索：从 batch/ 目录发起范围搜索，真点击「继续搜索」追加 40→45 条",
+      "category": "search",
+      "note": "",
+      "checks": [
+        {
+          "action": "S11 目录搜索浮层带 dir=batch；首批 40 组、显示继续搜索、命中高亮",
+          "expected": "dirField=batch；URL dir=batch；groups=40；more 存在；badges=40/40；全部路径 batch/ 前缀；mark=40",
+          "actual": "{\"search\":\"?__mirador=search&dir=batch&q=batchneedle\",\"groups\":40,\"more\":true,\"moreHref\":\"/search?__mirador=search&q=batchneedle&dir=batch&cursor=41\",\"badges\":[\"40 个文件\",\"40 条结果\"],\"marks\":40,\"dirInput\":\"batch\",\"paths\":[\"batch/batch-00.md\",\"batch/batch-01.md\",\"batch/batch-02.md\",\"batch/batch-03.md\",\"batch/batch-04.md\",\"batch/batch-05.md\",\"batch/batch-06.md\",\"batch/batch-07.md\",\"batch/batch-08.md\",\"batch/batch-09.md\",\"batch/batch-10.md\",\"batch/batch-11.md\",\"batch/batch-12.md\",\"batch/batch-13.md\",\"batch/batch-14.md\",\"batch/batch-15.md\",\"batch/batch-16.md\",\"batch/batch-17.md\",\"batch/batch-18.md\",\"batch/batch-19.md\",\"batch/batch-20.md\",\"batch/batch-21.md\",\"batch/batch-22.md\",\"batch/batch-23.md\",\"batch/batch-24.md\",\"batch/batch-25.md\",\"batch/batch-26.md\",\"batch/batch-27.md\",\"batch/batch-28.md\",\"batch/batch-29.md\",\"batch/batch-30.md\",\"batch/batch-31.md\",\"batch/batch-32.md\",\"batch/batch-33.md\",\"batch/batch-34.md\",\"batch/batch-35.md\",\"batch/batch-36.md\",\"batch/batch-37.md\",\"batch/batch-38.md\",\"batch/batch-39.md\"]}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S11 点击「继续搜索」：AJAX 追加到 45 组并移除按钮、更新徽标，URL 不变",
+          "expected": "groups=45；more 移除；badges=45/45；URL 无 cursor；路径唯一且都在 batch/；mark 45",
+          "actual": "{\"groups\":45,\"more\":false,\"wrap\":false,\"badges\":[\"45 个文件\",\"45 条结果\"],\"search\":\"?__mirador=search&dir=batch&q=batchneedle\",\"dirInput\":\"batch\",\"paths\":[\"batch/batch-00.md\",\"batch/batch-01.md\",\"batch/batch-02.md\",\"batch/batch-03.md\",\"batch/batch-04.md\",\"batch/batch-05.md\",\"batch/batch-06.md\",\"batch/batch-07.md\",\"batch/batch-08.md\",\"batch/batch-09.md\",\"batch/batch-10.md\",\"batch/batch-11.md\",\"batch/batch-12.md\",\"batch/batch-13.md\",\"batch/batch-14.md\",\"batch/batch-15.md\",\"batch/batch-16.md\",\"batch/batch-17.md\",\"batch/batch-18.md\",\"batch/batch-19.md\",\"batch/batch-20.md\",\"batch/batch-21.md\",\"batch/batch-22.md\",\"batch/batch-23.md\",\"batch/batch-24.md\",\"batch/batch-25.md\",\"batch/batch-26.md\",\"batch/batch-27.md\",\"batch/batch-28.md\",\"batch/batch-29.md\",\"batch/batch-30.md\",\"batch/batch-31.md\",\"batch/batch-32.md\",\"batch/batch-33.md\",\"batch/batch-34.md\",\"batch/batch-35.md\",\"batch/batch-36.md\",\"batch/batch-37.md\",\"batch/batch-38.md\",\"batch/batch-39.md\",\"batch/batch-40.md\",\"batch/batch-41.md\",\"batch/batch-42.md\",\"batch/batch-43.md\",\"batch/batch-44.md\"],\"marks\":45}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S11-search-batch1.png",
+          "note": "batch/ 范围搜索首页：40 组、继续搜索按钮"
+        },
+        {
+          "path": "qa-a-evidence/S11-search-batch2.png",
+          "note": "真点击继续搜索后：45 组，按钮移除，徽标 45/45"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/batch/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=batch",
+        "http://127.0.0.1:57984/search?__mirador=search&dir=batch&q=batchneedle",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/search?__mirador=search&q=batchneedle&dir=batch&cursor=41",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 300
+    },
+    {
+      "id": "S12",
+      "title": "Markdown 渲染：标题 id/锚点、表格对齐、任务列表、代码语言、图片与相对链接点击",
+      "category": "markdown",
+      "note": "",
+      "checks": [
+        {
+          "action": "S12 标题 id/锚点与扩展渲染（表格/任务列表/代码语言/裸 HTML/图片/链接重写）",
+          "expected": "h1 id=qa-验收指南；td 对齐 left/right/center；checkbox 2 个 disabled；language-python；.raw-html；zoom img；/docs/plain.txt 链接",
+          "actual": "{\"h1\":\"qa-验收指南\",\"anchor\":\"#qa-验收指南\",\"tdAlign\":[\"left\",\"right\",\"center\",\"left\",\"right\",\"center\",\"left\",\"right\",\"center\"],\"tasks\":[[true,true],[true,false]],\"code\":1,\"raw\":\"raw-html\",\"zoom\":true,\"plain\":true,\"codeBars\":[\"python\",\"js\"]}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S12 真实点击 Markdown 相对链接 plain.txt → 源码页",
+          "expected": "path=/docs/plain.txt；data-page=source；crumb 含 docs",
+          "actual": "{\"path\":\"/docs/plain.txt\",\"page\":\"source\",\"title\":\"plain.txt\",\"crumbs\":[\"mirador-qa-a-root\",\"docs\"]}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S12-markdown-guide.png",
+          "note": "guide.md 渲染：标题、表格、任务列表、代码块、图片"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md",
+        "http://127.0.0.1:57984/docs/plain.txt",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fplain.txt"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 320
+    },
+    {
+      "id": "S13",
+      "title": "Markdown 代码块复制按钮：剪贴板内容、已复制状态与 1.2s 回退",
+      "category": "copy",
+      "note": "",
+      "checks": [
+        {
+          "action": "S13 代码块带语言条与复制按钮",
+          "expected": "lang=python；copy-btn 存在且初始文案=复制",
+          "actual": "{\"lang\":\"python\",\"btn\":\"复制\",\"aria\":\"复制代码\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S13 点击代码复制：剪贴板等于代码文本，按钮显示已复制",
+          "expected": "clipboard 含 def add(a, b) 与 print(add(1, 2))；按钮文案=已复制",
+          "actual": "{\"len\":76,\"first\":\"def add(a, b):\",\"btn\":\"已复制\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S13 约 1.2s 后复制按钮文案回退为复制",
+          "expected": "按钮文案=复制",
+          "actual": "复制",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S13 第二个代码块（js）复制独立：剪贴板含 const qaneedle",
+          "expected": "clipboard 含 const qaneedle =",
+          "actual": "{\"len\":93,\"first\":\"const qaneedle = 'find me in a code block';\"}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S13-code-copied.png",
+          "note": "点击代码块复制后按钮显示已复制"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 345
+    },
+    {
+      "id": "S14",
+      "title": "全文复制按钮（当前版本）：fetch ?download=1、剪贴板逐字节一致、状态回退、GBK 解码",
+      "category": "copy",
+      "note": "",
+      "checks": [
+        {
+          "action": "S14 全文复制按钮带检测编码属性",
+          "expected": "data-charset=UTF-8；aria-label=复制全文",
+          "actual": "{\"charset\":\"UTF-8\",\"aria\":\"复制全文\",\"tip\":\"复制\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S14 点击全文复制：fetch /docs/guide.md?download=1，剪贴板 == 源文件（含结尾换行），未离开页面",
+          "expected": "clipboard == guide.md (1628 chars)；请求 ?download=1；path 不变；is-done",
+          "actual": "{\"len\":1628,\"eq\":true,\"path\":\"/docs/guide.md\",\"reqs\":[\"http://127.0.0.1:57984/docs/guide.md?download=1\"],\"tip\":\"已复制\",\"done\":true}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S14 约 1.5s 后全文复制按钮状态回退",
+          "expected": "tip=复制；is-done 已移除",
+          "actual": "{\"tip\":\"复制\",\"cls\":\"action\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S14 GBK 文本源码页：检测编码标签 GBK、正文解码正常、复制按钮 data-charset=GBK",
+          "expected": "data-charset=GBK；meta 含 GBK；正文含 编码测试 GBK 文本",
+          "actual": "{\"charset\":\"GBK\",\"meta\":[\"文本\",\"<1 KB\",\"GBK\",\"2 行\",\"2026-12-21 22:15\"],\"text\":\"编码测试 GBK 文本\\n\\n\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S14 点击 GBK 文本的全文复制：按 Content-Type charset 解码后写入剪贴板",
+          "expected": "clipboard == \"编码测试 GBK 文本\\n\"（无 U+FFFD）",
+          "actual": "{\"clip\":\"编码测试 GBK 文本\\n\",\"eq\":true,\"ff\":false}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S14-copy-done.png",
+          "note": "全文复制成功：按钮已复制、提示已复制"
+        },
+        {
+          "path": "qa-a-evidence/S14-gbk-copy.png",
+          "note": "GBK 文本复制成功"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md",
+        "http://127.0.0.1:57984/docs/guide.md?download=1",
+        "http://127.0.0.1:57984/gbk.txt",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=gbk.txt",
+        "http://127.0.0.1:57984/gbk.txt?download=1"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 358
+    },
+    {
+      "id": "S15",
+      "title": "Markdown TOC 岛（1440px）：真实点击失效 bug、边缘点击、回到顶部、滚动高亮",
+      "category": "toc",
+      "note": "",
+      "checks": [
+        {
+          "action": "S15 ≥1280px 显示常驻 TOC 岛，条目数等于标题数",
+          "expected": "island 可见；links=53 == headings=53",
+          "actual": "{\"links\":53,\"headings\":53,\"islandVisible\":true,\"active\":\"长文档目录测试\",\"stickyTop\":0}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S15 [BUG] 真实点击 TOC 岛条目「第 10 节 章节目标」应滚动到该节并激活",
+          "expected": "点击后 content-card.scrollTop>0 且 active=第-10-节-章节目标",
+          "actual": "scrollTop=0（点击前 0）；active=长文档目录测试；pointerdown 后链接高度 36→16px；mouseup 时鼠标下是「第 10 节 子标题」(toc-link toc-h3)，不再是目标链接",
+          "ok": false,
+          "evidence": "qa-a-evidence/S15-toc-click-fail.png"
+        },
+        {
+          "action": "S15 根因佐证：pointerdown 的 ripple 使 flex 项 overflow:hidden 收缩，链接 36→16px，mouseup 落到下一标题",
+          "expected": "pointerdown 后链接高度缩小且 elementFromPoint 指向另一 .toc-link",
+          "actual": "before h=36px; after h=16px; under=toc-link toc-h3/“第 10 节 子标题”; ripple=1",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S15 同一条目点击链接顶部 3px 边缘可正常滚动（证实只差在收缩后的命中区）",
+          "expected": "scrollTop>0；active=第-10-节-章节目标；标题落在粘性头下方",
+          "actual": "{\"scrollTop\":2692,\"active\":\"第-10-节-章节目标\",\"headingTop\":188,\"cardTop\":108}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S15 点击 TOC 岛「回到顶部」后滚动归零",
+          "expected": "scrollTop=0",
+          "actual": "0",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S15 滚轮滚动后 TOC scroll-spy 激活后续章节",
+          "expected": "scrollTop>500；active 不再是首个标题",
+          "actual": "{\"top\":2500,\"active\":\"第-09-节-章节目标\"}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S15-toc-click-fail.png",
+          "note": "点击 TOC 岛链接后页面未滚动（bug 现场）"
+        },
+        {
+          "path": "qa-a-evidence/S15-toc-topedge.png",
+          "note": "点击 TOC 岛链接顶部 3px 边缘：滚动并激活第 10 节"
+        },
+        {
+          "path": "qa-a-evidence/S15-toc-scrollspy.png",
+          "note": "滚轮滚动后 TOC 高亮当前章节"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/docs/long.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Flong.md"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 385
+    },
+    {
+      "id": "S16",
+      "title": "TOC 细轨（1180px）：刻度悬停浮层、按钮展开大纲、点击跳转、关闭",
+      "category": "toc",
+      "note": "",
+      "checks": [
+        {
+          "action": "S16 1100–1279px 显示细轨刻度与按钮，隐藏 TOC 岛和内联目录",
+          "expected": "toc-ticks display=flex；toc-rail-btn 可见；toc-island display=none；ticks 数=53",
+          "actual": "{\"island\":\"none\",\"ticks\":\"flex\",\"btn\":\"grid\",\"tickCount\":53,\"inline\":\"none\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S16 悬停细轨刻度：出现 .toc-tip 浮层并显示标题",
+          "expected": ".toc-tip 文本=第 03 节 章节目标",
+          "actual": "{\"tip\":\"第 03 节 章节目标\",\"rect\":268.5}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S16 点击细轨按钮展开 TOC 大纲浮层",
+          "expected": ".toc-pop 出现；aria-expanded=true；53 个链接",
+          "actual": "{\"pop\":true,\"expanded\":\"true\",\"links\":53}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S16 点击浮层内目录项：滚动正文、激活对应刻度并关闭浮层",
+          "expected": "link=第-04-节-子标题；scrollTop>0；tick is-active=第-04-节-子标题；pop 关闭",
+          "actual": "{\"top\":1172,\"activeTick\":\"第-04-节-子标题\",\"pop\":false}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S16 浮层关闭按钮可收起大纲",
+          "expected": "pop 移除",
+          "actual": "false",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S16-toc-tip.png",
+          "note": "悬停细轨刻度显示标题浮层"
+        },
+        {
+          "path": "qa-a-evidence/S16-toc-pop.png",
+          "note": "细轨展开 TOC 大纲浮层"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/docs/long.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Flong.md"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 395
+    },
+    {
+      "id": "S17",
+      "title": "移动端（390px）：内联 TOC 展开/跳转、按 / 进入搜索页",
+      "category": "toc",
+      "note": "",
+      "checks": [
+        {
+          "action": "S17 <1100px 显示内联目录 details，TOC 岛隐藏",
+          "expected": ".toc-inline 可见；details 未展开；summary=本页目录（53）；toc-island display=none；content-card overflowY=auto",
+          "actual": "{\"inline\":true,\"open\":false,\"summary\":\"本页目录（53）\",\"island\":\"none\",\"overflow\":\"auto\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S17 点击内联目录 summary 展开 53 个链接",
+          "expected": "details open；links=53",
+          "actual": "{\"open\":true,\"links\":53}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S17 点击内联目录项：content-card 滚动并激活该项",
+          "expected": "scrollTop>0；active=第-03-节-章节目标；window.scrollY=0",
+          "actual": "{\"top\":3041,\"active\":\"第-03-节-章节目标\",\"win\":0}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S17 移动端按 / 直接进入全局搜索页（空状态）",
+          "expected": "path=/search；q 为空；显示“在上方输入关键词开始搜索”；无横向溢出",
+          "actual": "{\"path\":\"/search\",\"search\":\"?__mirador=search\",\"empty\":\"在上方输入关键词开始搜索。\",\"overflow\":true}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S17-toc-mobile.png",
+          "note": "移动端内联 TOC 展开并跳转到第 3 节"
+        },
+        {
+          "path": "qa-a-evidence/S17-mobile-search.png",
+          "note": "移动端按 / 进入搜索页空状态"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/docs/long.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Flong.md",
+        "http://127.0.0.1:57984/search?__mirador=search",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 405
+    },
+    {
+      "id": "S18",
+      "title": "Markdown 行定位：直接打开 #L67 定位代码围栏内行并临时高亮",
+      "category": "markdown",
+      "note": "",
+      "checks": [
+        {
+          "action": "S18 直接打开 /docs/guide.md#L67：代码块行锚点存在、pre 高亮并滚动到视口",
+          "expected": "hash=#L67；#L67 存在且位于 .line-target 中；target=PRE；scrollTop>300；目标在视口内",
+          "actual": "{\"path\":\"/docs/guide.md\",\"hash\":\"#L67\",\"target\":\"PRE\",\"targetText\":\"const qaneedle = 'find me in a code block';\\nfunction greet(name) { ret\",\"anchorTag\":\"SPAN\",\"anchorInTarget\":true,\"top\":1791,\"targetTop\":162.5625,\"cardTop\":108,\"scrollAnchors\":75}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S18 直接 hash 定位高亮同样在约 2.4s 后清除",
+          "expected": ".line-target 数量=0",
+          "actual": "0",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S18-line-target.png",
+          "note": "直接打开 guide.md#L67：代码块行锚点高亮"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 425
+    },
+    {
+      "id": "S19",
+      "title": "源码页：标题/元信息/语法高亮、行号锚点真实点击定位与源码操作",
+      "category": "source",
+      "note": "",
+      "checks": [
+        {
+          "action": "S19 源码页：顶栏文件名、元信息徽标、行号锚点、Rust 高亮、minimap 与操作按钮",
+          "expected": "title=demo.rs；gutter>=30；#L1；code 有 language-rust 且 hljs span>0；meta>=5 含 UTF-8；find/copy 存在；无下载操作",
+          "actual": "{\"path\":\"/source/demo.rs\",\"page\":\"source\",\"title\":\"demo.rs\",\"meta\":[\"Rust\",\"<1 KB\",\"UTF-8\",\"36 行\",\"2026-12-21 22:15\"],\"gutter\":36,\"l1\":true,\"lang\":\"language-rust hljs\",\"hl\":62,\"minimap\":true,\"find\":true,\"copy\":true,\"downloadAction\":0}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S19 真实点击行号 #L18：hash 更新，锚点 .target + 行覆盖层，滚到可见位置",
+          "expected": "hash=#L18；#L18 含 target；.source-target-line 存在；锚点在卡片可视区内",
+          "actual": "{\"hash\":\"#L18\",\"targetClass\":\"target\",\"overlay\":true,\"top\":14,\"anchorTop\":525,\"cardTop\":108,\"cardBottom\":884}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S19-line-target.png",
+          "note": "点击源码行号 #L18 后的行定位高亮"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/source/demo.rs",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=source%2Fdemo.rs"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 438
+    },
+    {
+      "id": "S20",
+      "title": "源码页页内查找：打开聚焦、输入、Enter/Shift+Enter、上/下按钮、Esc 清除、按钮切换",
+      "category": "find",
+      "note": "",
+      "checks": [
+        {
+          "action": "S20 点击搜索按钮打开 find 面板并聚焦输入框",
+          "expected": "panel hidden=false；activeElement=find-input",
+          "actual": "{\"hidden\":false,\"focus\":\"find-input\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S20 输入 add 后出现 8 个命中、当前 1/8，首个 mark 激活",
+          "expected": "count=1/8；mark.find-hit=8；is-active=1；active 文本忽略大小写=add",
+          "actual": "{\"count\":\"1/8\",\"marks\":8,\"active\":1,\"text\":\"Add\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S20 Enter 跳到下一命中 2/8",
+          "expected": "count=2/8",
+          "actual": "2/8",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S20 Shift+Enter 回到上一命中 1/8",
+          "expected": "count=1/8",
+          "actual": "1/8",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S20 点击「下一个匹配」按钮 → 2/8",
+          "expected": "count=2/8",
+          "actual": "2/8",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S20 点击「上一个匹配」按钮 → 1/8",
+          "expected": "count=1/8",
+          "actual": "1/8",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S20 Esc 关闭面板、清除所有 mark、计数归零",
+          "expected": "panel hidden=true；mark.find-hit=0；count=0/0",
+          "actual": "{\"hidden\":true,\"marks\":0,\"count\":\"0/0\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S20 重新打开 find：保留查询 add 并恢复 1/8",
+          "expected": "count=1/8",
+          "actual": "1/8",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S20 再点搜索按钮切换关闭并归还焦点到按钮，mark 清除",
+          "expected": "panel hidden=true；activeElement=find-open；marks=0",
+          "actual": "{\"hidden\":true,\"focus\":\"find-open\",\"marks\":0}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S20-find-active.png",
+          "note": "页内查找 add：1/8 命中并高亮当前项"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/source/demo.rs",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=source%2Fdemo.rs"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 450
+    },
+    {
+      "id": "S21",
+      "title": "源码页全文复制：剪贴板与源文件一致、data-tip/class 状态、重置、可重复复制",
+      "category": "copy",
+      "note": "",
+      "checks": [
+        {
+          "action": "S21 点击源码页复制：fetch ?download=1，剪贴板 == demo.rs 原文，按钮已复制，未离开页面",
+          "expected": "clipboard == demo.rs (720 chars)；请求含 ?download=1；path 不变；is-done",
+          "actual": "{\"len\":720,\"eq\":true,\"tip\":\"已复制\",\"cls\":\"action is-rippling is-done\",\"req\":[\"http://127.0.0.1:57984/source/demo.rs?download=1\"]}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S21 全文复制状态约 1.5s 后回退",
+          "expected": "tip=复制；无 is-done",
+          "actual": "{\"tip\":\"复制\",\"cls\":\"action\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S21 状态回退后可再次复制，内容一致",
+          "expected": "第二次 clipboard == demo.rs",
+          "actual": "{\"eq\":true,\"len\":720}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S21-source-copy.png",
+          "note": "源码页全文复制成功：已复制状态"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/source/demo.rs",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=source%2Fdemo.rs",
+        "http://127.0.0.1:57984/source/demo.rs?download=1",
+        "http://127.0.0.1:57984/source/demo.rs?download=1"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 462
+    },
+    {
+      "id": "S22",
+      "title": "大源码分块：初始只渲染首块、滚轮到底懒加载末块并高亮、#L600 定位末块",
+      "category": "source",
+      "note": "",
+      "checks": [
+        {
+          "action": "S22 大源码页初始：2 个分块（1/500 与 501/121），仅首块有行号与高亮，显示大文件说明",
+          "expected": "chunks=2；首块 gutter=500 且 hl>0；末块 gutter=0 且 hl=0；lines=621；note 含 文件较大；minimap 存在",
+          "actual": "{\"chunks\":[{\"start\":\"1\",\"rows\":\"500\",\"gutter\":500,\"hl\":2500},{\"start\":\"501\",\"rows\":\"121\",\"gutter\":0,\"hl\":0}],\"lines\":\"621\",\"note\":\"文件较大（301.3 KB · 621 行），已分块加载完整内容。\",\"class\":\"source-wrap source-chunked\",\"minimap\":true,\"l600\":false,\"find\":true}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S22 滚轮滚到底：末块懒生成 121 行号并完成语法高亮；scrollTop 到达底部",
+          "expected": "scrollTop≈max；末块 gutter=121 且 hl>0；末块进入视口",
+          "actual": "{\"top\":12418,\"max\":12418,\"chunks\":[{\"start\":\"1\",\"gutter\":500,\"hl\":2500,\"top\":-12250,\"bottom\":-1722},{\"start\":\"501\",\"gutter\":121,\"hl\":599,\"top\":-1722,\"bottom\":847}],\"vh\":900}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S22 直接打开 /source/chunked.ts#L600：定位末块行锚点、显示行覆盖层、块高亮并滚动到位",
+          "expected": "hash=#L600；#L600 带 target；overlay；scrollTop>10000；末块 gutter=121 且 hl>0；锚点在卡片视口内",
+          "actual": "{\"hash\":\"#L600\",\"targetClass\":\"target\",\"overlay\":true,\"top\":12264,\"anchorTop\":525,\"cardTop\":108,\"cardBottom\":884,\"chunks\":[{\"start\":\"1\",\"gutter\":500,\"hl\":2500},{\"start\":\"501\",\"gutter\":121,\"hl\":599}],\"nearText\":true}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S22-chunk-top.png",
+          "note": "分块源码页初始：首块渲染，末块尚未懒加载"
+        },
+        {
+          "path": "qa-a-evidence/S22-chunk-bottom.png",
+          "note": "滚轮滚到底后末块懒加载行号与高亮"
+        },
+        {
+          "path": "qa-a-evidence/S22-chunk-hash.png",
+          "note": "直接打开 #L600：末块懒加载并高亮目标行"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/source/chunked.ts",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=source%2Fchunked.ts"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 476
+    },
+    {
+      "id": "S23",
+      "title": "移动端（390px）：目录列表、导航抽屉打开/关闭、导航进入文件、目录行点击",
+      "category": "mobile",
+      "note": "",
+      "checks": [
+        {
+          "action": "S23 移动端根目录：无横向溢出，文件行保留大小/时间，目录与文件行可点击",
+          "expected": "scrollWidth<=innerWidth；size/time display 非 none；dir-row>=12",
+          "actual": "{\"overflow\":true,\"rows\":13,\"size\":\"block\",\"time\":\"block\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S23 点击导航按钮打开移动抽屉，面板在视口内且有遮罩",
+          "expected": "aria-hidden=false；panel.left=0；panel.width<390；scrim 全屏；无横向溢出",
+          "actual": "{\"hidden\":\"false\",\"rect\":{\"x\":0,\"y\":0,\"width\":292,\"height\":844,\"top\":0,\"right\":292,\"bottom\":844,\"left\":0},\"scrim\":{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"top\":0,\"right\":390,\"bottom\":844,\"left\":0},\"overflow\":true}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S23 移动端导航展开 docs 并点击 guide.md 进入文档，抽屉关闭",
+          "expected": "path=/docs/guide.md；nav aria-hidden=true；无横向溢出",
+          "actual": "{\"path\":\"/docs/guide.md\",\"hidden\":\"true\",\"overflow\":true,\"h1\":\"QA 验收指南\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S23 移动抽屉关闭按钮可关闭并把焦点还给导航按钮",
+          "expected": "aria-hidden=true；activeElement=nav-toggle",
+          "actual": "{\"hidden\":\"true\",\"focus\":\"nav-toggle\"}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S23 移动端目录行文件名点击打开文档",
+          "expected": "path=/docs/guide.md；H1=QA 验收指南",
+          "actual": "{\"path\":\"/docs/guide.md\",\"h1\":\"QA 验收指南\"}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S23-mobile-nav.png",
+          "note": "移动端打开全站导航抽屉"
+        },
+        {
+          "path": "qa-a-evidence/S23-mobile-doc.png",
+          "note": "移动端从目录点击进入 guide.md"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md",
+        "http://127.0.0.1:57984/docs/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs",
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 488
+    },
+    {
+      "id": "S24",
+      "title": "搜索结果：文本文件命中 → 源码页 #L2 行定位",
+      "category": "search",
+      "note": "",
+      "checks": [
+        {
+          "action": "S24 搜索关键词结果中包含文本文件命中 /docs/plain.txt#L2",
+          "expected": "hit href=/docs/plain.txt#L2",
+          "actual": "/docs/plain.txt#L2",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S24 点击文本搜索结果：进入源码页 #L2，行号 .target 与行覆盖层出现",
+          "expected": "path=/docs/plain.txt；hash=#L2；#L2.target；.source-target-line 存在；page=source",
+          "actual": "{\"path\":\"/docs/plain.txt\",\"hash\":\"#L2\",\"page\":\"source\",\"target\":\"target\",\"overlay\":true,\"top\":0}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S24-search-source-line.png",
+          "note": "文本搜索结果跳转源码页并定位 #L2"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/search?__mirador=search&q=qaneedle&dir=docs",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/docs/plain.txt",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fplain.txt"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 540
+    },
+    {
+      "id": "S25",
+      "title": "浏览器历史：目录→文档真实点击后 history.back/forward 恢复各页",
+      "category": "navigation",
+      "note": "",
+      "checks": [
+        {
+          "action": "S25 history.back() 返回 /docs/ 目录页",
+          "expected": "path=/docs/；含 guide.md 行",
+          "actual": "{\"path\":\"/docs/\",\"has\":true}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S25 再 back 返回根目录 /",
+          "expected": "path=/；dir-row>=12",
+          "actual": "{\"path\":\"/\",\"rows\":13}",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S25 history.forward() 回到 /docs/",
+          "expected": "path=/docs/",
+          "actual": "/docs/",
+          "ok": true,
+          "evidence": ""
+        },
+        {
+          "action": "S25 再 forward 回到 /docs/guide.md，文档内容重新渲染",
+          "expected": "path=/docs/guide.md；H1=QA 验收指南",
+          "actual": "{\"path\":\"/docs/guide.md\",\"h1\":\"QA 验收指南\"}",
+          "ok": true,
+          "evidence": ""
+        }
+      ],
+      "screenshots": [
+        {
+          "path": "qa-a-evidence/S25-history-forward.png",
+          "note": "history.forward() 两次后回到 guide.md"
+        }
+      ],
+      "errors": [],
+      "requests": [
+        "http://127.0.0.1:57984/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/docs/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs",
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md",
+        "http://127.0.0.1:57984/docs/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs",
+        "http://127.0.0.1:57984/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav",
+        "http://127.0.0.1:57984/docs/",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs",
+        "http://127.0.0.1:57984/docs/guide.md",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-latin-wght-italic.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/roboto-mono-latin-wght-normal.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/material-symbols-rounded-ui.woff2?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/markdown.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.css?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/app.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/_assets/highlight.js?__mirador=asset&v=5c428911fa7f63dc",
+        "http://127.0.0.1:57984/docs/img.png",
+        "http://127.0.0.1:57984/_nav?__mirador=nav&active=docs%2Fguide.md"
+      ],
+      "errorsBefore": 0,
+      "requestsBefore": 560
+    }
+  ],
+  "bugs": [
+    {
+      "id": "BUG-01",
+      "severity": "中高（P2；默认宽屏桌面 TOC 主导航失效，可绕过）",
+      "title": "≥1280px 常驻 TOC 岛：真实点击目录链接不跳转（pointerdown ripple 使 flex 项收缩，mouseup 落到下一标题）",
+      "module": "markdown / toc / 状态层 ripple（web/src/styles/app.css + web/src/app.ts）",
+      "preexisting": "不是本次拆分引入（既有缺陷）。9f299fc 与 #170–#174 的 4 个拆分提交只改了 src/server*.rs 与 tests/code-size-baseline.json；`git diff --name-only 2a4f772..9f299fc -- web/src` 为空（0 个文件）。`git log -S \"is-rippling\"` / `-S \"toc-island-list\"` 显示相关 ripple 与 TOC 岛 flex 布局来自更早的 310f2a0（#133，Material 3 设计系统）与 1edbd1b（3.3.0）；与本次 server 拆分无关。",
+      "reproduction": [
+        "以 1440px 宽打开任意有多个标题的 Markdown 文档（本 QA 用 /docs/long.md，53 个标题）。",
+        "在右侧常驻 TOC 岛中，用鼠标普通单击任意一个不是“最后一项”的目录链接（例如「第 10 节 章节目标」）。",
+        "观察：正文 content-card.scrollTop 不变化、TOC 高亮不变、URL hash 不变。",
+        "按住鼠标左键（pointerdown）瞬间可见该链接高度从 36px 塌到 16px；松开时鼠标已在下一标题链接上，click 事件目标是 .toc-island-list 而非链接。"
+      ],
+      "expected": "点击 TOC 岛条目应调用 TOC 的 select()：滚动 content-card 到对应标题并把 active 设置到该条目。",
+      "actual": "点击无效。S15 实测：点击「第 10 节 章节目标」后 scrollTop=0（点击前 0），active 仍为「长文档目录测试」；pointerdown 后链接高度 36→16px，elementFromPoint 变成“第 20 节 子标题”链接；click target=nav.toc-island-list。",
+      "rootCause": ".toc-island-list 是 flex column + overflow:auto 的固定高度滚动容器；.toc-link 作为 flex 子项默认 flex-shrink:1、min-height:auto。initRipple() 在 pointerdown 给 host 加 .is-rippling（overflow:hidden），使 flex 子项的自动最小高度变为 0，因此当前链接被压缩 36→16px，其余链接整体上移 20px；mouseup 落在位移后的另一条链接上，click 的目标变成列表容器，Preact 的 onClick 不触发。在链接顶部 3px 边缘点击（收缩后仍落在链接内）可正常跳转，证实了该因果。",
+      "workaround": "点击 TOC 链接最上方约 16px 区域；或使用 1100–1279px 细轨浮层 / <1100px 内联目录；或直接滚动正文。",
+      "evidence": [
+        "qa-a-evidence/S15-toc-click-fail.png",
+        "qa-a-evidence/S15-toc-topedge.png",
+        "qa-a-evidence/S15-toc-scrollspy.png"
+      ],
+      "suggestion": "给 .toc-island .toc-link 加 flex:0 0 auto / flex-shrink:0，或把 ripple 的 overflow 限制在 ::before 上而不改变 host 的 flex 尺寸（或 .is-rippling 仅对非 flex 子项生效）。"
+    },
+    {
+      "id": "OBS-01",
+      "severity": "观察（非 bug，符合既有测试口径）",
+      "title": "搜索 dir 范围是“当前目录优先 + 同目录先扫”，不是排除其他目录；搜索页没有可见的范围提示（仅隐藏 input 与排序）",
+      "detail": "从 /docs/guide.md 与 /batch/ 发起搜索时，浮层与搜索页表单都会带 hidden dir（docs / batch）；结果先列范围内的组，再列全部其他目录（search_files 两阶段扫描）。S08 实测 qaneedle + dir=docs：docs/guide.md 排第一，后面仍有 deep.md、source/demo.rs 等范围外结果；S11 的 batch 范围由于只有 batch/ 命中，看到 45 组全在 batch/。搜索页标题/徽标不显示 dir 范围，仅 input[name=dir] 与结果顺序体现。",
+      "expected": "按 tests/features/search.test.mjs 的既有断言，“current directory results rank before other results”；本次未把此行为当 bug。",
+      "evidence": [
+        "qa-a-evidence/S08-search-scoped.png",
+        "qa-a-evidence/S11-search-batch1.png"
+      ]
+    }
+  ],
+  "diagnostics": {
+    "consoleErrors": [],
+    "externalRequests": [],
+    "totalRequests": 629,
+    "sameOrigin": 629
+  },
+  "summary": {
+    "scenarios": 25,
+    "checks": 101,
+    "passed": 100,
+    "failed": 1,
+    "screenshots": 39,
+    "consoleErrors": 0,
+    "externalRequests": 0
+  }
+}

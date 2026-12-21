@@ -1,0 +1,1503 @@
+{
+  "commit": "9f299fc23bedf0d9cd106cb3d9c2cf5c01b618f1",
+  "binary": "/tmp/mirador-qa-9f299fc-bin",
+  "workdir": "/private/tmp/mirador-qa-refactor-b",
+  "finishedAt": "2026-12-21T14:37:02.836Z",
+  "scenarios": [
+    {
+      "id": "S01",
+      "title": "首页目录 → archives 目录 → 根面包屑（目录页面壳与 nav 岛）",
+      "steps": "1440×900 打开 /；真实点击 archives 文件夹；检查目录页身份、目录列、面包屑、zip 动作；点击根面包屑返回 /。",
+      "expected": "data-page=dir；data-islands 含 dirrows/dirzip/media 且无 islandhead；无顶栏标题；面包屑 root › archives；返回后为 root；目录行含 9 个压缩包与 docs 目录。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "首页 data-page=dir",
+          "ok": true,
+          "actual": "page=dir"
+        },
+        {
+          "name": "首页岛屿清单含 dirrows/dirzip/media 且无 islandhead",
+          "ok": true,
+          "actual": "appearance nav search dirrows dirzip media more totop scrollbar"
+        },
+        {
+          "name": "根目录无顶栏标题，面包屑为 root",
+          "ok": true,
+          "actual": "title=root · mirador; crumbs=root"
+        },
+        {
+          "name": "根目录列出 7 个目录（含 empty-dir/archives/layout/media/encoding/site）",
+          "ok": true,
+          "actual": "archives,empty-dir,encoding,layout,media,security,site"
+        },
+        {
+          "name": "目录列有表头（名称/大小/修改时间/操作）",
+          "ok": true,
+          "actual": "名称大小修改时间操作"
+        },
+        {
+          "name": "archives 目录标题与 current-path",
+          "ok": true,
+          "actual": "title=archives · mirador; current-path=archives; current-dir=1"
+        },
+        {
+          "name": "archives 面包屑 current=archives 且根链为 /",
+          "ok": true,
+          "actual": "current=archives; anchors=/"
+        },
+        {
+          "name": "archives 列表含 zip/tar/7z/jar/epub/cbz 入口",
+          "ok": true,
+          "actual": "files=13"
+        },
+        {
+          "name": "可信目录含文件夹 zip 动作（docs 行）",
+          "ok": true,
+          "actual": "/archives/docs/?download=zip"
+        },
+        {
+          "name": "点击根面包屑返回首页",
+          "ok": true,
+          "actual": "/"
+        }
+      ],
+      "evidence": [
+        "qa-b-01-root-listing.png",
+        "qa-b-02-archives-listing.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S02",
+      "title": "空目录的空态与页面壳",
+      "steps": "从 / 点击 empty-dir 目录，检查空态面板与面包屑；再点根面包屑返回。",
+      "expected": "空目录输出 .empty-state「这个目录是空的。」，无 dir-list/dir-head/dir-row；仍是 dir 页面壳且带根面包屑。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "空目录显示空态文案",
+          "ok": true,
+          "actual": "\"这个目录是空的。\""
+        },
+        {
+          "name": "空目录无目录行/表头/列表容器",
+          "ok": true,
+          "actual": "rows=0, list=false, head=false"
+        },
+        {
+          "name": "空目录仍是 dir 页面壳并带 current 面包屑",
+          "ok": true,
+          "actual": "page=dir; current=empty-dir; title=empty-dir · mirador"
+        },
+        {
+          "name": "空目录点击根面包屑返回首页",
+          "ok": true,
+          "actual": "root · mirador"
+        }
+      ],
+      "evidence": [],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S03",
+      "title": "sample.zip 虚拟根 → docs → a.md 渲染 → 源码/预览 → 面包屑逐级返回",
+      "steps": "在 /archives/ 点击 sample.zip 名称（触发 /sample.zip/ 规范化）；点击 docs 文件夹；点击 a.md 渲染；点击源码查看页内 ?raw=1；点预览返回；依次点击 docs、sample.zip、archives 面包屑。",
+      "expected": "压缩包根为 dir 页面 + island-head「下载压缩包」、无文件夹 zip、无 zip-overlay；/docs/ 面包屑链完整；a.md 渲染 Archive A 且图片链接指向包内；源码页预览链接回包内条目；逐级面包屑正确。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "sample.zip 入口规范化为 /archives/sample.zip/",
+          "ok": true,
+          "actual": "title=sample.zip · mirador; path=archives/sample.zip; page=dir"
+        },
+        {
+          "name": "压缩包根挂 islandhead/下载压缩包 且无文件夹 zip/overlay",
+          "ok": true,
+          "actual": "dl=下载压缩包; zip=0; overlay=false"
+        },
+        {
+          "name": "压缩包根行含 docs 目录与 inner.zip",
+          "ok": true,
+          "actual": "[\"docs\",\"inner.zip\"]"
+        },
+        {
+          "name": "压缩包根面包屑为 / → /archives/ 且 current=sample.zip",
+          "ok": true,
+          "actual": "[\"/\",\"/archives/\"]; current=sample.zip"
+        },
+        {
+          "name": "压缩包子目录 current-path 与面包屑",
+          "ok": true,
+          "actual": "path=archives/sample.zip/docs; crumbs=/,/archives/,/archives/sample.zip/"
+        },
+        {
+          "name": "docs 列出 4 个条目且无文件夹 zip",
+          "ok": true,
+          "actual": "files=a.md,page.html,pic.png,style.css; zip=0"
+        },
+        {
+          "name": "包内 Markdown 正常渲染（Archive A + 图片链接）",
+          "ok": true,
+          "actual": "{\"h1\":\"Archive A\",\"zoom\":\"/archives/sample.zip/docs/pic.png\",\"imgSrc\":\"/archives/sample.zip/docs/pic.png\",\"docEncoding\":\"UTF-8\",\"topbar\":\"a.md\",\"view\":\"源码\"}"
+        },
+        {
+          "name": "包内文档页顶栏标题与源码动作",
+          "ok": true,
+          "actual": "topbar=a.md; view=源码; enc=UTF-8"
+        },
+        {
+          "name": "包内 a.md 源码页使用 ?raw=1 且预览回条目",
+          "ok": true,
+          "actual": "{\"page\":\"source\",\"lines\":4,\"preview\":\"/archives/sample.zip/docs/a.md\",\"body\":true}"
+        },
+        {
+          "name": "源码页点预览返回包内 Markdown 渲染页",
+          "ok": true,
+          "actual": "Archive A"
+        },
+        {
+          "name": "面包屑 docs → sample.zip 返回压缩包根",
+          "ok": true,
+          "actual": "sample.zip · mirador"
+        },
+        {
+          "name": "面包屑 sample.zip → archives 返回真实目录",
+          "ok": true,
+          "actual": "archives · mirador"
+        }
+      ],
+      "evidence": [
+        "qa-b-03-archive-zip-root.png",
+        "qa-b-04-archive-markdown.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S04",
+      "title": "压缩包格式矩阵（zip/tar/tar.gz/tar.bz2/tar.xz/7z/jar/epub/cbz/cp437）",
+      "steps": "对 /archives/ 的 10 个压缩包逐个真实点击名称，进入虚拟根后检查页面身份、包下载动作、行数、无文件夹 zip；cp437.zip 检查文件名解码。",
+      "expected": "每个格式都能进入 dir 虚拟根，有「下载压缩包」，无 [data-zip]，至少 1 个 .dir-row；cp437.zip 显示 café.txt。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "cp437.zip 文件名按 CP437 解码为 café.txt",
+          "ok": true,
+          "actual": "café.txt"
+        },
+        {
+          "name": "9 种压缩格式均进入虚拟根且页面壳完整",
+          "ok": true,
+          "actual": "9/9 通过"
+        }
+      ],
+      "evidence": [
+        "qa-b-05-archive-7z.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S05",
+      "title": "可信根压缩包内 HTML：点击即原文顶层运行（无外壳/CSP）",
+      "steps": "在可信根 /archives/sample.zip/docs/ 点击 page.html；检查 URL 仍在主 origin、脚本改写 #probe、样式生效、无 mirador 外壳；并用 HTTP 校验响应头。",
+      "expected": "URL 为主 origin /archives/sample.zip/docs/page.html；#probe=script ok；#probe 颜色来自 style.css；无 .topbar；text/html、无 CSP；直接访问返回原文。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "HTTP：可信包内 HTML 为 200 原文且无 CSP",
+          "ok": true,
+          "actual": "status=200; csp=null; ct=text/html"
+        },
+        {
+          "name": "包内 HTML 在主 origin 原文运行（脚本执行）",
+          "ok": true,
+          "actual": "probe=script ok; origin=http://127.0.0.1:56726"
+        },
+        {
+          "name": "包内 HTML 无 mirador 外壳 / islands",
+          "ok": true,
+          "actual": "topbar=false; islands=false"
+        },
+        {
+          "name": "包内 HTML 的 style.css 相对样式加载生效",
+          "ok": true,
+          "actual": "color=rgb(86, 211, 100); sheets=[\"http://127.0.0.1:56726/archives/sample.zip/docs/style.css\"]"
+        },
+        {
+          "name": "包内 HTML content-type 为 text/html",
+          "ok": true,
+          "actual": "text/html"
+        }
+      ],
+      "evidence": [
+        "qa-b-06-archive-html-trusted.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S06",
+      "title": "未信任根压缩包内 HTML：第二 origin 交接 + 源码页预览链接委托",
+      "steps": "未信任根 /archives/sample.zip/docs/ 点击 page.html（应 302 到第二 origin）；返回 docs 点 page.html 的「源码」；检查源码页预览链接指向第二 origin；点击预览在第二 origin 运行。",
+      "expected": "点击后 location.origin 为第二 origin；脚本运行且无外壳；源码页仍在主 origin 且预览 href 为第二 origin 的 /archives/sample.zip/docs/page.html；点击预览在第二 origin 执行。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "未信任包内 HTML 302 到第二 origin 并运行脚本",
+          "ok": true,
+          "actual": "origin=http://127.0.0.1:56730; probe=script ok"
+        },
+        {
+          "name": "第二 origin 包内 HTML 无 mirador 外壳且样式生效",
+          "ok": true,
+          "actual": "topbar=false; color=rgb(86, 211, 100); title=Archive HTML"
+        },
+        {
+          "name": "未信任包内 HTML 源码页留在主 origin 且无 iframe",
+          "ok": true,
+          "actual": "origin=http://127.0.0.1:56729; page=source; iframe=false"
+        },
+        {
+          "name": "源码页预览链接指向第二 origin 的包内 HTML",
+          "ok": true,
+          "actual": "http://127.0.0.1:56730/archives/sample.zip/docs/page.html"
+        },
+        {
+          "name": "源码页点预览落到第二 origin 并执行脚本",
+          "ok": true,
+          "actual": "http://127.0.0.1:56730/archives/sample.zip/docs/page.html"
+        }
+      ],
+      "evidence": [
+        "qa-b-07-archive-html-untrusted.png",
+        "qa-b-08-archive-html-source.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S07",
+      "title": "包内图片媒体预览 + inner.zip 仅当普通文件下载（不递归）",
+      "steps": "在 /archives/sample.zip/docs/ 点击 pic.png 名称打开媒体预览、关闭并检查焦点；回到压缩包根点击 inner.zip 名称，观察下载与 URL 不变，并 HTTP 验证 inner.zip/ 不是虚拟目录。",
+      "expected": "媒体 dialog 打开且图片 naturalWidth>0，关闭后焦点回到 pic.png 行；点击 inner.zip 只下载 122 字节 PK 文件，URL 留在 /archives/sample.zip/；/inner.zip/ 非目录（404），无递归条目。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "包内图片点击打开媒体 viewer 且图片加载",
+          "ok": true,
+          "actual": "{\"name\":\"pic.png\",\"nw\":64,\"nh\":64,\"src\":\"/archives/sample.zip/docs/pic.png\",\"count\":null}"
+        },
+        {
+          "name": "Esc 关闭媒体预览后焦点回到 pic.png 行",
+          "ok": true,
+          "actual": "pic.png"
+        },
+        {
+          "name": "点击 inner.zip 只触发下载，不进入虚拟目录",
+          "ok": true,
+          "actual": "path=/archives/sample.zip/; rows=2; bytes=122; magic=PK"
+        },
+        {
+          "name": "inner.zip 下载链接存在且普通文件行",
+          "ok": true,
+          "actual": "href ok"
+        },
+        {
+          "name": "包内 inner.zip/ 不作为虚拟目录（404，非 dir 列表）",
+          "ok": true,
+          "actual": "status=404"
+        },
+        {
+          "name": "包内 inner.zip 原字节可下载（PK，无 Content-Disposition 附件头）",
+          "ok": true,
+          "actual": "status=200; ct=application/zip; len=122"
+        }
+      ],
+      "evidence": [
+        "qa-b-09-archive-media.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S08",
+      "title": "EPUB 内 .xhtml 走源码页（非 HTML 渲染）：点击 OEBPS/chapter1.xhtml",
+      "steps": "点击 sample.epub 进入虚拟根，点击 OEBPS/ 再点击 chapter1.xhtml；检查 source 页面壳、XHTML 元信息与全文。",
+      "expected": "data-page=source；.source-wrap 含 xhtmlneedle；meta 类型 XHTML；有行号与 UTF-8 编码；不出现 Markdown 渲染或 HTML 外壳。",
+      "notes": [],
+      "checks": [
+        {
+          "name": ".xhtml 走 source 页面壳（不是 HTML 原文/Markdown）",
+          "ok": true,
+          "actual": "page=source; title=chapter1.xhtml · 源码 · mirador; md=false"
+        },
+        {
+          "name": ".xhtml 源码显示 XHTML 类型与 UTF-8 编码、全文 xhtmlneedle",
+          "ok": true,
+          "actual": "kind=XHTML; enc=UTF-8; lines=11"
+        },
+        {
+          "name": "源码页挂 source/minimap 岛且无 toc",
+          "ok": true,
+          "actual": "appearance nav search islandhead more totop scrollbar filetools source minimap"
+        }
+      ],
+      "evidence": [
+        "qa-b-10-archive-xhtml-source.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S09",
+      "title": "真实下载：压缩包「下载压缩包」与文件夹 zip 按钮（dirzip 浮层）",
+      "steps": "在 /archives/sample.zip/ 点击 island-head「下载压缩包」；在 /layout/ 点击 sub 行的 zip 图标（真实点击触发 dirzip prepare→token 下载）；检查落盘文件名/内容与浮层状态。",
+      "expected": "成功下载 sample.zip（PK，含 docs/a.md 与 docs/page.html）且页面不动；点击文件夹 zip 后下载 sub.zip（PK，含 sub/child.md），浮层隐藏、URL 留在 /layout/。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "点击下载压缩包真实落盘 sample.zip（PK）",
+          "ok": true,
+          "actual": "size=1096; magic=PK"
+        },
+        {
+          "name": "下载的 sample.zip 含 docs/a.md 与 docs/page.html",
+          "ok": true,
+          "actual": "docs/page.html,docs/style.css,docs/pic.png,docs/a.md,inner.zip"
+        },
+        {
+          "name": "下载后仍停留在压缩包根页面",
+          "ok": true,
+          "actual": "http://127.0.0.1:56726/archives/sample.zip/"
+        },
+        {
+          "name": "/layout/ 有 dirzip 浮层与文件夹 zip 动作",
+          "ok": true,
+          "actual": "2"
+        },
+        {
+          "name": "点击文件夹 zip 真实落盘 sub.zip（PK）",
+          "ok": true,
+          "actual": "size=225"
+        },
+        {
+          "name": "sub.zip 内含 sub/child.md 且不含多余顶层",
+          "ok": true,
+          "actual": "sub/,sub/child.md"
+        },
+        {
+          "name": "文件夹 zip 完成后浮层隐藏且页面未跳转",
+          "ok": true,
+          "actual": "{\"path\":\"/layout/\",\"hidden\":true,\"open\":false}"
+        }
+      ],
+      "evidence": [],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S10",
+      "title": "压缩包错误页：加密 zip 与高字典 tar.xz 拒绝 + 返回首页",
+      "steps": "在 /archives/ 点击 encrypted.zip 名称，检查 400 错误面板与提示；点击「返回首页」；再直接打开 high-dict.tar.xz/ 检查同样被拒绝。",
+      "expected": "两者均返回 400 错误页（empty-state「请求无法处理」+「压缩包无法预览：…」）；encrypted 提示 Password/加密，high-dict 提示内存上限；返回首页链接可点击回 /。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "encrypted.zip 返回 400 错误页且非目录列表",
+          "ok": true,
+          "actual": "status=400; title=请求无法处理 · mirador"
+        },
+        {
+          "name": "加密 zip 错误面板文案与空态",
+          "ok": true,
+          "actual": "请求无法处理 / 压缩包无法预览：ZIP 条目读取失败: unsupported Zip archive: Password required to decrypt file"
+        },
+        {
+          "name": "错误页用 other 页面壳（无面包屑，有顶栏）",
+          "ok": true,
+          "actual": "page=other; crumb=false; home=/"
+        },
+        {
+          "name": "错误页「返回首页」点击回到 /",
+          "ok": true,
+          "actual": "root · mirador"
+        },
+        {
+          "name": "high-dict.tar.xz 返回 400 拒绝（内存上限）",
+          "ok": true,
+          "actual": "status=400; hint=mem_limit_kb"
+        },
+        {
+          "name": "高字典 tar.xz 浏览器错误页可读且带返回首页",
+          "ok": true,
+          "actual": "请求无法处理 / 压缩包无法预览：tar.xz 条目读取失败: needed memory too big for mem_limit_kb"
+        }
+      ],
+      "evidence": [
+        "qa-b-11-archive-error.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S11",
+      "title": "可信 HTML：从目录点击后原文顶层运行（脚本/storage/fetch 正常，无外壳无 CSP）",
+      "steps": "在可信根 /site/ 真实点击 index.html 名称；等待 module/storage/fetch/mime 探针写入 DOM；HTTP 校验响应头与原文内容。",
+      "expected": "URL 留在主 origin /site/index.html；title 探针、module/storage/fetch/mime 全 ok；无 .topbar/[data-islands]；200 text/html 无 CSP、无附件头。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "HTTP：可信 HTML 200 原文 text/html、无 CSP、无附件头",
+          "ok": true,
+          "actual": "status=200; ct=text/html; csp=null; cd=null"
+        },
+        {
+          "name": "可信 HTML 在主 origin 顶层运行，脚本/存储/fetch 全 ok",
+          "ok": true,
+          "actual": "{\"origin\":\"http://127.0.0.1:56726\",\"path\":\"/site/index.html\",\"title\":\"HTML second origin\",\"h\":\"HTML second origin ok\",\"module\":\"module: ok\",\"storage\":\"storage: ok\",\"fetch\":\"fetch: ok\",\"mime\":\"mime: ok\",\"topbar\":false,\"islands\":false}"
+        },
+        {
+          "name": "可信 HTML 无 mirador 外壳与岛清单",
+          "ok": true,
+          "actual": "topbar=false; islands=false; title=HTML second origin"
+        }
+      ],
+      "evidence": [
+        "qa-b-12-trusted-html.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S12",
+      "title": "可信 HTML 源码（?raw=1）→ 预览：预览链接留在主 origin",
+      "steps": "在 /site/ 点击 index.html 行的「源码」动作；检查 source 页面壳与行锚点；点击「预览」回到主 origin 原文。",
+      "expected": "源码页 URL 为 /site/index.html?raw=1、data-page=source、.source-wrap 含原文、有 #L 行锚点；预览 href 为主 origin /site/index.html（非第二 origin）；点击后脚本运行。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "可信 HTML 源码页 identity 与行锚点",
+          "ok": true,
+          "actual": "origin=http://127.0.0.1:56726; page=source; lines=19; source=true"
+        },
+        {
+          "name": "可信 HTML 源码页预览链接解析为主 origin /site/index.html",
+          "ok": true,
+          "actual": "http://127.0.0.1:56726/site/index.html"
+        },
+        {
+          "name": "源码页点预览回到主 origin 原文并运行脚本",
+          "ok": true,
+          "actual": "{\"origin\":\"http://127.0.0.1:56726\",\"topbar\":false,\"title\":\"HTML second origin\"}"
+        }
+      ],
+      "evidence": [
+        "qa-b-13-trusted-html-source.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S13",
+      "title": "未信任 HTML：点击 → 第二 origin（module/storage/fetch/SW 正常）；history 返回主 origin 且存储隔离",
+      "steps": "未信任根 /site/ 点击 index.html 名称；等待跳转第二 origin 与全部探针；写入第二 origin localStorage；history.back() 返回目录并检查主 origin 读不到该键。",
+      "expected": "302 到 secondOrigin /site/index.html；module/storage/fetch/mime/sw 全 ok；无 .topbar；端口不同；返回主 origin /site/ 后 localStorage 探针为 null。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "HTTP：未信任 HTML 302 到第二 origin 的同一路径",
+          "ok": true,
+          "actual": "status=302; location=http://127.0.0.1:56730/site/index.html"
+        },
+        {
+          "name": "未信任 HTML 在第二 origin 完整运行（module/storage/fetch/mime/SW）",
+          "ok": true,
+          "actual": "{\"origin\":\"http://127.0.0.1:56730\",\"port\":\"56730\",\"title\":\"HTML second origin\",\"h\":\"HTML second origin ok\",\"module\":\"module: ok\",\"storage\":\"storage: ok\",\"fetch\":\"fetch: ok\",\"mime\":\"mime: ok\",\"sw\":\"sw: registered\",\"topbar\":false,\"islands\":false}"
+        },
+        {
+          "name": "第二 origin 端口不同于主 origin，且无 mirador 外壳",
+          "ok": true,
+          "actual": "port=56730; mainPort=56729"
+        },
+        {
+          "name": "history.back 回到主 origin 的 /site/ 目录页",
+          "ok": true,
+          "actual": "{\"origin\":\"http://127.0.0.1:56729\",\"title\":\"site · mirador\",\"topbar\":true,\"probe\":null}"
+        },
+        {
+          "name": "第二 origin 的 localStorage 不泄漏到主 origin",
+          "ok": true,
+          "actual": "null"
+        }
+      ],
+      "evidence": [
+        "qa-b-14-untrusted-second-origin.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S14",
+      "title": "未信任 HTML 源码页（?raw=1 留在主 origin）→ 预览链接指向第二 origin → 点击运行",
+      "steps": "在未信任 /site/ 点击 index.html「源码」；检查 source 页面壳与预览 href；点击「预览」落到第二 origin 并运行。",
+      "expected": "源码页在主 origin、data-page=source、无 iframe；预览 href 为 secondOrigin /site/index.html；点击后 location.origin=secondOrigin，脚本探针 ok 且无 raw 参数。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "未信任 HTML 源码页留在主 origin，source 页面壳 + 行锚点",
+          "ok": true,
+          "actual": "origin=http://127.0.0.1:56729; page=source; lines=19"
+        },
+        {
+          "name": "未信任 HTML 源码页无 iframe，预览链接指向第二 origin",
+          "ok": true,
+          "actual": "preview=http://127.0.0.1:56730/site/index.html; iframe=false"
+        },
+        {
+          "name": "未信任源码页点预览在第二 origin 运行原文",
+          "ok": true,
+          "actual": "{\"origin\":\"http://127.0.0.1:56730\",\"search\":\"\",\"topbar\":false,\"title\":\"HTML second origin\"}"
+        }
+      ],
+      "evidence": [
+        "qa-b-15-untrusted-html-source.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S15",
+      "title": "未信任 HTML 内容搜索命中 → ?raw=1#L6 源码行定位（跳转主 origin 源码页）",
+      "steps": "在未信任根搜索 \"HTML second origin\"；检查 HTML 命中链接为 ?raw=1#L 形式；真实点击 index.html 命中行，检查主 origin 源码页、hash 与高亮目标。",
+      "expected": "命中链接指向 /site/index.html?raw=1#L6；点击后主 origin source 页，hash=#L6，行锚点 #L6 与 .line-target/.source-target-line 高亮存在，不出现 Trust 拦截面。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "搜索命中含 HTML 的 ?raw=1#L6 链接（不是第二 origin/默认页）",
+          "ok": true,
+          "actual": "[\"/site/app.js#L42\",\"/site/index.html?raw=1#L6\"]"
+        },
+        {
+          "name": "HTML 搜索命中打开主 origin 源码页（不触发 Trust 拦截面）",
+          "ok": true,
+          "actual": "origin=http://127.0.0.1:56729; page=source; trust=false"
+        },
+        {
+          "name": "hash=#L6 且目标行锚点高亮/滚动到视口内",
+          "ok": true,
+          "actual": "{\"origin\":\"http://127.0.0.1:56729\",\"hash\":\"#L6\",\"page\":\"source\",\"source\":true,\"trust\":false,\"targetId\":\"L6\",\"sourceLine\":true,\"lineText\":\"<title>HTML second origin</title>\",\"anchorVisible\":true}"
+        }
+      ],
+      "evidence": [
+        "qa-b-16-html-search-hit.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S16",
+      "title": "第二 origin 静态镜像边界：legacy 脚本/CSS、目录与内部路由 404、真实 MIME；主 origin 的 CSS 仍走源码页",
+      "steps": "打开 secondOrigin /site/legacy.html 验证经典脚本与 style.css；HTTP 检查第二 origin 的 /site/、/_nav、/search、_assets 均 404、CSS MIME；再在主 origin 直接导航 style.css，比较 Sec-Fetch-Dest: style 响应。",
+      "expected": "legacy #app=ok 且 body 颜色生效；第二 origin 目录/内部路由/资产 404，CSS=text/css；主 origin 直接导航 style.css 是 source 页，子资源请求才是 text/css。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "第二 origin legacy.html 原文 200 text/html 无 CSP",
+          "ok": true,
+          "actual": "status=200; ct=text/html; csp=null"
+        },
+        {
+          "name": "第二 origin legacy 经典脚本执行、styles.css 生效、无外壳",
+          "ok": true,
+          "actual": "{\"app\":\"ok\",\"color\":\"rgb(31, 35, 40)\",\"topbar\":false,\"origin\":\"http://127.0.0.1:56730\"}"
+        },
+        {
+          "name": "第二 origin 目录与 mirador 内部路由/资产一律 404",
+          "ok": true,
+          "actual": "4/4 = 404"
+        },
+        {
+          "name": "第二 origin 按扩展名返回真实 MIME（app.css→text/css）",
+          "ok": true,
+          "actual": "text/css; charset=utf-8"
+        },
+        {
+          "name": "主 origin 直接导航 CSS 是源码页（不返回 raw）",
+          "ok": true,
+          "actual": "{\"page\":\"source\",\"title\":\"style.css · 源码 · mirador\",\"source\":true,\"csp\":null}"
+        },
+        {
+          "name": "主 origin 子资源请求 CSS 真实 MIME（Sec-Fetch-Dest: style）",
+          "ok": true,
+          "actual": "status=200; ct=text/css; charset=utf-8"
+        },
+        {
+          "name": "主 origin 旧浏览器 */* 子资源兜底（docs.js→javascript）",
+          "ok": true,
+          "actual": "ct=text/javascript; charset=utf-8"
+        }
+      ],
+      "evidence": [],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S17",
+      "title": "未信任 Markdown 拦截面：取消 / 仍要打开 / 一次性令牌刷新再拦截；压缩包内 Markdown 同样受控",
+      "steps": "未信任根 /security/ 点击 doc.md → 检查拦截面 → 点取消回目录 → 再点 doc.md → 点「仍要打开」→ 渲染文档 → 刷新 → 再次拦截；再进 /archives/sample.zip/docs/ 点击 a.md 验证同样用令牌打开。",
+      "expected": "拦截面显示路径 security/doc.md、取消/仍要打开；取消回 /security/；仍要打开后 URL 带 ?open= 且渲染 Trusted Doc；刷新后再次出现拦截面；包内 a.md 拦截面路径为 archives/sample.zip/docs/a.md，令牌后渲染 Archive A。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "拦截面文案/路径/两个动作齐全",
+          "ok": true,
+          "actual": "path=security/doc.md; cancel=/security/; open=/security/doc.md?open=9400efa242bbc73b4e…"
+        },
+        {
+          "name": "拦截面「取消」回到所在目录",
+          "ok": true,
+          "actual": "security · mirador"
+        },
+        {
+          "name": "「仍要打开」用一次性令牌渲染文档",
+          "ok": true,
+          "actual": "url=http://127.0.0.1:56729/security/doc.md?open=62ca11a5f54e3b63d7aeb1f7841bd142; h1=Trusted Doc"
+        },
+        {
+          "name": "刷新后同一 ?open= 令牌已消费，再次拦截",
+          "ok": true,
+          "actual": "{\"trust\":true,\"h1\":\"此目录尚未受信任\",\"md\":false,\"search\":\"?open=62ca11a5f54e3b63d7aeb1f7841bd142\"}"
+        },
+        {
+          "name": "未信任压缩包内 Markdown 同样被拦截面拦截（路径为虚拟路径）",
+          "ok": true,
+          "actual": "{\"path\":\"archives/sample.zip/docs/a.md\",\"cancel\":\"/archives/sample.zip/docs/\"}"
+        },
+        {
+          "name": "压缩包内 Markdown 用一次性令牌后正常渲染 Archive A",
+          "ok": true,
+          "actual": "{\"page\":\"doc\",\"h1\":\"Archive A\",\"title\":\"a.md · mirador\"}"
+        }
+      ],
+      "evidence": [
+        "qa-b-17-trust-interstitial.png",
+        "qa-b-18-trust-opened.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S18",
+      "title": "Trust/HTML/第二 origin 的 HTTP 边界矩阵（raw/download/view=1/隐藏文件/内部路由标记）",
+      "steps": "HTTP 校验：未信任 doc.md 拦截面、?raw=1 与 ?download=1 绕过、HTML ?view=1 重定向丢参数、?download=1 不重定向、第二 origin 暴露隐藏文件（已知 ADR 边界）、无标记内部路由 404；浏览器验证 ?raw=1 绕过、CSS 源码页与 ?view=1 交接。",
+      "expected": "raw/download 均绕过 Trust 且原字节一致；view=1 302 到第二 origin 同一路径且不带 view=1；HTML download=1 返回附件原文；secondOrigin 隐藏文件可读（ADR 0025）；/search 与 /_nav 无标记 404；浏览器三项符合。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "HTTP：未信任 doc.md 返回 200 拦截面（无 markdown-body）",
+          "ok": true,
+          "actual": "status=200"
+        },
+        {
+          "name": "HTTP：?raw=1 绕过 Trust 拦截面（source 页）",
+          "ok": true,
+          "actual": "status=200"
+        },
+        {
+          "name": "HTTP：?download=1 绕过 Trust 且原字节一致、带附件头",
+          "ok": true,
+          "actual": "status=200; cd=attachment; filename=\"doc.md\"; filename*=UTF-8''doc%2Emd; bytes=31"
+        },
+        {
+          "name": "HTTP：?view=1 同样 302 到第二 origin 且丢弃 view 参数",
+          "ok": true,
+          "actual": "status=302; location=http://127.0.0.1:56730/site/index.html"
+        },
+        {
+          "name": "HTTP：未信任 HTML ?download=1 不重定向，作为附件返回原文",
+          "ok": true,
+          "actual": "status=200; cd=attachment; filename=\"index.html\"; filename*=UTF-8''index%2Ehtml"
+        },
+        {
+          "name": "第二 origin 暴露隐藏文件（ADR 0025 已知边界，非缺陷）",
+          "ok": true,
+          "actual": "status=200; body=\"hidden second-origin probe\""
+        },
+        {
+          "name": "无 __mirador 标记的 /search 与 /_nav 是普通路径 404",
+          "ok": true,
+          "actual": "search=404; nav=404"
+        },
+        {
+          "name": "带标记的搜索路由可用",
+          "ok": true,
+          "actual": "status=200"
+        },
+        {
+          "name": "浏览器：未信任 doc.md?raw=1 直接显示源码页、无拦截面",
+          "ok": true,
+          "actual": "{\"page\":\"source\",\"source\":true,\"trust\":false,\"origin\":\"http://127.0.0.1:56729\"}"
+        },
+        {
+          "name": "浏览器：未信任主 origin 的 CSS 直开仍是源码页",
+          "ok": true,
+          "actual": "{\"page\":\"source\",\"title\":\"style.css · 源码 · mirador\",\"origin\":\"http://127.0.0.1:56729\"}"
+        },
+        {
+          "name": "浏览器：?view=1 交接后落在第二 origin /site/index.html 且无 view 参数",
+          "ok": true,
+          "actual": "{\"origin\":\"http://127.0.0.1:56730\",\"search\":\"\",\"title\":\"HTML second origin\",\"topbar\":false}"
+        }
+      ],
+      "evidence": [],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S19",
+      "title": "--safe（可信根）：只列放行类型；压缩包/文本 404；HTML 仅源码；Markdown 仍渲染",
+      "steps": "安全模式服务上依次打开 /archives/、/encoding/、/site/、/layout/：检查列表过滤、无源码/zip 动作；点击 index.html 检查只是 source 页且无预览；点击 doc.md 检查渲染；直接访问 sample.zip/ 检查 404。",
+      "expected": "/archives/ 仅 docs 目录（无 zip、无 data-zip）；/encoding/ 仅 gbk.md 与 utf16.md；HTML 无 ?raw=1 行动作，点击得 source 页、无预览；Markdown 正常渲染；sample.zip/ 404 页面不存在。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "safe 下 /archives/ 只列真实子目录 docs，不列压缩包",
+          "ok": true,
+          "actual": "{\"rows\":[\"docs\"],\"zip\":0,\"bodyZip\":false}"
+        },
+        {
+          "name": "safe 下 /encoding/ 只列 gbk.md/utf16.md（txt/css 被过滤）",
+          "ok": true,
+          "actual": "[\"gbk.md\",\"utf16.md\"]"
+        },
+        {
+          "name": "safe 下 HTML 列表可见但无源码/zip 动作",
+          "ok": true,
+          "actual": "{\"files\":[\"evil.svg\",\"guide.md\",\"index.html\",\"legacy.html\",\"other.html\"],\"sourceActions\":0,\"zip\":0}"
+        },
+        {
+          "name": "safe 可信 HTML 点击得到源码页（无预览、不运行原文）",
+          "ok": true,
+          "actual": "{\"page\":\"source\",\"title\":\"index.html · 源码 · mirador\",\"preview\":false,\"article\":false,\"body\":true,\"origin\":\"http://127.0.0.1:56732\",\"rawAction\":false}"
+        },
+        {
+          "name": "safe 下 Markdown 仍正常渲染",
+          "ok": true,
+          "actual": "Layout Doc"
+        },
+        {
+          "name": "safe 下压缩包虚拟入口返回 404（不泄露内容）",
+          "ok": true,
+          "actual": "status=404"
+        },
+        {
+          "name": "safe 下压缩包入口显示 404 错误页",
+          "ok": true,
+          "actual": "页面不存在"
+        }
+      ],
+      "evidence": [
+        "qa-b-19-safe-site-listing.png",
+        "qa-b-20-safe-html-source.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S20",
+      "title": "--safe + --untrusted：HTML 仅源码（不启动第二 origin 交接）；Markdown 仍走 Trust 令牌；压缩包不可见",
+      "steps": "安全模式未信任服务上：HTTP 检查 /site/index.html 非 302 且为 source 页；浏览器进入 index.html 检查同 origin 源码页、无预览；进 layout/doc.md 走拦截面并「仍要打开」；/archives/ 与 sample.zip/ 检查。",
+      "expected": "HTML 请求 200 无 Location、source-wrap，浏览器 origin 仍是主 origin、无预览；/layout/doc.md 先拦截面、令牌后渲染 Layout Doc；/archives/ 仅 docs，直接 sample.zip/ 404。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "safe+untrusted HTML 不 302：200 返回主 origin 源码页",
+          "ok": true,
+          "actual": "status=200; location=null"
+        },
+        {
+          "name": "浏览器：safe+untrusted HTML 为同 origin 源码页、无预览入口",
+          "ok": true,
+          "actual": "{\"origin\":\"http://127.0.0.1:56734\",\"page\":\"source\",\"title\":\"index.html · 源码 · mirador\",\"preview\":false,\"source\":true,\"topbar\":\"index.html\"}"
+        },
+        {
+          "name": "safe+untrusted Markdown 仍显示拦截面（路径 layout/doc.md）",
+          "ok": true,
+          "actual": "{\"path\":\"layout/doc.md\",\"article\":false}"
+        },
+        {
+          "name": "safe+untrusted 用一次性令牌后渲染 Layout Doc",
+          "ok": true,
+          "actual": "Layout Doc"
+        },
+        {
+          "name": "safe+untrusted /archives/ 仅 docs 目录、无 zip 动作",
+          "ok": true,
+          "actual": "{\"rows\":[\"docs\"],\"zip\":0}"
+        },
+        {
+          "name": "safe+untrusted 压缩包直接访问 404",
+          "ok": true,
+          "actual": "status=404"
+        }
+      ],
+      "evidence": [],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S21",
+      "title": "严格 CSP（nonce-only）/ 内联脚本拦截 / SVG 直开 sandbox / 路径穿越与 symlink 逃逸",
+      "steps": "HTTP 读 CSP 与 nosniff；浏览器确认 app 岛运行后注入 blob 内联 <script> 检查被 CSP 拦截；直开 evil.svg 检查脚本不执行；检查 ../ 穿越、symlink 逃逸 403 且不泄露外部内容、隐藏目录不在主目录列表。",
+      "expected": "CSP 含 default-src none、script-src 仅 nonce（两次 nonce 不同）、无 script-src self；内联脚本 window.__qaCsp 保持 0；SVG 带 sandbox CSP 且 dataset.x 未设置；穿越 4xx；symlink 403 不含外部秘密；隐藏目录不列在目录（隐藏文件按实现可见，单独记录）。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "CSP：default-src none + script-src 仅 nonce，无 self/unsafe-inline",
+          "ok": true,
+          "actual": "nonceLen=32; policy=default-src 'none'; img-src 'self' https: data:; media-src 'self' https: data:; script-src 'nonce-742f3d2a901f624d46bd5f056ad947e4…"
+        },
+        {
+          "name": "CSP：form-action/connect-src/frame-src/worker-src 约束齐全",
+          "ok": true,
+          "actual": "form/connect/frame/worker/base/object ok"
+        },
+        {
+          "name": "HTTP 头 nosniff 与每次响应不同 nonce",
+          "ok": true,
+          "actual": "nosniff=nosniff"
+        },
+        {
+          "name": "nonce 脚本正常执行（app 岛挂载）",
+          "ok": true,
+          "actual": "{\"js\":true,\"nonceScripts\":3,\"toc\":7}"
+        },
+        {
+          "name": "动态插入的内联 <script> 被 CSP 拦截（window.__qaCsp 仍为 0）",
+          "ok": true,
+          "actual": "0"
+        },
+        {
+          "name": "直开 SVG 响应带 sandbox CSP",
+          "ok": true,
+          "actual": "status=200; csp=sandbox allow-top-navigation-by-user-activation"
+        },
+        {
+          "name": "SVG 直开脚本被 sandbox 阻止（dataset.x 未设置）",
+          "ok": true,
+          "actual": "{\"ct\":\"image/svg+xml\"}"
+        },
+        {
+          "name": "路径穿越（..%2F..%2Fetc%2Fpasswd）被拒（4xx）",
+          "ok": true,
+          "actual": "status=403"
+        },
+        {
+          "name": "symlink 逃逸 403 且不泄露外部秘密",
+          "ok": true,
+          "actual": "status=403; leaked=false"
+        },
+        {
+          "name": "目录列表跳过隐藏目录 .qa-hidden-dir（文件按实现仍列出）",
+          "ok": true,
+          "actual": "hidden dir omitted; hidden file listed"
+        }
+      ],
+      "evidence": [],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S22",
+      "title": "媒体预览：点击图片行 → dialog（2/4）→ PageDown/PageUp 切音频/图片 → 缩放/旋转快捷键 → Esc 焦点回归",
+      "steps": "在 /media/ 点击第一张图片行名称；检查 dialog/图片/counter；用 PageDown 切到音频、PageUp 回图片；点击「放大」，按 r、0、ArrowRight；Esc 关闭并检查焦点回到像素图行。",
+      "expected": "dialog open、图片 naturalWidth>0、计数 2/4；PageDown 后 audio + 3/4，PageUp 回 2/4；放大 125%，r 后 rotate(90deg)，0 后 100% 且 0deg，ArrowRight 有位移；Esc 关闭且 activeElement 在 pixel.png 行。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "图片行点击打开媒体 viewer：pixel.png、2/4、首项可用",
+          "ok": true,
+          "actual": "{\"open\":true,\"name\":\"pixel.png\",\"nw\":64,\"src\":\"/media/pixel.png\",\"count\":\"2 / 4\",\"hasNav\":true,\"prevDisabled\":false,\"nextDisabled\":false}"
+        },
+        {
+          "name": "PageDown 切到下一条音频（3/4）且默认暂停",
+          "ok": true,
+          "actual": "{\"count\":\"3 / 4\",\"audio\":true,\"paused\":true}"
+        },
+        {
+          "name": "PageUp 切回图片（2/4）",
+          "ok": true,
+          "actual": "2 / 4"
+        },
+        {
+          "name": "点击放大按钮到 125%",
+          "ok": true,
+          "actual": "125%"
+        },
+        {
+          "name": "按 r 旋转 90°",
+          "ok": true,
+          "actual": "translate(-50%, -50%) translate(0px, 0px) scale(1.25) rotate(90deg)"
+        },
+        {
+          "name": "按 0 复位 100% / rotate(0deg)",
+          "ok": true,
+          "actual": "{\"scale\":\"100%\",\"transform\":\"translate(-50%, -50%) translate(0px, 0px) scale(1) rotate(0deg)\"}"
+        },
+        {
+          "name": "按 ArrowRight 平移（transform 含 -20px）",
+          "ok": true,
+          "actual": "translate(-50%, -50%) translate(-20px, 0px) scale(1) rotate(0deg)"
+        },
+        {
+          "name": "Esc 关闭媒体预览并把焦点还给 pixel.png 行链接",
+          "ok": true,
+          "actual": "{\"file\":\"pixel.png\",\"name\":\"pixel.png\"}"
+        }
+      ],
+      "evidence": [
+        "qa-b-22-media-image.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S23",
+      "title": "媒体预览：视频行 metadata 点击 → 暂停/空格播放/再暂停；音频行同理；Esc 焦点回归",
+      "steps": "在 /media/ 点击 clip.mp4 行的修改时间区域开视频 viewer；等待元数据就绪，检查初始 paused；按空格播放再按空格暂停；Esc 关闭检查焦点。再点 tone.wav 行 metadata 检查音频并空格播放。",
+      "expected": "视频 dialog 打开、1/4、paused=true、readyState>=1；空格后 paused=false 且 currentTime 推进，再空格 paused=true；Esc 关闭焦点回 clip.mp4 行；音频 3/4、paused=true、空格后播放。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "视频 metadata 点击打开 viewer：1/4、默认暂停、首项 prev 禁用",
+          "ok": true,
+          "actual": "{\"paused\":true,\"ready\":4,\"count\":\"1 / 4\",\"src\":\"/media/clip.mp4\",\"prevDisabled\":true}"
+        },
+        {
+          "name": "空格切换视频为播放（paused=false，currentTime 推进）",
+          "ok": true,
+          "actual": "{\"paused\":false,\"time\":0.394}"
+        },
+        {
+          "name": "再按空格暂停视频",
+          "ok": true,
+          "actual": "paused=true"
+        },
+        {
+          "name": "Esc 关闭视频 viewer 后焦点回到 clip.mp4 行",
+          "ok": true,
+          "actual": "clip.mp4"
+        },
+        {
+          "name": "音频 metadata 点击打开 viewer：3/4、tone.wav、默认暂停",
+          "ok": true,
+          "actual": "{\"paused\":true,\"count\":\"3 / 4\",\"src\":\"/media/tone.wav\"}"
+        },
+        {
+          "name": "空格切换音频为播放",
+          "ok": true,
+          "actual": "paused=false"
+        },
+        {
+          "name": "Esc 关闭音频 viewer",
+          "ok": true,
+          "actual": "closed"
+        }
+      ],
+      "evidence": [
+        "qa-b-23-media-video.png",
+        "qa-b-24-media-audio.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S24",
+      "title": "Markdown 图片点击 zoom 弹层（Esc 焦点回 a.zoom）+ PDF 点击内联（contentType=application/pdf）",
+      "steps": "在 /media/demo.md 点击第一张图片（a.zoom）；检查 dialog 名称/图片加载，Esc 关闭检查焦点回到锚点；回 /media/ 点击 sample.pdf 名称，检查浏览器落在 PDF 且 content-type 内联。",
+      "expected": "demo.md 有 2 个 a.zoom；点击后 dialog 名称 pixel、图片 naturalWidth=64；Esc 关闭焦点在 A.zoom；sample.pdf 点击后 URL /media/sample.pdf、document.contentType=application/pdf、HTTP 200 application/pdf 无附件头。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "demo.md 渲染出 2 个 a.zoom 图片链接",
+          "ok": true,
+          "actual": "[[\"pixel\",\"/media/pixel.png\",\"/media/pixel.png\"],[\"wide\",\"/media/wide.png\",\"/media/wide.png\"]]"
+        },
+        {
+          "name": "点击 Markdown 图片打开媒体 viewer（单图无 playlist）",
+          "ok": true,
+          "actual": "{\"name\":\"pixel\",\"src\":\"/media/pixel.png\",\"nw\":64,\"count\":null}"
+        },
+        {
+          "name": "Esc 关闭后焦点回到 a.zoom 锚点",
+          "ok": true,
+          "actual": "{\"tag\":\"A\",\"cls\":\"zoom\"}"
+        },
+        {
+          "name": "HTTP：PDF 内联 200 application/pdf、无附件头",
+          "ok": true,
+          "actual": "ct=application/pdf; cd=null"
+        },
+        {
+          "name": "点击 sample.pdf 后浏览器直接内联 PDF（contentType=application/pdf）",
+          "ok": true,
+          "actual": "{\"path\":\"/media/sample.pdf\",\"contentType\":\"application/pdf\",\"origin\":\"http://127.0.0.1:56726\"}"
+        }
+      ],
+      "evidence": [
+        "qa-b-25-media-markdown-zoom.png",
+        "qa-b-26-media-pdf.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S25",
+      "title": "编码检测：GBK Markdown 预览 / GBK 文本源码 / GBK CSS / 下载 charset / 搜索行定位",
+      "steps": "在 /encoding/ 依次点击 gbk.md、gbk.txt、gbk.css；检查检测编码标签、正文解码与复制 charset；HTTP 验证下载 charset；搜索「中文」点击 gbk.md 命中检查 #L1 定位。",
+      "expected": "gbk.md 渲染「中文标题」且标签 GBK（title 检测编码：GBK）；gbk.txt/gbk.css 是 source 页、GBK 标签、正文正确、#copy-file data-charset=GBK；下载 charset=gbk 原字节一致；搜索命中 /encoding/gbk.md#L1 并高亮中文。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "GBK Markdown 按检测编码解码渲染并显示标签",
+          "ok": true,
+          "actual": "{\"h1\":\"中文标题\",\"body\":\"中文标题 这是 GBK 正文。\",\"chip\":\"GBK\",\"chipTitle\":\"检测编码：GBK\",\"topbar\":\"gbk.md\"}"
+        },
+        {
+          "name": "GBK 文本源码页：GBK 标签、复制 charset、正文正确",
+          "ok": true,
+          "actual": "{\"page\":\"source\",\"title\":\"gbk.txt · 源码 · mirador\",\"chip\":\"GBK\",\"chipTitle\":\"检测编码：GBK\",\"copyCharset\":\"GBK\",\"text\":true,\"anchors\":2}"
+        },
+        {
+          "name": "GBK CSS 直开为源码页并正确解码中文",
+          "ok": true,
+          "actual": "{\"page\":\"source\",\"chip\":\"GBK\",\"text\":true,\"md\":false}"
+        },
+        {
+          "name": "GBK 文本下载：charset=gbk 且保留原始字节",
+          "ok": true,
+          "actual": "ct=text/plain; charset=gbk; bytes=18"
+        },
+        {
+          "name": "GBK 内容可被搜索并命中 gbk.md 行链接",
+          "ok": true,
+          "actual": "[\"/encoding/gbk.md#L1\",\"/archives/docs/page.xhtml#L8\",\"/encoding/gbk.css#L1\"]"
+        },
+        {
+          "name": "点击 GBK 搜索命中：渲染页行定位高亮包含中文",
+          "ok": true,
+          "actual": "{\"hash\":\"#L1\",\"target\":\"中文标题\",\"md\":true,\"trust\":false}"
+        }
+      ],
+      "evidence": [
+        "qa-b-27-encoding-gbk.png",
+        "qa-b-28-encoding-gbk-source.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S26",
+      "title": "编码检测：UTF-16LE BOM（md/txt）标签；UTF-32 按二进制下载不预览且字节不变",
+      "steps": "依次点击 utf16.md、utf16le.txt 检查标签与正文；点击 utf32le.txt 观察下载（不进入预览），比较下载字节与 fixture；HTTP 检查 octet-stream。",
+      "expected": "utf16.md 渲染「UTF-16 标题」+ UTF-16LE BOM 标签；utf16le.txt source 页同标签；utf32le.txt 点击只落盘 utf32le.txt、页面留在 /encoding/、字节完全一致，响应 application/octet-stream。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "UTF-16 Markdown 解码渲染 + UTF-16LE BOM 标签",
+          "ok": true,
+          "actual": "{\"h1\":\"UTF-16 标题\",\"body\":\"UTF-16 标题 UTF-16 Markdown 正文。\",\"chip\":\"UTF-16LE BOM\",\"chipTitle\":\"检测编码：UTF-16LE BOM\"}"
+        },
+        {
+          "name": "UTF-16LE 文本源码页：BOM 标签、正文正确、copy charset=UTF-16LE",
+          "ok": true,
+          "actual": "{\"page\":\"source\",\"chip\":\"UTF-16LE BOM\",\"text\":true,\"copyCharset\":\"UTF-16LE\"}"
+        },
+        {
+          "name": "UTF-32 点击只触发下载，不进入预览页",
+          "ok": true,
+          "actual": "{\"path\":\"/encoding/\",\"title\":\"encoding · mirador\",\"markdown\":false,\"source\":false}"
+        },
+        {
+          "name": "UTF-32 响应 application/octet-stream 且原字节不变",
+          "ok": true,
+          "actual": "ct=application/octet-stream; bytes=44"
+        }
+      ],
+      "evidence": [
+        "qa-b-29-encoding-utf16.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S27",
+      "title": "1440 桌面 Markdown：TOC 岛几何、1200 阅读行、点击 TOC 跳转与 scroll-spy、回到顶部",
+      "steps": "1440×900 打开 /layout/doc.md；测量主岛/TOC/顶栏位置与阅读行宽；点击 TOC 的 Section B 观察 scrollTop、active 与标题落点；点击 TOC 岛内「回到顶部」。",
+      "expected": "TOC 岛可见 7 链接、sticky island-head；TOC 右边=顶栏右边、与主岛间隙 32px、主岛左边=顶栏左边、正文宽≤1201；点击 Section B 后 scrollTop>0、active=section-b、标题落在 sticky 头下方；回顶后 scrollTop=0、active=layout-doc。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "文档页面壳：doc + hasToc/split + 7 个 TOC 链接 + island 行动作",
+          "ok": true,
+          "actual": "page=doc; links=7; sticky=sticky; islands=appearance nav search islandhead more totop scrollbar filetools toc code linetarget media export"
+        },
+        {
+          "name": "1440 几何：TOC 岛与顶栏右对齐，主岛左对齐，缝隙 32px，阅读行 ≤1200",
+          "ok": true,
+          "actual": "tocRight=1424; topbarRight=1424; gap=32.0; proseW=1188.8; tocW=187.2"
+        },
+        {
+          "name": "点击 TOC Section B：内容滚动、active=section-b、标题落在 sticky 头下方",
+          "ok": true,
+          "actual": "{\"scroll\":524,\"active\":\"section-b\",\"headingTop\":188,\"headBottom\":168}"
+        },
+        {
+          "name": "点击 TOC 岛「回到顶部」：scrollTop=0、active 回首标题",
+          "ok": true,
+          "actual": "{\"scroll\":0,\"active\":\"layout-doc\"}"
+        }
+      ],
+      "evidence": [
+        "qa-b-30-toc-desktop.png",
+        "qa-b-31-toc-section-b.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S28",
+      "title": "1200 细轨（点击展开大纲/选择/Esc 焦点）与 1000 内联目录（展开 details + 点击跳转）",
+      "steps": "1200×900 打开 doc.md：检查细轨显示、点击按钮展开大纲、点击 Section B、再开并 Esc 关闭检查焦点；1000×900：检查内联目录、点 summary 展开、点击 Section B。",
+      "expected": "1200：toc-island 隐藏、toc-rail-btn 可见；pop 打开含 7 链接；点击后 pop 关闭、scroll>0、active=section-b；Esc 关闭 pop 且 activeElement 为 toc-rail-btn。1000：inline 可见、rail/island 隐藏；details 展开、点击后 scroll>0 且 active=section-b。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "1200 断点显示 24px 细轨、隐藏常驻 TOC 岛与内联目录",
+          "ok": true,
+          "actual": "{\"island\":false,\"rail\":true,\"inline\":false,\"railWidth\":24}"
+        },
+        {
+          "name": "点击细轨按钮展开大纲（7 链接，aria-expanded=true）",
+          "ok": true,
+          "actual": "{\"links\":7,\"expanded\":\"true\"}"
+        },
+        {
+          "name": "细轨大纲点击 Section B：滚动且大纲关闭、active 更新",
+          "ok": true,
+          "actual": "{\"pop\":false,\"active\":\"section-b\",\"scroll\":524}"
+        },
+        {
+          "name": "细轨大纲 Esc 关闭并把焦点还给触发按钮",
+          "ok": true,
+          "actual": "{\"pop\":false,\"focus\":true,\"expanded\":\"false\"}"
+        },
+        {
+          "name": "1000 断点显示内联目录、隐藏细轨与 TOC 岛",
+          "ok": true,
+          "actual": "{\"inline\":true,\"rail\":false,\"island\":false,\"open\":false}"
+        },
+        {
+          "name": "内联目录展开并点击 Section B：滚动、active 更新",
+          "ok": true,
+          "actual": "{\"active\":\"section-b\",\"scroll\":846,\"open\":true}"
+        }
+      ],
+      "evidence": [
+        "qa-b-32-toc-rail-pop.png",
+        "qa-b-33-toc-inline.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S29",
+      "title": "长文档 TOC（60 标题）滚动 spy 到底；鼠标点击首标题（发现 BUG：ripple 压缩 flex 项导致 click 落空）与键盘 Enter 对照；no-toc 单列",
+      "steps": "1440×900 打开 long.md：确认 60 链接，鼠标滚轮滚到底，检查 active 到 Long Section 60 且 TOC 列表已滚动；对首标题链接做真实 mousePressed/mouseReleased 并记录按下期间高度；随后 focus 首链接按 Enter 对照；再打开 no-toc.md 检查无 TOC、单列。",
+      "expected": "long.md 60 个 .toc-link、初始 active 为第一个；滚到底后 active=Long Section 60、toc-island-list scrollTop>0；鼠标点击应 scrollTop≈0、active=首项（实际失败：mousedown 加 .is-rippling 后 flex 项 36px→16px，click 落到 nav）；键盘 Enter 应可回顶。no-toc：body 无 hasToc/split、.shell.no-toc、TOC 岛隐藏、无 .toc-link、正文与顶栏右缘对齐。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "long.md 渲染 60 个 TOC 链接，初始 active 为首标题",
+          "ok": true,
+          "actual": "{\"links\":60,\"active\":\"Long Section 01\",\"scroll\":0}"
+        },
+        {
+          "name": "滚轮滚到底：active 为 Long Section 60，TOC 岛列表随之滚动",
+          "ok": true,
+          "actual": "{\"scroll\":6092,\"max\":6092,\"active\":\"Long Section 60\",\"listScroll\":1552,\"atBottom\":true}"
+        },
+        {
+          "name": "复现证据：mousedown 后首 TOC 链接被 is-rippling 压缩（36→16px），指针下已变成下一条链接",
+          "ok": true,
+          "actual": "before={\"h\":36,\"cls\":\"toc-link toc-h2\",\"overflow\":\"visible\",\"listScroll\":0}; during={\"h\":16,\"cls\":\"toc-link toc-h2 is-rippling\",\"overflow\":\"hidden\",\"atPoint\":\"Long Section 02\",\"nextH\":36}"
+        },
+        {
+          "name": "BUG：长文档 TOC 岛鼠标点击首标题应回到顶部并 active=首项（实际 click 落空）",
+          "ok": false,
+          "actual": "点击后 scroll=6092（max=6092）、active=long-section-60；按下时指针下元素“Long Section 02”"
+        },
+        {
+          "name": "对照：键盘 Enter 激活同一 TOC 链接可正常回顶（问题限定鼠标 ripple 路径）",
+          "ok": true,
+          "actual": "{\"scroll\":36,\"active\":\"long-section-01\"}"
+        },
+        {
+          "name": "no-toc：无 hasToc/split、.shell.no-toc、TOC 岛隐藏且 0 链接",
+          "ok": true,
+          "actual": "{\"hasToc\":null,\"split\":null,\"shell\":\"shell has-toc no-toc\",\"tocDisplay\":\"absent\",\"links\":0,\"cardRight\":1424,\"topbarRight\":1424}"
+        },
+        {
+          "name": "no-toc 恢复单列（正文右缘与顶栏右缘对齐）",
+          "ok": true,
+          "actual": "cardRight=1424; topbarRight=1424"
+        }
+      ],
+      "evidence": [
+        "qa-b-34-toc-long-bottom.png",
+        "qa-b-34b-toc-ripple-pressed.png",
+        "qa-b-34c-toc-click-after-bug.png",
+        "qa-b-35-toc-no-toc.png"
+      ],
+      "error": null,
+      "passed": false
+    },
+    {
+      "id": "S30",
+      "title": "主题切换：外观浮层 → 深色 → 苔绿色板 → 刷新保持 → 切回跟随系统/潮蓝 → prefers-color-scheme 深色",
+      "steps": "1440×900 打开 doc.md 并清空 localStorage；点外观按钮打开浮层，点深色、苔绿；Esc 关闭检查焦点；刷新验证保持；切回 system/tide；模拟 prefers-color-scheme: dark 刷新验证跟随；最后清理存储。",
+      "expected": "初始 tide/跟随系统；浮层 6 色板 3 模式且 system 选中；深色后 data-theme=dark、localStorage=dark、背景变化、状态含深色；moss 后 data-palette=moss 且 primary token 变化；Esc 焦点回按钮；刷新保持；system 下模拟深色背景变暗；清理后恢复 tide。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "初始为潮蓝 + 跟随系统（无 data-theme）",
+          "ok": true,
+          "actual": "{\"theme\":null,\"mode\":\"system\",\"palette\":\"tide\",\"bg\":\"rgb(246, 250, 254)\",\"primary\":\"#236488\"}"
+        },
+        {
+          "name": "外观浮层：3 个明暗模式 + 6 个色板，初始 system 选中",
+          "ok": true,
+          "actual": "{\"themes\":[\"system\",\"light\",\"dark\"],\"palettes\":[\"tide\",\"fog\",\"moss\",\"clay\",\"dusk\",\"rose\"],\"systemChecked\":\"true\"}"
+        },
+        {
+          "name": "点击深色：data-theme=dark、localStorage=dark、背景变化、状态提示深色",
+          "ok": true,
+          "actual": "{\"theme\":\"dark\",\"mode\":\"dark\",\"stored\":\"dark\",\"bg\":\"rgb(16, 20, 23)\",\"status\":\"主题：深色\",\"checked\":\"true\"}"
+        },
+        {
+          "name": "点击苔绿：data-palette=moss、localStorage=moss、primary token 改变",
+          "ok": true,
+          "actual": "{\"palette\":\"moss\",\"stored\":\"moss\",\"bg\":\"rgb(16, 21, 16)\",\"primary\":\"#96d5a6\"}"
+        },
+        {
+          "name": "Esc 关闭外观浮层并把焦点还给 appearance-toggle",
+          "ok": true,
+          "actual": "{\"hidden\":true,\"focus\":\"appearance-toggle\"}"
+        },
+        {
+          "name": "刷新后深色 + 苔绿色板保持（data 属性与计算样式）",
+          "ok": true,
+          "actual": "{\"theme\":\"dark\",\"palette\":\"moss\",\"bg\":\"rgb(16, 21, 16)\",\"primary\":\"#96d5a6\"}"
+        },
+        {
+          "name": "切回跟随系统 + 潮蓝：存储与 data 属性更新",
+          "ok": true,
+          "actual": "{\"theme\":null,\"mode\":\"system\",\"palette\":\"tide\",\"storedTheme\":\"system\",\"storedPalette\":\"tide\",\"bg\":\"rgb(246, 250, 254)\"}"
+        },
+        {
+          "name": "跟随系统 + prefers-color-scheme: dark：页面背景变深",
+          "ok": true,
+          "actual": "{\"bg\":\"rgb(16, 20, 23)\",\"mode\":\"system\",\"theme\":null}"
+        },
+        {
+          "name": "清理 localStorage 后恢复默认潮蓝浅色",
+          "ok": true,
+          "actual": "{\"palette\":\"tide\",\"theme\":null,\"bg\":\"rgb(246, 250, 254)\"}"
+        }
+      ],
+      "evidence": [
+        "qa-b-36-theme-dark-moss.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S31",
+      "title": "响应式断点 1280/1279/1100/1099/901/900/390；390 移动菜单/信息/appearance；320 长面包屑；390 宽表格",
+      "steps": "依次设置 1280/1279/1100/1099/901/900/390 宽度打开 doc.md，测量 TOC 形态与横向溢出；390 下点击「信息」「更多」「外观」检查浮层与 7 个动作；320 打开长路径文档检查面包屑增高；390 打开 wide-table.md 检查表格容器。",
+      "expected": "≥1280 常驻岛（1280 缝隙 32px 与顶栏右对齐）；1279/1100 细轨；1099/901/900/390 内联；各宽度无横向溢出。390：信息面板 5 chip 全可见在视口内，更多 7 个动作，外观浮层在视口内且 Esc 归焦；320 长面包屑高 >38 且在正文上方；wide-table 无页面溢出、容器可横向滚动。",
+      "notes": [],
+      "checks": [
+        {
+          "name": "≥1280 常驻 TOC 岛（1280 缝隙 32px、右缘与顶栏对齐）",
+          "ok": true,
+          "actual": "{\"w\":1280,\"island\":true,\"rail\":false,\"inline\":false,\"overflow\":false,\"gap\":32,\"alignRight\":true}"
+        },
+        {
+          "name": "1279–1100 细轨模式（无岛/无内联）",
+          "ok": true,
+          "actual": "[{\"w\":1279,\"island\":false,\"rail\":true,\"inline\":false,\"overflow\":false,\"gap\":-1223,\"alignRight\":false},{\"w\":1100,\"island\":false,\"rail\":true,\"inline\":false,\"overflow\":false,\"gap\":-1044,\"alignRight\":false}]"
+        },
+        {
+          "name": "≤1099 内联目录（901/900/390 同）",
+          "ok": true,
+          "actual": "[{\"w\":1099,\"island\":false,\"rail\":false,\"inline\":true,\"overflow\":false,\"gap\":-1083,\"alignRight\":false},{\"w\":901,\"island\":false,\"rail\":false,\"inline\":true,\"overflow\":false,\"gap\":-885,\"alignRight\":false},{\"w\":900,\"island\":false,\"rail\":false,\"inline\":true,\"overflow\":false,\"gap\":-890,\"alignRight\":false},{\"w\":390,\"island\":false,\"rail\":false,\"inline\":true,\"overflow\":false,\"gap\":-380,\"alignRight\":false}]"
+        },
+        {
+          "name": "所有断点均无页面横向溢出",
+          "ok": true,
+          "actual": "none"
+        },
+        {
+          "name": "390 移动布局：无溢出、主岛占满、元信息收起且有更多/信息按钮",
+          "ok": true,
+          "actual": "{\"overflow\":true,\"cardW\":370,\"inner\":390,\"metaCollapsed\":true,\"moreVisible\":true,\"infoVisible\":true}"
+        },
+        {
+          "name": "390 点击「信息」：5 个元信息 chip 全可见且在视口内",
+          "ok": true,
+          "actual": "{\"hidden\":false,\"count\":5,\"allVisible\":true,\"texts\":[\"Markdown\",\"4.1 KB\",\"UTF-8\",\"204 行\",\"2026-12-21 22:35\"],\"left\":182,\"right\":370,\"inner\":390,\"overflow\":true}"
+        },
+        {
+          "name": "390 点击「更多」：7 个带标签动作均在面板内",
+          "ok": true,
+          "actual": "{\"hidden\":false,\"actions\":[\"搜索\",\"复制\",\"下载\",\"源码\",\"导出图片\",\"导出 PDF\",\"导出 HTML\"],\"width\":150}"
+        },
+        {
+          "name": "390 外观浮层在视口内且不产生横向溢出",
+          "ok": true,
+          "actual": "{\"hidden\":false,\"left\":66,\"right\":326,\"inner\":390,\"overflow\":true}"
+        },
+        {
+          "name": "移动端 Esc 关闭外观浮层并归还焦点",
+          "ok": true,
+          "actual": "appearance-toggle"
+        },
+        {
+          "name": "320 长路径：面包屑增高不裁切、位于正文上方、无横向溢出",
+          "ok": true,
+          "actual": "{\"gapH\":170,\"current\":\"very-long-document-name-for-breadcrumb.md\",\"inside\":true,\"gapAboveCard\":true,\"overflow\":true}"
+        },
+        {
+          "name": "390 宽表格：页面不溢出、表格容器可横向滚动",
+          "ok": true,
+          "actual": "{\"overflow\":true,\"parentOverflowX\":\"auto\",\"tableW\":334,\"parentW\":334}"
+        }
+      ],
+      "evidence": [
+        "qa-b-37-mobile-meta.png",
+        "qa-b-38-mobile-more.png",
+        "qa-b-39-mobile-appearance.png",
+        "qa-b-40-mobile-long-crumb.png",
+        "qa-b-41-mobile-wide-table.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S32",
+      "title": "顶栏搜索：文档页带 dir=layout 范围提交；压缩包页提交回退全局（范围参数被忽略）观察",
+      "steps": "1440 打开 /layout/doc.md，点击顶栏搜索图标，输入 Layout 并按 Enter；检查搜索 URL 带 dir=layout、表单隐藏 dir、结果全在 /layout/。再在 /archives/sample.zip/docs/ 用同样方式搜索 Archive，记录范围表现。",
+      "expected": "文档页：URL ?__mirador=search&dir=layout&q=Layout，搜索页表单 dir=layout，结果均来自 /layout/。压缩包页：隐藏 dir=archives/sample.zip/docs 被提交，但搜索页忽略无效虚拟目录并返回全局结果、表单无 dir；无错误（记录为低严重度 UX 疑点）。",
+      "notes": [
+        "观察（低严重度 UX 疑点，非拆分回归）：压缩包虚拟目录页的顶栏搜索把 dir=archives/sample.zip/docs 带入搜索 URL；search_scope_rel 把不存在的虚拟目录判为无效并回退全局，搜索页表单随即丢掉 dir，但地址栏仍保留该参数。用户从压缩包页搜索得到的是全库结果，与“当前目录”预期不一致。"
+      ],
+      "checks": [
+        {
+          "name": "顶栏搜索浮层输入 Layout",
+          "ok": true,
+          "actual": "Layout"
+        },
+        {
+          "name": "文档页顶栏搜索提交带 dir=layout 范围并保留在搜索表单",
+          "ok": true,
+          "actual": "url=http://127.0.0.1:56726/search?__mirador=search&dir=layout&q=Layout; dir=layout; h1=搜索 “Layout”"
+        },
+        {
+          "name": "搜索结果均来自当前目录 /layout/",
+          "ok": true,
+          "actual": "[\"/layout/doc.md\",\"/layout/long.md\",\"/layout/no-toc.md\",\"/layout/sub/child.md\",\"/layout/wide-table.md\",\"/layout/%E9%9D%9E%E5%B8%B8%E9%95%BF%E7%9A%84%E7%9B%AE%E5%BD%95%E5%90%8D%E7%A7%B0%E7%94%A8%E6%9D%A5%E9%AA%8C%E8%AF%81%E7%A7%BB%E5%8A%A8%E7%AB%AF%E9%9D%A2%E5%8C%85%E5%B1%91%E8%87%AA%E5%8A%A8%E6%8D%A2%E8%A1%8C/another-very-long-directory-name/very-long-document-name-for-breadcrumb.md\",\"/layout/img.png\"]"
+        },
+        {
+          "name": "压缩包页顶栏搜索表单携带虚拟目录 dir=archives/sample.zip/docs",
+          "ok": true,
+          "actual": "archives/sample.zip/docs"
+        },
+        {
+          "name": "压缩包页顶栏搜索可正常提交（无错误）且 URL 仍带 dir 参数",
+          "ok": true,
+          "actual": "url=http://127.0.0.1:56726/search?__mirador=search&dir=archives%2Fsample.zip%2Fdocs&q=Archive; results=18"
+        },
+        {
+          "name": "压缩包页搜索范围被忽略：表单无 dir 且结果为全局（含 /archives/docs/）",
+          "ok": true,
+          "actual": "dir=null; sample=/archives/docs/a.md,/archives/docs/page.html,/archives/docs/page.xhtml,/archives/docs/style.css"
+        }
+      ],
+      "evidence": [
+        "qa-b-42-search-scoped.png",
+        "qa-b-43-search-from-archive.png"
+      ],
+      "error": null,
+      "passed": true
+    },
+    {
+      "id": "S33",
+      "title": "404 错误页壳 + 「返回首页」；逐页身份/岛清单/顶栏搜索范围矩阵（browse/page 拆分核心）",
+      "steps": "打开 /missing 检查 404 错误页并用鼠标点击返回首页；随后用 HTTP 抓取 dir/doc/source/search/other 与未信任 trust/raw 页面，核对 data-page、data-islands、current-path、面包屑、顶栏标题、island-head、搜索 dir、meta 图标与 nonce。",
+      "expected": "错误页：empty-state、页面不存在、data-page=other、无面包屑/无 island-head、有返回首页，点击回 /。矩阵：目录/压缩包根/文档/源码/搜索/错误/未信任 trust/未信任 HTML 源码的 page、islands、path、crumb、topbar-title、island-head、dir、meta 数量全部符合预期；所有页面无空 data-icon、有 nonce 脚本、title 以 · mirador 结尾。",
+      "notes": [
+        "页面身份矩阵：根目录 /=dir[9岛]；layout 目录=dir[9岛]；压缩包虚拟根=dir[10岛]；Markdown 文档=doc[13岛]；无标题文档 no-toc=doc[13岛]；Markdown 源码页=source[10岛]；搜索页=search[5岛]；404 错误页=other[5岛]；未信任 Trust 拦截面=other[5岛]；未信任 HTML 源码页=source[10岛]"
+      ],
+      "checks": [
+        {
+          "name": "404 错误页壳：empty-state「页面不存在」+ other 页 + 无面包屑/无 island-head",
+          "ok": true,
+          "actual": "{\"h1\":\"页面不存在\",\"text\":\"这个文件不存在，或已被移动\",\"home\":\"/\",\"page\":\"other\",\"crumbs\":false,\"islandHead\":false,\"topbar\":true,\"islands\":\"appearance nav search totop scrollbar\"}"
+        },
+        {
+          "name": "错误页「返回首页」点击回到 /",
+          "ok": true,
+          "actual": "root · mirador"
+        },
+        {
+          "name": "目录页：data-page/islands/current-path/面包屑/顶栏标题/island-head/搜索 dir/meta 数量符合",
+          "ok": true,
+          "actual": "3 页全部一致"
+        },
+        {
+          "name": "文档/源码页：data-page/islands/current-path/面包屑/顶栏标题/island-head/搜索 dir/meta 数量符合",
+          "ok": true,
+          "actual": "4 页全部一致"
+        },
+        {
+          "name": "搜索/错误页：data-page/islands/current-path/面包屑/顶栏标题/island-head/搜索 dir/meta 数量符合",
+          "ok": true,
+          "actual": "3 页全部一致"
+        },
+        {
+          "name": "所有页面：无空 data-icon、至少 1 个 nonce 脚本、title 以「· mirador」结尾",
+          "ok": true,
+          "actual": "[{\"empty\":0,\"scripts\":2,\"title\":\"root · mirador\"},{\"empty\":0,\"scripts\":2,\"title\":\"layout · mirador\"},{\"empty\":0,\"scripts\":2,\"title\":\"sample.zip · mirador\"},{\"empty\":0,\"scripts\":3,\"title\":\"doc.md · mirador\"},{\"empty\":0,\"scripts\":2,\"title\":\"no-toc.md · mirador\"},{\"empty\":0,\"scripts\":3,\"title\":\"doc.md · 源码 · mirador\"},{\"empty\":0,\"scripts\":2,\"title\":\"搜索 Layout · mirador\"},{\"empty\":0,\"scripts\":2,\"title\":\"页面不存在 · mirador\"},{\"empty\":0,\"scripts\":2,\"title\":\"此目录尚未受信任 · mirador\"},{\"empty\":0,\"scripts\":3,\"title\":\"index.html · 源码 · mirador\"}]"
+        }
+      ],
+      "evidence": [
+        "qa-b-44-error-404.png"
+      ],
+      "error": null,
+      "passed": true
+    }
+  ],
+  "totals": {
+    "scenarios": 33,
+    "passed": 32,
+    "failed": 1,
+    "checks": 203,
+    "checksPassed": 202,
+    "checksFailed": 1
+  }
+}

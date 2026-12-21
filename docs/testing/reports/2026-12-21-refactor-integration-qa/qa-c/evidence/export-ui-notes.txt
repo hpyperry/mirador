@@ -1,0 +1,32 @@
+EXP-04 zip=/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-qa-c-dl-1GJhSm/doc.zip bytes=439354
+Archive:  /var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-qa-c-dl-1GJhSm/doc.zip
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+  1090104  12-21-2026 14:30   _mirador/highlight.min.js
+   316891  12-21-2026 14:30   _mirador/offline.css
+     3891  12-21-2026 14:30   guide.md.html
+     4158  12-21-2026 14:30   index.html
+     3832  12-21-2026 14:30   sub/child.md.html
+     3636  12-21-2026 14:30   sub/index.html
+     3803  12-21-2026 14:30   sub/inner.md.html
+     2587  12-21-2026 14:30   photo.jpg
+      209  12-21-2026 14:30   pic.png
+      371  12-21-2026 14:30   vector.svg
+---------                     -------
+  1429482                     10 files
+EXP-04 zip=/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-qa-c-dl-G8l78z/doc.zip bytes=439354
+Archive:  /var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-qa-c-dl-G8l78z/doc.zip
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+  1090104  12-21-2026 14:34   _mirador/highlight.min.js
+   316891  12-21-2026 14:34   _mirador/offline.css
+     3891  12-21-2026 14:34   guide.md.html
+     4158  12-21-2026 14:34   index.html
+     3832  12-21-2026 14:34   sub/child.md.html
+     3636  12-21-2026 14:34   sub/index.html
+     3803  12-21-2026 14:34   sub/inner.md.html
+     2587  12-21-2026 14:34   photo.jpg
+      209  12-21-2026 14:34   pic.png
+      371  12-21-2026 14:34   vector.svg
+---------                     -------
+  1429482                     10 files

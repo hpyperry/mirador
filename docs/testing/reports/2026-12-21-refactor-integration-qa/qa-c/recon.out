@@ -1,0 +1,706 @@
+{
+ "ids": [
+  "settings-page",
+  "settings-config-banner",
+  "settings-plugins-path",
+  "settings-trust-path",
+  "settings-plugins",
+  "help-tip-1",
+  "help-tip-2",
+  "help-tip-3",
+  "help-tip-4",
+  "help-tip-5",
+  "help-tip-6",
+  "help-tip-7",
+  "help-tip-8",
+  "help-tip-9",
+  "help-tip-10",
+  "help-tip-11",
+  "help-tip-12",
+  "help-tip-13",
+  "settings-profile-dialog",
+  "settings-profile-form",
+  "settings-profile-title",
+  "settings-profile-input",
+  "settings-profile-error",
+  "settings-profile-cancel",
+  "settings-profile-confirm",
+  "settings-profile-baseline",
+  "settings-confirm-dialog",
+  "settings-confirm-form",
+  "settings-confirm-title",
+  "settings-confirm-desc",
+  "settings-confirm-changes-list",
+  "settings-confirm-error",
+  "settings-confirm-cancel",
+  "settings-confirm-confirm"
+ ],
+ "fields": [
+  {
+   "tag": "INPUT",
+   "name": "csrf",
+   "type": "hidden",
+   "value": "208f8a3c81d3447fce5e822f7648238c",
+   "disabled": false
+  },
+  {
+   "tag": "SELECT",
+   "name": "host",
+   "type": "select-one",
+   "value": "127.0.0.1",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "port",
+   "type": "text",
+   "value": "49346",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "port_tries",
+   "type": "text",
+   "value": "0",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "html_port",
+   "type": "text",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "settings_port",
+   "type": "text",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "root",
+   "type": "text",
+   "value": "/private/tmp/mirador-qa-refactor-c/tests/fixtures/settings/root",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "safe",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "max_preview",
+   "type": "hidden",
+   "value": "20M",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "max_preview_value",
+   "type": "text",
+   "value": "20",
+   "disabled": false
+  },
+  {
+   "tag": "SELECT",
+   "name": "max_preview_unit",
+   "type": "select-one",
+   "value": "M",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "no_search",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "trusted",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "SELECT",
+   "name": "security_level",
+   "type": "select-one",
+   "value": "0",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "export_max_bytes",
+   "type": "hidden",
+   "value": "50M",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "export_max_bytes_value",
+   "type": "text",
+   "value": "50",
+   "disabled": false
+  },
+  {
+   "tag": "SELECT",
+   "name": "export_max_bytes_unit",
+   "type": "select-one",
+   "value": "M",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "export_max_pages",
+   "type": "text",
+   "value": "200",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "export_max_depth",
+   "type": "text",
+   "value": "16",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "tls_cert_path",
+   "type": "text",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "tls_cert_file",
+   "type": "file",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "tls_key_path",
+   "type": "text",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "tls_key_file",
+   "type": "file",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "verbose",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:ext-markdown",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:ext-source",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:ext-highlight",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:ext-search-content",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:ext-media",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:ext-archive",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:ext-html",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:ext-export",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:format-prettier",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:format-prettier-java",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:format-system-biome",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_path_biome",
+   "type": "text",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_file_biome",
+   "type": "file",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:format-system-rustfmt",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_path_rustfmt",
+   "type": "text",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_file_rustfmt",
+   "type": "file",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:format-system-gofmt",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_path_gofmt",
+   "type": "text",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_file_gofmt",
+   "type": "file",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:format-system-ruff",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_path_ruff",
+   "type": "text",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_file_ruff",
+   "type": "file",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:format-system-clang-format",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_path_clang-format",
+   "type": "text",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_file_clang-format",
+   "type": "file",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:format-system-shfmt",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_path_shfmt",
+   "type": "text",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_file_shfmt",
+   "type": "file",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:format-system-fish_indent",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_path_fish_indent",
+   "type": "text",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_file_fish_indent",
+   "type": "file",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:format-system-stylua",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_path_stylua",
+   "type": "text",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_file_stylua",
+   "type": "file",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugin:format-system-tombi",
+   "type": "checkbox",
+   "value": "on",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_path_tombi",
+   "type": "text",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "formatter_file_tombi",
+   "type": "file",
+   "value": "",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "format_paths_form",
+   "type": "hidden",
+   "value": "1",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugins_revision",
+   "type": "hidden",
+   "value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "disabled": false
+  },
+  {
+   "tag": "INPUT",
+   "name": "plugins_form",
+   "type": "hidden",
+   "value": "1",
+   "disabled": false
+  }
+ ],
+ "sections": [
+  {
+   "cls": "settings-group settings-disclosure",
+   "id": "",
+   "open": false,
+   "summary": "服务监听地址、端口、HTML 第二 origin 与根目录",
+   "count": 6
+  },
+  {
+   "cls": "settings-group settings-disclosure",
+   "id": "",
+   "open": false,
+   "summary": "内容与预览安全模式、预览上限、搜索、Trust 与安全级别",
+   "count": 7
+  },
+  {
+   "cls": "settings-group settings-disclosure",
+   "id": "",
+   "open": false,
+   "summary": "导出单文件 HTML 与离线包资源上限、页数与深度",
+   "count": 5
+  },
+  {
+   "cls": "settings-group settings-disclosure",
+   "id": "",
+   "open": false,
+   "summary": "TLS 与诊断HTTPS 证书与私钥、移除 TLS、请求日志",
+   "count": 5
+  },
+  {
+   "cls": "settings-group settings-disclosure settings-plugins",
+   "id": "settings-plugins",
+   "open": false,
+   "summary": "插件与能力核心能力、内容与预览、格式化器的启用状态与开关",
+   "count": 40
+  },
+  {
+   "cls": "plugin-group",
+   "id": "",
+   "open": false,
+   "summary": "核心能力7 项",
+   "count": 0
+  },
+  {
+   "cls": "plugin-group",
+   "id": "",
+   "open": false,
+   "summary": "内容与预览8 项",
+   "count": 8
+  },
+  {
+   "cls": "plugin-group",
+   "id": "",
+   "open": false,
+   "summary": "格式化器11 项",
+   "count": 31
+  },
+  {
+   "cls": "plugin-config",
+   "id": "",
+   "open": false,
+   "summary": "可执行文件路径尚未配置有效的执行路径",
+   "count": 2
+  },
+  {
+   "cls": "plugin-config",
+   "id": "",
+   "open": false,
+   "summary": "可执行文件路径/Users/hpy/.cargo/bin/rustfmt（PATH 探测）",
+   "count": 2
+  },
+  {
+   "cls": "plugin-config",
+   "id": "",
+   "open": false,
+   "summary": "可执行文件路径尚未配置有效的执行路径",
+   "count": 2
+  },
+  {
+   "cls": "plugin-config",
+   "id": "",
+   "open": false,
+   "summary": "可执行文件路径尚未配置有效的执行路径",
+   "count": 2
+  },
+  {
+   "cls": "plugin-config",
+   "id": "",
+   "open": false,
+   "summary": "可执行文件路径/opt/homebrew/bin/clang-format（PATH 探测）",
+   "count": 2
+  },
+  {
+   "cls": "plugin-config",
+   "id": "",
+   "open": false,
+   "summary": "可执行文件路径尚未配置有效的执行路径",
+   "count": 2
+  },
+  {
+   "cls": "plugin-config",
+   "id": "",
+   "open": false,
+   "summary": "可执行文件路径/opt/homebrew/bin/fish_indent（PATH 探测）",
+   "count": 2
+  },
+  {
+   "cls": "plugin-config",
+   "id": "",
+   "open": false,
+   "summary": "可执行文件路径尚未配置有效的执行路径",
+   "count": 2
+  },
+  {
+   "cls": "plugin-config",
+   "id": "",
+   "open": false,
+   "summary": "可执行文件路径尚未配置有效的执行路径",
+   "count": 2
+  }
+ ],
+ "plugins": [
+  {
+   "cls": "plugin-card is-core",
+   "id": "core-runtime",
+   "name": "核心运行时",
+   "text": "核心运行时核心HTTP/TLS 监听、路由与资源宿主、页面外壳与岛屿清单、无 JS 降级core-runtime始终启用"
+  },
+  {
+   "cls": "plugin-card is-core",
+   "id": "core-fs",
+   "name": "只读文件系统",
+   "text": "只读文件系统核心根目录夹紧与路径安全、目录列表、文件读取/下载、MIME 嗅探与编码检测core-fs始终启用"
+  },
+  {
+   "cls": "plugin-card is-core",
+   "id": "core-security",
+   "name": "Trust 与安全边界",
+   "text": "Trust 与安全边界核心Trust 拦截面、一次性令牌、CSP 四档、safe 模式、路径与 symlink 边界core-security始终启用"
+  },
+  {
+   "cls": "plugin-card is-core",
+   "id": "core-navigation",
+   "name": "全站导航",
+   "text": "全站导航核心文件夹树、分层预载、按需展开、返回主页与面包屑core-navigation始终启用"
+  },
+  {
+   "cls": "plugin-card is-core",
+   "id": "core-search",
+   "name": "搜索",
+   "text": "搜索核心文件名与文本内容搜索、当前目录优先、分批游标、目录过滤core-search始终启用"
+  },
+  {
+   "cls": "plugin-card is-core",
+   "id": "core-settings",
+   "name": "设置与配置",
+   "text": "设置与配置核心命令行参数、持久化配置、TLS、安全级别、重启core-settings始终启用"
+  },
+  {
+   "cls": "plugin-card is-core",
+   "id": "core-shell",
+   "name": "外观与响应式外壳",
+   "text": "外观与响应式外壳核心Material 3 主题三态、响应式布局、固定主岛、回顶、滚动条与图标core-shell始终启用"
+  },
+  {
+   "cls": "plugin-card",
+   "id": "ext-markdown",
+   "name": "Markdown 渲染",
+   "text": "Markdown 渲染内置扩展comrak 渲染、URL/协议重写、TOC、代码工具条、行定位、表格与排版增强ext-markdown启用"
+  }
+ ],
+ "pluginCount": 26,
+ "tips": [
+  {
+   "cls": "settings-help has-help-tip",
+   "tip": "语法高亮 依赖：源码查看 (ext-source)。依赖插件被关闭或不可用时，本插件会标记“缺少依赖”且不会激活。"
+  },
+  {
+   "cls": "settings-help has-help-tip",
+   "tip": "导出 依赖：Markdown 渲染 (ext-markdown)、HTML 文件处理 (ext-html)。依赖插件被关闭或不可用时，本插件会标记“缺少依赖”且不会激活。"
+  },
+  {
+   "cls": "fmt-card-info has-help-tip",
+   "tip": "处理前端、样式与配置文件；处理 JSON/JSON5/JSONC、JavaScript/JSX、TypeScript/TSX、CSS/SCSS/Less、HTML、Vue、Svelte、Markdown/MDX、YAML/YML、Graph"
+  },
+  {
+   "cls": "fmt-card-info has-help-tip",
+   "tip": "处理 Java 源码（.java）；内置 prettier-plugin-java 2.12.0 + tree-sitter WASM"
+  },
+  {
+   "cls": "fmt-card-info has-help-tip",
+   "tip": "处理 JavaScript/TypeScript/JSX/TSX、CSS/SCSS、Markdown、YAML、GraphQL（.js/.mjs/.cjs/.jsx/.ts/.tsx/.css/.scss/.md/.markdown/.ya"
+  },
+  {
+   "cls": "fmt-card-info has-help-tip",
+   "tip": "处理 Rust 源码（.rs），用于代码格式化和规范检查。"
+  },
+  {
+   "cls": "fmt-card-info has-help-tip",
+   "tip": "处理 Go 源码（.go），用于代码格式化和规范检查。"
+  },
+  {
+   "cls": "fmt-card-info has-help-tip",
+   "tip": "处理 Python 源码（.py），用于代码格式化和规范检查。"
+  },
+  {
+   "cls": "fmt-card-info has-help-tip",
+   "tip": "处理 C/C++/Java/C#/Proto 源码（.c/.h/.cc/.cpp/.cxx/.hpp/.hh/.java/.cs/.proto），用于代码格式化和规范检查。"
+  },
+  {
+   "cls": "fmt-card-info has-help-tip",
+   "tip": "处理 Shell 脚本（.sh/.bash），用于代码格式化和规范检查。"
+  }
+ ],
+ "tipCount": 13,
+ "title": "设置 · mirador",
+ "h1": "设置"
+}
+CONFIGDIR /var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-config-sOyqnb code dvxms8nh kind ephemeral settingsUrl http://127.0.0.1:49348

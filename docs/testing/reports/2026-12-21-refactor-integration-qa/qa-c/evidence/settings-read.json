@@ -1,0 +1,304 @@
+{
+  "suite": "settings-read",
+  "startedAt": "2026-12-21T14:26:22.384Z",
+  "finishedAt": "2026-12-21T14:27:09.299Z",
+  "rows": [
+    {
+      "id": "INST-01",
+      "area": "实例信息",
+      "operation": "首页真实点击顶栏 info 实例信息按钮",
+      "expected": "浮层打开并显示「临时实例」、Profile「无（仅内存配置）」、运行码；不泄露根目录/配置绝对路径",
+      "actual": "open=true expanded=true kind=ephemeral code=z88u9yzn pathLeak=false；text=实例信息 当前运行的 mirador 实例 类型 临时实例 Profile 无（仅内存配置） 运行码 z88u9yzn 在服务器执行 mirador settings-link z88u9yzn 生成设置页链接。",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/01-instance-popover-ephemeral.png"
+      ],
+      "note": "",
+      "ms": 1002
+    },
+    {
+      "id": "INST-02",
+      "area": "实例信息",
+      "operation": "依次真实点击外观按钮、实例信息按钮、Esc、外部点击",
+      "expected": "外观浮层与实例浮层互斥；Esc 与外部点击均能关闭实例浮层",
+      "actual": "开外观后 instance=false; 开实例后 appearance=false instance=true; Esc 后 instance=false; 外部点击后 instance=false",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/02-instance-closed.png"
+      ],
+      "note": "",
+      "ms": 12395
+    },
+    {
+      "id": "LINK-01",
+      "area": "设置页一次性链接",
+      "operation": "浏览器打开 settings-link 输出的链接",
+      "expected": "303 落到干净 /settings?__mirador=settings；独立设置 origin；无站点顶栏/导航/搜索；仅挂 settings 岛",
+      "actual": "origin=http://127.0.0.1:53304（设置 origin=http://127.0.0.1:53304） pathname=/settings search=?__mirador=settings h1=设置 islands=settings topbar=false nav=false search=false title=设置 · mirador",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/03-settings-landed.png"
+      ],
+      "note": "",
+      "ms": 497
+    },
+    {
+      "id": "LINK-02",
+      "area": "设置页一次性链接",
+      "operation": "查看临时实例设置页的配置摘要横幅",
+      "expected": "横幅显示「临时实例」、运行码、内存来源、plugins.toml/trust.toml；根目录只在表单只读字段出现；无 profile 目录复制口",
+      "actual": "banner=配置位置 实例配置 临时实例 运行码 z88u9yzn 配置来源 内存 配置文件 无 全局共享配置 插件与格式化器 /private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-config-LuMzEI/plugins.toml Trust 与安全级别 /private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-config-LuMzEI/trust.toml；banner含root=false 只读root输入框含root=true configPath复制口=false copyBtns=#settings-plugins-path,#settings-trust-path",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/04-settings-banner.png"
+      ],
+      "note": "",
+      "ms": 299
+    },
+    {
+      "id": "LINK-03",
+      "area": "设置页一次性链接",
+      "operation": "同一链接在新标签页再次打开，并刷新原标签页",
+      "expected": "有效期内链接可重复打开；新标签页进入设置页；刷新后原会话仍有效（非一次性消费）",
+      "actual": "第二标签 h1=设置 originOK=true；原标签刷新后 h1=设置 form=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/05-settings-second-tab.png"
+      ],
+      "note": "",
+      "ms": 625
+    },
+    {
+      "id": "LINK-04",
+      "area": "设置页一次性链接",
+      "operation": "浏览器打开带篡改 access 的设置链接",
+      "expected": "展示带样式的失效提示页（设置链接无效或已过期 + settings-link 指引），不含设置表单",
+      "actual": "ended=true form=false h1=设置；text=设置 设置链接无效或已过期，请重新运行 mirador settings-link z88u9yzn 生成新链接。",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/06-invalid-link-page.png"
+      ],
+      "note": "",
+      "ms": 709
+    },
+    {
+      "id": "LINK-05",
+      "area": "设置页一次性链接",
+      "operation": "HTTP 检查主 origin、设置 origin 与无会话访问的边界",
+      "expected": "主 origin /settings 404；设置 origin 不暴露 root 文件；无标记设置路径 404；无 cookie 直接访问显示会话失效页 404",
+      "actual": "mainOrigin=404; settingsOriginRootFile=404; settingsUnmarked=404; cleanNoCookie=404 hasExpired=true hasHint=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/evidence/misc-evidence.txt"
+      ],
+      "note": "",
+      "ms": 31
+    },
+    {
+      "id": "C-01",
+      "area": "设置页复制反馈",
+      "operation": "真实点击横幅 plugins.toml 的复制图标，等待提示消失",
+      "expected": "剪贴板得到横幅显示的路径；出现「已复制路径」toast（role=status，约 2.4s 自动消失）；按钮外观/aria-label 无「已复制」状态变化",
+      "actual": "剪贴板=与路径一致 path=/private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-config-LuMzEI/plugins.toml；toast=「已复制路径」 role=status live=polite；按钮 aria/class/html 未变=true；2.7s 后 toast 消失=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/07-copy-toast.png"
+      ],
+      "note": "当前 copy 反馈只有 toast，无按钮内联成功态；toast 2.4s 自动移除。",
+      "ms": 3781
+    },
+    {
+      "id": "PLG-01",
+      "area": "插件卡片",
+      "operation": "真实点击「插件与能力」摘要展开分组",
+      "expected": "分组默认折叠，点击后展开；含 核心能力 7 项 / 内容与预览 8 项 / 格式化器 11 项；核心卡片只读「始终启用」无开关",
+      "actual": "展开前 open=false; 分组=核心能力 7 项 | 内容与预览 8 项 | 格式化器 11 项; cards=26 core=7 coreLocked=true toggles=19",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/10-plugins-overview.png"
+      ],
+      "note": "",
+      "ms": 817
+    },
+    {
+      "id": "PLG-02",
+      "area": "插件卡片",
+      "operation": "真实点击「内容与预览」插件子分组，检查依赖芯片",
+      "expected": "8 张扩展卡片；ext-highlight 依赖「源码查看 (ext-source)」；ext-export 依赖 Markdown 渲染 + HTML 文件处理；依赖行带 info 帮助入口",
+      "actual": "open=true cards=8；ext-highlight deps=「依赖 源码查看 ext-source」；ext-export deps=「依赖 Markdown 渲染 ext-markdown HTML 文件处理 ext-html」；无依赖卡片 deps 为空=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/11-plugin-deps.png"
+      ],
+      "note": "",
+      "ms": 1072
+    },
+    {
+      "id": "PLG-03",
+      "area": "插件卡片",
+      "operation": "真实点击「格式化器」子分组，检查未探测工具的卡片状态与说明",
+      "expected": "未探测到的 biome 卡片显示未生效/不可用原因且可展开「可执行文件路径」；Prettier 卡片显示已生效并有说明气泡",
+      "actual": "open=true cards=11；biome state=未生效 alert=「找不到可执行文件 系统无法找到 biome，请检查可执行文件路径配置。」 config=「可执行文件路径 尚未配置有效的执行路径」 pathInput=true；prettier state=已生效 infoTip=处理前端、样式与配置文件；处理 JSON/JSON5/JSONC、JavaScript/JS…",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/12-formatter-cards.png"
+      ],
+      "note": "",
+      "ms": 1128
+    },
+    {
+      "id": "PLG-04",
+      "area": "帮助气泡",
+      "operation": "真实 hover 依赖 info → 指针移入气泡 → 鼠标拖选文本 → Cmd+C → 读剪贴板 → 移出",
+      "expected": "hover 打开可选择 DOM 气泡；指针移入保持打开；可拖选全文并 Cmd+C 复制；Esc 关闭；纯 hover 移出后自动关闭（拖选后宿主获焦点时保持打开）",
+      "actual": "hover open=true visibility=visible opacity=1 aria=true role=tooltip；移入后仍开=true；拖选长度=57 与气泡全文一致=true；Cmd+C 剪贴板与选区一致=true；拖选后宿主获焦点=true active=「settings-help has-help-tip is-open」；焦点未移时移开鼠标仍开=true；Esc 后关闭=true；纯 hover 移出后关闭=true；选中片段=「语法高亮 依赖：源码查看 (ext-source)。依赖插件被关闭或不可用时，本插件会标记“缺少依赖”且不会激活。…」",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/13-dep-tooltip.png"
+      ],
+      "note": "当前行为：真实拖选文本会使气泡宿主获得焦点；焦点仍在宿主时移开鼠标不自动关闭（设计上 focusin 打开、focus 在宿主内不隐藏），Esc 或点击外部后关闭；纯 hover 移出会自动关闭。",
+      "ms": 3580
+    },
+    {
+      "id": "PLG-05",
+      "area": "帮助气泡",
+      "operation": "真实 hover Prettier 卡片 info 气泡并按下 Esc",
+      "expected": "气泡显示格式化器说明；Esc 仅关闭气泡，不破坏页面",
+      "actual": "open=true vis=visible text=「处理前端、样式与配置文件；处理 JSON/JSON5/JSONC、JavaScript/JSX、TypeScript/TSX、CSS/SCSS/Less、HTM…」；Esc 后 open=false 卡片仍在=true 分组仍展开=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/14-fmt-tooltip.png"
+      ],
+      "note": "",
+      "ms": 1126
+    },
+    {
+      "id": "PLG-06",
+      "area": "插件卡片",
+      "operation": "真实点击 ext-highlight 的插件开关两次",
+      "expected": "点击后 checkbox 取消、插件组摘要出现「已修改 1 项」；再次点击恢复并清除脏标记（当前非格式化器开关标签固定为「启用」）",
+      "actual": "关闭后 checked=false label=「启用」（非格式化器开关标签固定「启用」） dirty=「已修改 1 项」；恢复后 checked=true label=「启用」 dirty=「」",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/15-plugin-toggle-dirty.png"
+      ],
+      "note": "当前行为：非格式化器插件的开关标签固定为「启用」，由滑块/checkbox 表达开关状态。",
+      "ms": 1806
+    },
+    {
+      "id": "F-01",
+      "area": "表单校验",
+      "operation": "展开服务组；清空端口并失焦，再真实键入 99999 失焦，然后点击「保存」",
+      "expected": "空值报「监听端口不能为空」，越界报「监听端口必须是 0–65535 的整数」；无效提交不打开弹窗、聚焦并定位到首个错误字段",
+      "actual": "清空后=「监听端口不能为空」aria-invalid=true；99999 后=「监听端口必须是 0–65535 的整数」；点保存后 err=「监听端口必须是 0–65535 的整数」 active=port 弹窗=false 字段在视口=true；恢复后 err=「」 hidden=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/16-port-error.png",
+        "qa-c/shots/17-port-error-save-blocked.png"
+      ],
+      "note": "",
+      "ms": 4764
+    },
+    {
+      "id": "F-02",
+      "area": "表单校验",
+      "operation": "展开内容与预览组；检查大小字段为数值+单位；真实键入 25Msdhjsad 失焦，再输入 1 并切换单位为 KB（headless 原生下拉用 DOM change）",
+      "expected": "大小字段拆为数值输入+B/K/M/G 单位；非法文本失焦显示「预览上限必须是 0 或正整数」；合法输入后 hidden max_preview 同步为 1K，摘要出现「已修改 1 项」",
+      "actual": "结构：type=text inputmode=numeric units=B,K,M,G hidden=true；非法=「预览上限必须是 0 或正整数」 invalid=true；输入 1 后 active=max_preview_unit unit=M；DOM change 回退 后 unit=K hidden=1K；dirty=「已修改 1 项」",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/18-size-error.png",
+        "qa-c/shots/19-size-valid.png"
+      ],
+      "note": "单位切换方式：DOM change 回退",
+      "ms": 3759
+    },
+    {
+      "id": "F-03",
+      "area": "表单校验",
+      "operation": "把设置页端口填成当前监听端口并失焦，然后点击「保存」，再清空设置页端口",
+      "expected": "失焦时交叉冲突不报；提交时整体校验报「设置页端口不能与监听端口相同」并聚焦该字段、不打开弹窗；清空后错误清除",
+      "actual": "失焦时=「」；点保存后=「设置页端口不能与监听端口相同」 active=settings_port 弹窗=false 字段在视口=true；清空后=「」 hidden=true invalid=false",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/20-port-conflict.png"
+      ],
+      "note": "",
+      "ms": 3016
+    },
+    {
+      "id": "F-04",
+      "area": "表单校验",
+      "operation": "展开 TLS 与诊断组；填入相对证书路径并失焦，再清空；检查未配置 TLS 时无移除勾选",
+      "expected": "相对路径报「TLS 路径必须是服务器上的绝对路径」；清空后错误消失；HTTP 状态无 tls_clear",
+      "actual": "初始 tls_clear=false 当前监听提示=「当前监听：HTTP。未配置 TLS。」；相对路径=「TLS 路径必须是服务器上的绝对路径」 invalid=true；清空后=「」 hidden=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/21-tls-path-error.png"
+      ],
+      "note": "",
+      "ms": 2782
+    },
+    {
+      "id": "LINK-06",
+      "area": "设置页一次性链接",
+      "operation": "重新运行 mirador settings-link 生成新链接，然后打开旧链接并刷新旧设置页",
+      "expected": "旧链接立即失效；旧设置页会话失效并显示失效提示；新链接可进入设置页",
+      "actual": "新链接≠旧链接=true；旧链接 HTTP=404 hasInvalidMsg=true；刷新旧页 ended=true form=false；新链接 h1=设置 form=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/22-old-session-ended.png",
+        "qa-c/shots/23-regenerated-link.png"
+      ],
+      "note": "",
+      "ms": 1010
+    },
+    {
+      "id": "LINK-07",
+      "area": "设置页一次性链接",
+      "operation": "把临时实例链接文件改为已过期（expires_unix=1），刷新设置页并打开原链接",
+      "expected": "已过期的链接与会话均失效：设置页显示失效提示；再打开链接显示「设置链接无效或已过期」",
+      "actual": "刷新设置页 ended=true form=false text=「设置 设置会话已失效或服务已重启，请重新运行 mirador settings-link <新运行码> 生成新链接。」；打开过期链接 HTTP=404 hasInvalid=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/24-expired-session.png"
+      ],
+      "note": "",
+      "ms": 933
+    },
+    {
+      "id": "LINK-08",
+      "area": "设置页一次性链接",
+      "operation": "用不存在的运行码运行 mirador settings-link",
+      "expected": "命令非 0 退出并给出中文「找不到运行码」提示，不打印可用链接",
+      "actual": "exit=1; output=「Error: 找不到运行码为 zzzz9999 的运行中实例；可用 mirador instances 查看当前实例」",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/evidence/misc-evidence.txt"
+      ],
+      "note": "",
+      "ms": 4
+    }
+  ]
+}
