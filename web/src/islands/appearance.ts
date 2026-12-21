@@ -1,50 +1,30 @@
-import { readPref, savePref } from '../utils';
+import {
+  applyPalette,
+  applyThemeMode,
+  isPalette,
+  isThemeMode,
+  paletteLabel,
+  readPalette,
+  readThemeMode,
+  savePalette,
+  saveThemeMode,
+  type ThemeMode,
+} from '../theme';
 
-type ThemeMode = 'system' | 'light' | 'dark';
-type Palette = 'fog' | 'moss' | 'tide' | 'clay' | 'dusk' | 'rose';
-
-const palettes: Palette[] = ['fog', 'moss', 'tide', 'clay', 'dusk', 'rose'];
-const paletteLabels: Record<Palette, string> = {
-  fog: '雾蓝灰',
-  moss: '苔绿',
-  tide: '潮蓝',
-  clay: '暖陶',
-  dusk: '暮紫',
-  rose: '玫灰',
-};
-
-const modes: ThemeMode[] = ['system', 'light', 'dark'];
 const modeLabels: Record<ThemeMode, string> = {
   system: '跟随系统',
   light: '浅色',
   dark: '深色',
 };
 
-function readMode(): ThemeMode {
-  const value = readPref('mirador-theme', 'system');
-  return value === 'light' || value === 'dark' ? value : 'system';
-}
-
-function readPalette(): Palette {
-  const value = readPref('mirador-palette', 'tide') as Palette;
-  return palettes.includes(value) ? value : 'tide';
-}
-
-function applyPalette(palette: Palette, pop: HTMLElement): void {
-  const root = document.documentElement;
-  root.dataset.palette = palette;
-  for (const option of Array.from(pop.querySelectorAll<HTMLElement>('[data-palette-opt]'))) {
-    option.setAttribute('aria-checked', String(option.dataset.paletteOpt === palette));
-  }
-}
-
-function applyMode(mode: ThemeMode, pop: HTMLElement): void {
-  const root = document.documentElement;
-  root.dataset.themeMode = mode;
-  if (mode === 'system') delete root.dataset.theme;
-  else root.dataset.theme = mode;
+function syncChoices(pop: HTMLElement, mode: ThemeMode, palette: string): void {
+  applyThemeMode(mode);
+  applyPalette(palette);
   for (const option of Array.from(pop.querySelectorAll<HTMLElement>('[data-theme-opt]'))) {
     option.setAttribute('aria-checked', String(option.dataset.themeOpt === mode));
+  }
+  for (const option of Array.from(pop.querySelectorAll<HTMLElement>('[data-palette-opt]'))) {
+    option.setAttribute('aria-checked', String(option.dataset.paletteOpt === palette));
   }
 }
 
@@ -65,17 +45,17 @@ export function mountAppearance(): void {
     statusTimer = window.setTimeout(() => status.classList.remove('is-visible'), 1200);
   }
 
-  let mode = readMode();
+  let mode = readThemeMode();
   let palette = readPalette();
 
   function syncButton(): void {
-    const label = `外观：Material 3，${paletteLabels[palette]}，${modeLabels[mode]}`;
+    const paletteText = paletteLabel(palette);
+    const label = `外观：Material 3，${paletteText}，${modeLabels[mode]}`;
     button!.setAttribute('aria-label', label);
-    button!.dataset.tip = `${paletteLabels[palette]} · ${modeLabels[mode]}`;
+    button!.dataset.tip = `${paletteText} · ${modeLabels[mode]}`;
   }
 
-  applyMode(mode, pop);
-  applyPalette(palette, pop);
+  syncChoices(pop, mode, palette);
   syncButton();
 
   function setInstanceOpen(open: boolean): void {
@@ -107,24 +87,22 @@ export function mountAppearance(): void {
     const paletteOption = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-palette-opt]');
     if (paletteOption) {
       event.stopPropagation();
-      const next = paletteOption.dataset.paletteOpt as Palette;
-      if (!palettes.includes(next)) return;
+      const next = paletteOption.dataset.paletteOpt ?? '';
+      if (!isPalette(next)) return;
       palette = next;
-      savePref('mirador-palette', palette);
-      applyPalette(palette, pop);
-      announce(`色板：${paletteLabels[palette]}`);
+      savePalette(palette);
+      syncChoices(pop, mode, palette);
+      announce(`色板：${paletteLabel(palette)}`);
       syncButton();
       return;
     }
     const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-theme-opt]');
     if (!target) return;
     event.stopPropagation();
-    mode =
-      target.dataset.themeOpt === 'light' || target.dataset.themeOpt === 'dark'
-        ? target.dataset.themeOpt
-        : 'system';
-    savePref('mirador-theme', mode);
-    applyMode(mode, pop);
+    const next = target.dataset.themeOpt ?? '';
+    mode = isThemeMode(next) ? next : 'system';
+    saveThemeMode(mode);
+    syncChoices(pop, mode, palette);
     announce(`主题：${modeLabels[mode]}`);
     syncButton();
   });

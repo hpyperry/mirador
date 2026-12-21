@@ -1226,11 +1226,8 @@ pub fn build_zip(
         HIGHLIGHT_JS.to_vec(),
     );
 
-    let normalized_theme = if theme == "dark" { "dark" } else { "light" };
-    let normalized_palette = match palette {
-        "fog" | "moss" | "tide" | "clay" | "dusk" | "rose" => palette,
-        _ => "tide",
-    };
+    let normalized_theme = crate::theme::normalize_export_theme(theme);
+    let normalized_palette = crate::theme::normalize_palette(palette);
 
     for (rel, kind) in &docs {
         let pkg_path = map.get(rel).cloned().unwrap_or_else(|| rel.clone());

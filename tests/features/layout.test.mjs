@@ -177,7 +177,28 @@ export default async function run(check) {
     check.eq('dark theme applied', await page.evaluate(`document.documentElement.dataset.theme`), 'dark');
     check.eq('palette options available', await page.evaluate(`document.querySelectorAll('[data-palette-opt]').length`), 6);
     check.eq('default palette is tide', await page.evaluate(`document.documentElement.dataset.palette`), 'tide');
+    check.eq('default palette tokens live in :root for both themes', await page.evaluate(`(() => {
+      const root = document.documentElement;
+      const read = () => getComputedStyle(root).getPropertyValue('--md-sys-color-primary').trim();
+      root.dataset.theme = 'light';
+      const light = read();
+      delete root.dataset.palette;
+      const lightFallback = read();
+      root.dataset.palette = 'tide';
+      root.dataset.theme = 'dark';
+      const dark = read();
+      delete root.dataset.palette;
+      const darkFallback = read();
+      root.dataset.palette = 'tide';
+      root.dataset.theme = 'dark';
+      return light.length > 0 && light === lightFallback && dark.length > 0 && dark === darkFallback;
+    })()`), true);
     const basePrimary = await page.evaluate(`getComputedStyle(document.documentElement).getPropertyValue('--md-sys-color-primary').trim()`);
+    await page.evaluate(`document.querySelector('[data-palette-opt="fog"]').click()`);
+    const fogPrimary = await page.evaluate(`getComputedStyle(document.documentElement).getPropertyValue('--md-sys-color-primary').trim()`);
+    check.eq('fog palette has its own explicit tokens', fogPrimary.length > 0 && fogPrimary !== basePrimary, true);
+    check.eq('fog palette persists to localStorage', await page.evaluate(`localStorage.getItem('mirador-palette')`), 'fog');
+    await page.evaluate(`document.querySelector('[data-palette-opt="tide"]').click()`);
     await page.evaluate(`document.querySelector('[data-palette-opt="moss"]').click()`);
     check.eq('palette switches data attribute', await page.evaluate(`document.documentElement.dataset.palette`), 'moss');
     check.eq('palette persists to localStorage', await page.evaluate(`localStorage.getItem('mirador-palette')`), 'moss');

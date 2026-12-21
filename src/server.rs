@@ -51,6 +51,7 @@ use crate::settings_link;
 use crate::trust::{self, TrustState};
 
 mod browse;
+mod document;
 mod nav;
 mod page;
 mod search;
@@ -63,7 +64,6 @@ use page::{
     island_head_html, page_crumbs, root_name,
 };
 use search::{page_search_dir, search, search_scope_input};
-use settings_ui::font_preloads;
 pub use settings_ui::{run_settings_process, settings_app};
 use source::source_page;
 
@@ -2003,11 +2003,11 @@ async fn offline_package(
     let theme = query
         .get("theme")
         .cloned()
-        .unwrap_or_else(|| "light".to_string());
+        .unwrap_or_else(|| crate::theme::export_default_theme().to_string());
     let palette = query
         .get("palette")
         .cloned()
-        .unwrap_or_else(|| "tide".to_string());
+        .unwrap_or_else(|| crate::theme::default_palette().to_string());
     let built = match tokio::task::spawn_blocking(move || {
         crate::offline::build_zip(&root, &entry_rel, follow_links, &style, &theme, &palette)
     })
@@ -3053,7 +3053,7 @@ fn encode_path(value: &str) -> String {
         .join("/")
 }
 
-fn escape_html(value: &str) -> String {
+pub(crate) fn escape_html(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     escape_html_into(&mut out, value);
     out

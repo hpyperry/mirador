@@ -1,0 +1,18 @@
+{
+  "defaultPalette": "tide",
+  "defaultMode": "system",
+  "exportDefaultTheme": "light",
+  "modes": ["system", "light", "dark"],
+  "palettes": [
+    { "id": "tide", "label": "潮蓝" },
+    { "id": "fog", "label": "雾蓝灰" },
+    { "id": "moss", "label": "苔绿" },
+    { "id": "clay", "label": "暖陶" },
+    { "id": "dusk", "label": "暮紫" },
+    { "id": "rose", "label": "玫灰" }
+  ],
+  "storage": {
+    "theme": "mirador-theme",
+    "palette": "mirador-palette"
+  }
+}
