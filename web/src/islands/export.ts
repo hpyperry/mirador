@@ -1,4 +1,5 @@
-import { abortAfter, copyText, showToast } from '../utils';
+import { COPY_FEEDBACK_MS, copyWithFeedback, createCopyGlyph } from '../copy-feedback';
+import { abortAfter, showToast } from '../utils';
 import { bindHelpTip, createInfoGlyph, type HelpTipHandle } from '../help-tip';
 import { highlightInWorker } from '../worker-highlight';
 
@@ -413,6 +414,9 @@ function selectorMatches(selector: string, root: HTMLElement): boolean {
 function keepExportRule(selectorText: string, filter: CssFilter): boolean {
   return splitSelectorList(selectorText).some((selector) => {
     if (isRootSelector(selector)) return rootSelectorAllowed(selector, filter);
+    // Copy feedback rules describe states that do not exist in the static
+    // template yet; keep them so the inline copy script can animate.
+    if (selector.includes('[data-copy-state')) return true;
     return selectorMatches(selector, filter.root);
   });
 }
@@ -543,13 +547,13 @@ const EXPORT_COPY_SCRIPT = `<script>(function () {
     var svg = button.querySelector('svg');
     if (!svg) return;
     while (svg.firstChild) svg.removeChild(svg.firstChild);
-    if (state === 'done') {
+    if (state === 'copied') {
       var check = document.createElementNS(NS, 'path');
       check.setAttribute('d', 'M20 6 9 17l-5-5');
       svg.appendChild(check);
       return;
     }
-    if (state === 'fail') {
+    if (state === 'failed') {
       var cross = document.createElementNS(NS, 'path');
       cross.setAttribute('d', 'M4 4l16 16M20 4 4 20');
       svg.appendChild(cross);
@@ -568,14 +572,17 @@ const EXPORT_COPY_SCRIPT = `<script>(function () {
   }
   function setState(button, state) {
     var label = button.querySelector('.copy-label');
-    if (label) label.textContent = state === 'done' ? '已复制' : state === 'fail' ? '复制失败' : '复制';
+    button.setAttribute('data-copy-state', state);
+    if (label) label.textContent = state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制';
+    if (!button.__miradorCopyAria) button.__miradorCopyAria = button.getAttribute('aria-label') || '复制代码';
+    button.setAttribute('aria-label', state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : button.__miradorCopyAria);
     setIcon(button, state);
     if (button.__miradorCopyTimer) window.clearTimeout(button.__miradorCopyTimer);
     if (state === 'idle') {
       button.__miradorCopyTimer = 0;
       return;
     }
-    button.__miradorCopyTimer = window.setTimeout(function () { setState(button, 'idle'); }, 1200);
+    button.__miradorCopyTimer = window.setTimeout(function () { setState(button, 'idle'); }, ${COPY_FEEDBACK_MS});
   }
   document.addEventListener('click', function (event) {
     var target = event.target;
@@ -586,7 +593,7 @@ const EXPORT_COPY_SCRIPT = `<script>(function () {
     if (!code) return;
     event.preventDefault();
     var text = code.textContent || '';
-    copyText(text).then(function () { setState(button, 'done'); }, function () { setState(button, 'fail'); });
+    copyText(text).then(function () { setState(button, 'copied'); }, function () { setState(button, 'failed'); });
   });
 })();</script>`;
 
@@ -626,6 +633,7 @@ function prepareCodeBlocks(root: HTMLElement): void {
     button.className = 'copy-btn';
     button.type = 'button';
     button.setAttribute('aria-label', '复制代码');
+    button.setAttribute('aria-live', 'polite');
     button.innerHTML = `${COPY_ICON}<span class="copy-label">复制</span>`;
     bar.textContent = '';
     bar.append(lang, button);
@@ -1739,6 +1747,24 @@ function exportIssuesMessage(
   };
 }
 
+function feedbackCopyButton(report: ExportIssueReport): HTMLButtonElement {
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'action export-confirm-copy';
+  copy.id = 'export-confirm-copy';
+  copy.setAttribute('aria-label', '复制反馈信息');
+  const copyLabel = document.createElement('span');
+  copyLabel.className = 'copy-label';
+  copyLabel.textContent = '复制反馈信息';
+  copy.append(createCopyGlyph(), copyLabel);
+  copy.addEventListener('click', () => {
+    void copyWithFeedback(copy, report.feedback, {
+      onError: () => showToast('复制失败，请重试'),
+    });
+  });
+  return copy;
+}
+
 function confirmPartialExport(report: ExportIssueReport): Promise<boolean> {
   return new Promise((resolve) => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -1826,20 +1852,7 @@ function confirmPartialExport(report: ExportIssueReport): Promise<boolean> {
     confirm.className = 'action primary';
     confirm.id = 'export-confirm-continue';
     confirm.textContent = '继续导出';
-    if (report.groups.length > 0) {
-      const copy = document.createElement('button');
-      copy.type = 'button';
-      copy.className = 'action export-confirm-copy';
-      copy.id = 'export-confirm-copy';
-      copy.textContent = '复制反馈信息';
-      copy.addEventListener('click', () => {
-        void copyText(report.feedback).then(
-          () => showToast('已复制反馈信息'),
-          () => showToast('复制失败，请重试'),
-        );
-      });
-      actions.appendChild(copy);
-    }
+    if (report.groups.length > 0) actions.appendChild(feedbackCopyButton(report));
     actions.append(cancel, confirm);
     if (report.groups.length > 0) dialog.classList.add('has-details');
     dialog.append(title, text);

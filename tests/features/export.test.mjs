@@ -15,6 +15,7 @@ export default async function run(check) {
   const tempDir = await mkdtemp(join(tmpdir(), 'mirador-export-test-'));
   try {
     const page = await browser.openPage();
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     const installCapture = async (target = page) => {
       await target.evaluate(`(() => {
         if (!window.__origCreateObjectURL) {
@@ -173,6 +174,9 @@ export default async function run(check) {
     await page.goto(`file://${exportedDocPath}`);
     await page.evaluate(`document.execCommand = () => { window.__copyCalled = true; return true; }; document.querySelector('.copy-btn')?.click();`);
     check.eq('exported copy button updates label', await page.waitFor(`document.querySelector('.copy-label')?.textContent === '已复制'`, 1500), true);
+    check.eq('exported copy button uses copied state and check path', await page.evaluate(`(() => { const b = document.querySelector('.copy-btn'); return b?.dataset.copyState === 'copied' && b.querySelector('svg path')?.getAttribute('d') === 'M20 6 9 17l-5-5' && b.getAttribute('aria-label') === '已复制'; })()`), true);
+    check.includes('exported copy button runs pop animation', await page.evaluate(`getComputedStyle(document.querySelector('.copy-btn svg')).animationName`), 'copy-feedback-pop');
+    check.eq('exported copy button returns to idle after delay', await page.waitFor(`(() => { const b = document.querySelector('.copy-btn'); return b?.dataset.copyState === 'idle' && b.querySelector('svg rect') !== null && b.querySelector('.copy-label')?.textContent === '复制' && b.getAttribute('aria-label') === '复制代码'; })()`, 4500), true);
 
     // F-113: raw HTML behavior survives standalone export.
     await page.goto(`${server.url}/raw.md`);
@@ -255,6 +259,7 @@ export default async function run(check) {
         return { before, hovered, staysOpenOnTip, hiddenAfterLeave, selectedMatches: selectedText === tip.textContent, selectedLength: selectedText.length, hasInfoGlyph: host.querySelector('.icon.material-symbols-rounded')?.getAttribute('data-icon') === 'info', clickOpen, clickClosed, escaped };
       })()`);
       let feedback = null;
+      let feedbackRestored = null;
       if (probeCopy) {
         feedback = await warnPage.evaluate(`(async () => {
           window.__miradorCopied = '';
@@ -266,8 +271,19 @@ export default async function run(check) {
           } catch { /* use the real clipboard if it cannot be replaced */ }
           document.getElementById('export-confirm-copy')?.click();
           await new Promise((resolve) => setTimeout(resolve, 40));
-          return { copied: window.__miradorCopied || '', toast: document.getElementById('mirador-toast')?.textContent || '', toastZ: getComputedStyle(document.getElementById('mirador-toast')).zIndex };
+          const toast = document.getElementById('mirador-toast');
+          const button = document.getElementById('export-confirm-copy');
+          return {
+            copied: window.__miradorCopied || '',
+            toast: toast?.textContent || '',
+            toastZ: toast ? getComputedStyle(toast).zIndex : '',
+            state: button?.dataset.copyState || '',
+            icon: button?.querySelector('.icon')?.dataset.icon || '',
+            label: button?.querySelector('.copy-label')?.textContent || '',
+            aria: button?.getAttribute('aria-label') || '',
+          };
         })()`);
+        feedbackRestored = await warnPage.waitFor(`(() => { const b = document.getElementById('export-confirm-copy'); return b?.dataset.copyState === 'idle' && b.querySelector('.icon')?.dataset.icon === 'content_copy' && b.querySelector('.copy-label')?.textContent === '复制反馈信息' && b.getAttribute('aria-label') === '复制反馈信息'; })()`, 4500);
       }
       const capturesBefore = await warnPage.evaluate(`window.__captures.length`);
       const progressHidden = await warnPage.evaluate(`document.querySelector('.export-progress') === null`);
@@ -284,7 +300,7 @@ export default async function run(check) {
       if (decision === 'confirm') output = await waitCapture(warnPage, 10000);
       const capturesAfter = await warnPage.evaluate(`window.__captures.length`);
       const toast = await warnPage.evaluate(`document.getElementById('mirador-toast')?.textContent || ''`);
-      return { dialogShown, message, title, detailsText, groupLabels, pathsCount, info, feedback, capturesBefore, progressHidden, focused, dialogClosed, output, capturesAfter, toast };
+      return { dialogShown, message, title, detailsText, groupLabels, pathsCount, info, feedback, feedbackRestored, capturesBefore, progressHidden, focused, dialogClosed, output, capturesAfter, toast };
     };
     const mediaCancel = await attemptSingleFrom(`${server.url}/media.md`, 'cancel');
     check.eq('partial export opens confirmation dialog before download', mediaCancel.dialogShown && mediaCancel.title === '部分内容未内嵌', true);
@@ -370,10 +386,14 @@ export default async function run(check) {
     check.includes('broken link feedback includes missing path', brokenPage.feedback?.copied || '', '/missing-a.md');
     check.includes('broken link feedback states cause and advice', brokenPage.feedback?.copied || '', '原因：导出时需要读取该链接指向的文档');
     check.includes('broken link feedback includes diagnostic code', brokenPage.feedback?.copied || '', '诊断信息：HTTP 404');
-    check.includes('broken link copy feedback shows toast', brokenPage.feedback?.toast || '', '已复制反馈信息');
+    check.eq('broken link copy feedback enters copied state', brokenPage.feedback?.state, 'copied');
+    check.eq('broken link copy feedback swaps to check icon', brokenPage.feedback?.icon, 'check');
+    check.eq('broken link copy feedback updates label', brokenPage.feedback?.label, '已复制');
+    check.eq('broken link copy feedback updates aria label', brokenPage.feedback?.aria, '已复制');
+    check.eq('broken link copy feedback shows no success toast', brokenPage.feedback?.toast, '');
+    check.eq('broken link copy feedback returns to idle after delay', brokenPage.feedbackRestored, true);
     check.eq('broken link click pins then closes tooltip', brokenPage.info?.clickOpen === true && brokenPage.info?.clickClosed === true, true);
     check.eq('broken link Escape closes tooltip without closing dialog', brokenPage.info?.escaped, true);
-    check.eq('copy feedback toast sits above the dialog overlay', brokenPage.feedback?.toastZ, '130');
     await warnPage.goto(`${server.url}/doc.md`);
     await warnPage.evaluate(`(() => {
       window.__realFetch = window.fetch.bind(window);
@@ -427,6 +447,20 @@ export default async function run(check) {
       check.includes('offline package writes selected palette', indexHtml, 'data-palette="rose"');
       check.includes('offline package embeds marked content', indexHtml, 'Export Doc');
       check.includes('offline package rewrites relative link', indexHtml, 'guide.md.html');
+      const offlineDir = join(tempDir, 'offline-package');
+      spawnSync('unzip', ['-q', zipPath, '-d', offlineDir]);
+      const offlinePage = await browser.openPage();
+      try {
+        await offlinePage.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+        await offlinePage.goto(`file://${join(offlineDir, 'index.html')}`);
+        await offlinePage.waitFor(`document.querySelector('.copy-btn') !== null`, 5000);
+        await offlinePage.evaluate(`document.execCommand = () => true; document.querySelector('.copy-btn').click();`);
+        check.eq('offline package copy enters copied state with check icon', await offlinePage.waitFor(`(() => { const b = document.querySelector('.copy-btn'); return b?.dataset.copyState === 'copied' && b.querySelector('svg path')?.getAttribute('d') === 'M20 6 9 17l-5-5' && b.querySelector('.copy-label')?.textContent === '已复制' && b.getAttribute('aria-label') === '已复制'; })()`, 2000), true);
+        check.includes('offline package copy runs pop animation', await offlinePage.evaluate(`getComputedStyle(document.querySelector('.copy-btn svg')).animationName`), 'copy-feedback-pop');
+        check.eq('offline package copy returns to idle after delay', await offlinePage.waitFor(`(() => { const b = document.querySelector('.copy-btn'); return b?.dataset.copyState === 'idle' && b.querySelector('svg rect') !== null && b.querySelector('.copy-label')?.textContent === '复制' && b.getAttribute('aria-label') === '复制代码'; })()`, 4500), true);
+      } finally {
+        await offlinePage.close();
+      }
     }
 
     // F-119: safe mode disables the offline option in the export menu.

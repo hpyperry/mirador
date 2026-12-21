@@ -4,7 +4,8 @@
  * keeps the session, and session expiry/restart replaces the form with a
  * clear locked message instead of silently dropping edits into a 404.
  */
-import { copyText, showToast } from '../utils';
+import { copyWithFeedback } from '../copy-feedback';
+import { showToast } from '../utils';
 import { enableHelpTips } from '../help-tip';
 
 type NavigationLike = {
@@ -762,9 +763,7 @@ export function mountSettings(): void {
       const target = document.querySelector<HTMLElement>(button.dataset.copyConfig || '');
       const text = target?.textContent?.trim() || '';
       if (!text) return;
-      void copyText(text)
-        .then(() => showToast('已复制路径'))
-        .catch(() => showToast('复制失败'));
+      void copyWithFeedback(button, text, { onError: () => showToast('复制失败') });
     });
   });
   document.querySelectorAll<HTMLInputElement>('.path-picker-file').forEach((input) => {

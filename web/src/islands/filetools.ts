@@ -1,4 +1,5 @@
-import { copyText, showToast } from '../utils';
+import { copyWithFeedback } from '../copy-feedback';
+import { showToast } from '../utils';
 import { saveReturnTarget } from '../return-position';
 
 /**
@@ -52,33 +53,19 @@ function decodeCopiedBytes(buffer: ArrayBuffer, charset: string): string {
 
 function mountCopy(button: HTMLElement | null): void {
   if (!button) return;
-  let timer = 0;
   button.addEventListener('click', () => {
-    if (button.classList.contains('is-busy')) return;
-    button.classList.add('is-busy');
-    button.dataset.tip = '读取中…';
-    void (async () => {
-      try {
-        const res = await fetch(`${location.pathname}?download=1`, {
-          credentials: 'same-origin',
-        });
-        if (!res.ok) throw new Error(`status ${res.status}`);
-        const charset = headerCharset(res) || button.dataset.charset || 'utf-8';
-        const buffer = await res.arrayBuffer();
-        await copyText(decodeCopiedBytes(buffer, charset));
-        button.classList.add('is-done');
-        button.dataset.tip = '已复制';
-      } catch {
-        button.dataset.tip = '复制失败';
-        showToast('复制失败：请允许剪贴板权限，或使用下载');
-      }
-      button.classList.remove('is-busy');
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        button.classList.remove('is-done');
-        button.dataset.tip = '复制';
-      }, 1500);
-    })();
+    void copyWithFeedback(button, async () => {
+      const res = await fetch(`${location.pathname}?download=1`, {
+        credentials: 'same-origin',
+      });
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      const charset = headerCharset(res) || button.dataset.charset || 'utf-8';
+      const buffer = await res.arrayBuffer();
+      return decodeCopiedBytes(buffer, charset);
+    }, {
+      busyLabel: '读取中…',
+      onError: () => showToast('复制失败：请允许剪贴板权限，或使用下载'),
+    });
   });
 }
 

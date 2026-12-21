@@ -2,13 +2,13 @@
   "files": {
     "src/archive.rs": 1229,
     "src/instance.rs": 1051,
-    "src/offline.rs": 1563,
+    "src/offline.rs": 1599,
     "src/plugin.rs": 1876,
     "src/server.rs": 6742,
     "src/server/page.rs": 1026,
     "src/server/settings_ui.rs": 3083,
-    "web/src/islands/export.ts": 2430,
-    "web/src/styles/app.css": 4959
+    "web/src/islands/export.ts": 2443,
+    "web/src/styles/app.css": 4980
   },
   "functions": {
     "src/main.rs::main": 173,
@@ -28,12 +28,11 @@
     "src/server/source.rs::source_page": 271,
     "web/src/islands/cardscroll.ts::mountCardScrollbar": 203,
     "web/src/islands/export.ts::buildStandaloneHtml": 176,
-    "web/src/islands/export.ts::confirmPartialExport": 151,
     "web/src/islands/export.ts::mountExport": 230,
     "web/src/islands/media.tsx::MediaViewer": 579,
     "web/src/islands/minimap.ts::mountMinimap": 482,
     "web/src/islands/nav.tsx::NavApp": 244,
-    "web/src/islands/settings.ts::mountSettings": 767,
+    "web/src/islands/settings.ts::mountSettings": 765,
     "web/src/islands/source.ts::mountSource": 191,
     "web/src/islands/toc.tsx::Toc": 242
   }

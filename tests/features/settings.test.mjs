@@ -378,6 +378,15 @@ export default async function run(check) {
         getComputedStyle(tip).visibility === 'visible' &&
         selected === (help.getAttribute('data-tip') || '');
     })()`), true);
+    await page.evaluate(`(() => {
+      window.__copiedSettingsPath = '';
+      window.__settingsCopyAria = document.querySelector('[data-copy-config]').getAttribute('aria-label');
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__copiedSettingsPath = text; } } });
+      document.querySelector('[data-copy-config]').click();
+    })()`);
+    check.eq('settings path copy enters copied state', await page.waitFor(`(() => { const b = document.querySelector('[data-copy-config]'); return b?.dataset.copyState === 'copied' && b.querySelector('.icon')?.dataset.icon === 'check' && b.getAttribute('aria-label') === '已复制' && b.getAttribute('title') === '已复制'; })()`, 2000), true);
+    check.eq('settings path copy writes path to clipboard', await page.evaluate(`Boolean(window.__copiedSettingsPath)`), true);
+    check.eq('settings path copy returns to idle after feedback delay', await page.waitFor(`(() => { const b = document.querySelector('[data-copy-config]'); return b?.dataset.copyState === 'idle' && b.querySelector('.icon')?.dataset.icon === 'content_copy' && b.getAttribute('aria-label') === window.__settingsCopyAria && b.getAttribute('title') === window.__settingsCopyAria; })()`, 4500), true);
     check.eq('settings page expands to a scrollable document', await page.evaluate(`document.documentElement.scrollHeight > innerHeight + 100`), true);
     await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 700, y: 500, deltaX: 0, deltaY: 500 });
     await sleep(250);

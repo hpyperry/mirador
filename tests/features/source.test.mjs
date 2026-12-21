@@ -12,6 +12,15 @@ export default async function run(check) {
     check.eq('line anchor present', await page.evaluate(`document.getElementById('L3') !== null`), true);
     check.eq('line numbers rendered', await page.evaluate(`document.querySelectorAll('.gutter a').length >= 8`), true);
     check.eq('highlight.js colors source', await page.waitFor(`document.querySelectorAll('code.hljs span').length > 0`, 4000), true);
+    await page.waitFor(`document.getElementById('copy-file') !== null`, 2000);
+    await page.evaluate(`(() => {
+      window.__copiedSource = '';
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__copiedSource = text; } } });
+      document.getElementById('copy-file').click();
+    })()`);
+    check.eq('file copy action enters copied state', await page.waitFor(`(() => { const b = document.getElementById('copy-file'); return b?.dataset.copyState === 'copied' && b.querySelector('.icon')?.dataset.icon === 'check' && b.querySelector('span:not(.icon)')?.textContent === '已复制' && b.getAttribute('aria-label') === '已复制' && b.dataset.tip === '已复制'; })()`, 3000), true);
+    check.includes('file copy action copies decoded source', await page.evaluate(`window.__copiedSource || ''`), 'pub fn add');
+    check.eq('file copy action returns to idle after feedback delay', await page.waitFor(`(() => { const b = document.getElementById('copy-file'); return b?.dataset.copyState === 'idle' && b.querySelector('.icon')?.dataset.icon === 'content_copy' && b.querySelector('span:not(.icon)')?.textContent === '复制' && b.getAttribute('aria-label') === '复制全文' && b.dataset.tip === '复制'; })()`, 4500), true);
     await page.evaluate(`document.getElementById('find-open')?.click()`);
     check.eq('find panel opens', await page.waitFor(`document.getElementById('find-panel')?.hidden === false`, 2000), true);
     await page.evaluate(`(() => { const i = document.getElementById('find-input'); i.value = 'add'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
