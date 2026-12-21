@@ -7,7 +7,7 @@
 | 项 | 值 |
 |---|---|
 | 日期 | 2026-12-21 |
-| 分支 | `fix/atomic-settings-save` |
+| 分支 | `fix/export-issue-details` |
 | 平台 | macOS arm64 |
 | Rust / Node | rustc 1.96.0 / Node v22.22.3 |
 | 浏览器 | Google Chrome 159（headless） |
@@ -29,7 +29,7 @@ bash tests/smoke-artifact.sh target/release/mirador
 ```
 
 - `cargo test`：170 单元 + 138 渲染兼容 + 32 golden 语料通过。
-- 模块 feature 测试：15 个模块，929 项断言通过（`markdown` 13、`directory` 41、`search` 16、`source` 112、`encoding` 9、`layout` 55、`navigation` 15、`html` 20、`archives` 19、`media` 16、`export` 75、`security` 21、`settings` 395、`plugins` 119、`baseline` 3）。
+- 模块 feature 测试：15 个模块，976 项断言通过（`markdown` 13、`directory` 41、`search` 16、`source` 112、`encoding` 9、`layout` 55、`navigation` 15、`html` 20、`archives` 19、`media` 16、`export` 115、`security` 21、`settings` 396、`plugins` 125、`baseline` 3）。
 - 文档链接、CSS/JS 基线、TTY Trust、源码页性能 4 项预算、artifact 冒烟 7 项通过。
 - 全量命令：`bash tests/run-all.sh` → `ALL LOCAL CHECKS PASSED`。
 - 独立探针复测（2026-12-20 记录，本轮未重跑）：`format-probe.mjs` 33 个格式化夹具（含 `Sample.java`）通过；`baseline-probe.mjs --profile=111` 通过；`visual-walkthrough.mjs` 34/34 通过。
@@ -37,6 +37,7 @@ bash tests/smoke-artifact.sh target/release/mirador
 
 ## 说明
 
+- 本轮改动（issue #165）：单文件导出确认弹窗按链接失败原因分组并列出路径；404、超时、解析失败与页数/深度/大小上限分别说明，并在触发上限时显示对应设置项与当前值；导出弹窗与设置页的问号统一为 Material info 触发 + 可选中复制的真实 DOM 气泡（悬停/聚焦可打开，鼠标可移入气泡）。新增 `tests/fixtures/export/root/missing-links.md`；本轮新增 47 条 feature 断言（`export` 75 → 115、`settings` 395 → 396、`plugins` 119 → 125）；含非链接资源预算提示、帮助气泡清理/固定/关闭与点击固定断言。
 - 本轮改动（issues #159 / #163）：设置保存先完成 plugins revision 校验与准备再写 settings/trust，失败不再留下半保存状态；命令行覆盖以「profile 保存值 → 内置默认值」为基线，与默认值相同的显式参数不再标记，确认弹窗共用同一基线。新增 2 个 Rust 单测与 7 条 settings feature 断言（`settings` 388 → 395）。
 - 多实例整体回归已由 `settings` 模块覆盖：同一根目录多个临时实例共存且不创建 `instances/` 目录、临时实例通过保存弹窗命名并升格为 profile（重名/格式在弹窗内预检并在服务端兜底重开弹窗，不展开设置分组）、并发创建/目录与权限失败、共享 profile 多实例并发保存、TLS 升格路径改写、10 分钟内可重复打开的设置链接与会话绑定、保存保留链接/保存并重启撤销链接、主服务不监听设置页端口、`settings-link` 按需启动独立设置进程、带 profile 时显式命令行参数覆盖 profile 字段并在设置页标记原值/触发保存二次确认、保存把当前生效值（含命令行覆盖与页面修改）写入 profile 并清除覆盖标记、保存并重启立即失效且只带 profile 重执行（继承工作目录与环境变量）、服务端渲染保存状态且 URL 无查询标记（保存提示位于摘要卡上方）、HTML 第二 origin 端口冲突与占用预检先于 TLS 写入、`instances` 列表与 `settings-link` 按运行码定位、同一浏览器双标签页设置 Cookie 隔离、全局插件保存版本冲突、Trust 双根目录合并、A 实例重启时 B 实例继续服务和会话保持、陈旧运行文件与暂存目录清理；设计见 ADR 0050/0051。
 - 模块级测试的夹具与断言以 `tests/fixtures/README.md` 与各模块 README 为准；旧日期报告和旧合并探针已移除。

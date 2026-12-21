@@ -197,7 +197,7 @@ export default async function run(check) {
     const warnPage = await browser.openPage();
     await warnPage.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await warnPage.setViewport(1440, 900);
-    const attemptSingleFrom = async (url, decision) => {
+    const attemptSingleFrom = async (url, decision, probeCopy = false) => {
       await warnPage.goto(url);
       await warnPage.evaluate(`document.getElementById('mirador-toast')?.remove()`);
       await installCapture(warnPage);
@@ -207,6 +207,68 @@ export default async function run(check) {
       const dialogShown = await warnPage.waitFor(`document.querySelector('.export-confirm') !== null`, 10000);
       const message = await warnPage.evaluate(`document.querySelector('.export-confirm-message')?.textContent || ''`);
       const title = await warnPage.evaluate(`document.querySelector('.export-confirm-title')?.textContent || ''`);
+      const detailsText = await warnPage.evaluate(`document.getElementById('export-confirm-groups')?.textContent || ''`);
+      const groupLabels = await warnPage.evaluate(`Array.from(document.querySelectorAll('.export-confirm-group-title')).map((node) => node.textContent || '').join('|')`);
+      const pathsCount = await warnPage.evaluate(`document.querySelectorAll('.export-confirm-paths li').length`);
+      const info = await warnPage.evaluate(`(async () => {
+        const host = document.querySelector('.export-confirm-info');
+        if (!host) return null;
+        const tip = host.querySelector('.help-tip');
+        if (!tip) return null;
+        const before = { open: host.classList.contains('is-open'), visible: getComputedStyle(tip).visibility };
+        const hostRectBefore = host.getBoundingClientRect();
+        host.dispatchEvent(new MouseEvent('mouseenter'));
+        await new Promise((resolve) => setTimeout(resolve, 160));
+        const panelRect = tip.getBoundingClientRect();
+        const midpointX = (panelRect.left + panelRect.right) / 2;
+        const topHit = document.elementFromPoint(midpointX, panelRect.top + 2);
+        const bottomHit = document.elementFromPoint(midpointX, panelRect.bottom - 2);
+        const hovered = {
+          open: host.classList.contains('is-open'),
+          visible: getComputedStyle(tip).visibility === 'visible',
+          text: tip.textContent || '',
+          clipped: panelRect.top < 0 || panelRect.bottom > innerHeight || panelRect.left < 0 || panelRect.right > innerWidth,
+          unobscured: Boolean(topHit && (topHit === tip || tip.contains(topHit)) && bottomHit && (bottomHit === tip || tip.contains(bottomHit))),
+          hostMoved: Math.abs(host.getBoundingClientRect().top - hostRectBefore.top) > 0.5,
+        };
+        const range = document.createRange();
+        range.selectNodeContents(tip);
+        const selection = getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        const selectedText = selection.toString();
+        selection.removeAllRanges();
+        host.dispatchEvent(new MouseEvent('mouseleave'));
+        tip.dispatchEvent(new MouseEvent('mouseenter'));
+        await new Promise((resolve) => setTimeout(resolve, 220));
+        const staysOpenOnTip = host.classList.contains('is-open');
+        tip.dispatchEvent(new MouseEvent('mouseleave'));
+        await new Promise((resolve) => setTimeout(resolve, 220));
+        const hiddenAfterLeave = !host.classList.contains('is-open');
+        host.click();
+        const clickOpen = host.classList.contains('is-open');
+        host.click();
+        const clickClosed = !host.classList.contains('is-open');
+        host.click();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        const escaped = !host.classList.contains('is-open') && document.querySelector('.export-confirm') !== null;
+        return { before, hovered, staysOpenOnTip, hiddenAfterLeave, selectedMatches: selectedText === tip.textContent, selectedLength: selectedText.length, hasInfoGlyph: host.querySelector('.icon.material-symbols-rounded')?.getAttribute('data-icon') === 'info', clickOpen, clickClosed, escaped };
+      })()`);
+      let feedback = null;
+      if (probeCopy) {
+        feedback = await warnPage.evaluate(`(async () => {
+          window.__miradorCopied = '';
+          try {
+            Object.defineProperty(navigator, 'clipboard', {
+              configurable: true,
+              value: { writeText: async (text) => { window.__miradorCopied = text; } },
+            });
+          } catch { /* use the real clipboard if it cannot be replaced */ }
+          document.getElementById('export-confirm-copy')?.click();
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          return { copied: window.__miradorCopied || '', toast: document.getElementById('mirador-toast')?.textContent || '', toastZ: getComputedStyle(document.getElementById('mirador-toast')).zIndex };
+        })()`);
+      }
       const capturesBefore = await warnPage.evaluate(`window.__captures.length`);
       const progressHidden = await warnPage.evaluate(`document.querySelector('.export-progress') === null`);
       const focused = await warnPage.evaluate(`document.activeElement?.id`);
@@ -222,7 +284,7 @@ export default async function run(check) {
       if (decision === 'confirm') output = await waitCapture(warnPage, 10000);
       const capturesAfter = await warnPage.evaluate(`window.__captures.length`);
       const toast = await warnPage.evaluate(`document.getElementById('mirador-toast')?.textContent || ''`);
-      return { dialogShown, message, title, capturesBefore, progressHidden, focused, dialogClosed, output, capturesAfter, toast };
+      return { dialogShown, message, title, detailsText, groupLabels, pathsCount, info, feedback, capturesBefore, progressHidden, focused, dialogClosed, output, capturesAfter, toast };
     };
     const mediaCancel = await attemptSingleFrom(`${server.url}/media.md`, 'cancel');
     check.eq('partial export opens confirmation dialog before download', mediaCancel.dialogShown && mediaCancel.title === '部分内容未内嵌', true);
@@ -253,6 +315,11 @@ export default async function run(check) {
       check.eq('page limit confirmation blocks until confirmed', pageLimit.capturesBefore === 0 && Boolean(pageLimit.output && pageLimit.output.name.endsWith('.html')), true);
       check.includes('page limit dialog names linked docs', pageLimit.message, '篇链接文档未内嵌');
       check.includes('page limit dialog states limit reason', pageLimit.message, '超过链接文档页数或深度限制');
+      check.includes('page limit details name page setting', pageLimit.detailsText, '导出最大页数：当前 1');
+      check.includes('page limit details keep group label', pageLimit.detailsText, '超过单文件页数上限');
+      check.includes('page limit details show each skipped path', pageLimit.detailsText, '/sub/child.md');
+      check.includes('page limit tooltip explains the cap', pageLimit.info?.hovered.text || '', '最多内嵌指定数量的链接文档');
+      check.includes('page limit tooltip names the setting', pageLimit.info?.hovered.text || '', '导出最大页数');
     } finally {
       await pagesServer.stop();
     }
@@ -266,9 +333,47 @@ export default async function run(check) {
       check.eq('budget limit confirmation still allows export after confirm', budgetLimit.capturesBefore === 0 && Boolean(budgetLimit.output && budgetLimit.output.name.endsWith('.html')), true);
       check.includes('budget limit dialog names missing items', budgetLimit.message, '未内嵌');
       check.includes('budget limit dialog states size reason', budgetLimit.message, '超出导出大小上限');
+      check.includes('budget limit details name byte setting', budgetLimit.detailsText, '导出资源上限：当前 1 B');
+      check.eq('budget limit details list skipped paths', budgetLimit.pathsCount > 0, true);
+      const imageBudget = await attemptSingleFrom(`${budgetServer.url}/image-only.md`, 'cancel');
+      check.includes('image-only budget dialog names byte setting', imageBudget.detailsText, '导出资源上限：当前 1 B');
+      check.eq('image-only budget dialog adds a limit group', imageBudget.groupLabels, '部分资源超出导出资源上限');
+      check.includes('image-only budget dialog explains missing resources', imageBudget.detailsText, '部分图片、样式表、脚本或音视频资源超出导出资源上限');
     } finally {
       await budgetServer.stop();
     }
+
+    const brokenPage = await attemptSingleFrom(`${server.url}/missing-links.md`, 'cancel', true);
+    check.eq('broken link export opens the details dialog', brokenPage.dialogShown, true);
+    check.includes('broken link dialog still counts linked docs', brokenPage.message, '2 篇链接文档未内嵌');
+    check.includes('broken link details name HTTP status group', brokenPage.detailsText, 'HTTP 404');
+    check.includes('broken link details list first path', brokenPage.detailsText, '/missing-a.md');
+    check.includes('broken link details list second path', brokenPage.detailsText, '/missing-b.md');
+    check.eq('broken link group lists both paths once', brokenPage.pathsCount, 2);
+    check.eq('broken link group uses plain-language label', brokenPage.groupLabels, '文档不存在或已移动（2）');
+    check.eq('broken link details do not blame export limits', brokenPage.detailsText.includes('导出最大') || brokenPage.detailsText.includes('导出资源上限'), false);
+    check.eq('broken link info starts collapsed', brokenPage.info?.before.open === false && brokenPage.info?.before.visible === 'hidden', true);
+    check.eq('broken link info opens on hover', brokenPage.info?.hovered.open === true && brokenPage.info?.hovered.visible === true, true);
+    check.includes('broken link tooltip explains cause in plain language', brokenPage.info?.hovered.text || '', '服务器上没有找到它');
+    check.eq('broken link info trigger uses the homepage info glyph', brokenPage.info?.hasInfoGlyph, true);
+    check.includes('broken link tooltip separates cause and advice into lines', brokenPage.info?.hovered.text || '', '\n建议：');
+    check.includes('broken link tooltip says settings are unrelated', brokenPage.info?.hovered.text || '', '与导出设置无关');
+    check.includes('broken link tooltip suggests next step', brokenPage.info?.hovered.text || '', '请检查文档中的链接是否正确');
+    check.includes('broken link tooltip keeps status code as diagnostic', brokenPage.info?.hovered.text || '', '诊断信息：HTTP 404');
+    check.eq('broken link tooltip stays inside the viewport', brokenPage.info?.hovered.clipped, false);
+    check.eq('broken link tooltip is unobscured at its edges', brokenPage.info?.hovered.unobscured, true);
+    check.eq('broken link tooltip does not move the hover trigger', brokenPage.info?.hovered.hostMoved, false);
+    check.eq('broken link tooltip stays open when pointer moves into it', brokenPage.info?.staysOpenOnTip, true);
+    check.eq('broken link tooltip text is selectable DOM text', brokenPage.info?.selectedMatches, true);
+    check.eq('broken link info closes after pointer leaves', brokenPage.info?.hiddenAfterLeave, true);
+    check.includes('broken link feedback includes source page', brokenPage.feedback?.copied || '', '来源页面：');
+    check.includes('broken link feedback includes missing path', brokenPage.feedback?.copied || '', '/missing-a.md');
+    check.includes('broken link feedback states cause and advice', brokenPage.feedback?.copied || '', '原因：导出时需要读取该链接指向的文档');
+    check.includes('broken link feedback includes diagnostic code', brokenPage.feedback?.copied || '', '诊断信息：HTTP 404');
+    check.includes('broken link copy feedback shows toast', brokenPage.feedback?.toast || '', '已复制反馈信息');
+    check.eq('broken link click pins then closes tooltip', brokenPage.info?.clickOpen === true && brokenPage.info?.clickClosed === true, true);
+    check.eq('broken link Escape closes tooltip without closing dialog', brokenPage.info?.escaped, true);
+    check.eq('copy feedback toast sits above the dialog overlay', brokenPage.feedback?.toastZ, '130');
     await warnPage.goto(`${server.url}/doc.md`);
     await warnPage.evaluate(`(() => {
       window.__realFetch = window.fetch.bind(window);

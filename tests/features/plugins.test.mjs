@@ -125,15 +125,45 @@ timeout_ms = 5000
     check.eq('formatter info tooltip is not clipped by card', await page.evaluate(`(() => {
       const help = document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info');
       const card = help?.closest('.plugin-card');
-      if (!help || !card) return false;
+      const bubble = help?.querySelector('.help-tip');
+      if (!help || !card || !bubble) return false;
       const cardStyle = getComputedStyle(card);
-      const tip = getComputedStyle(help, '::after');
+      const tip = getComputedStyle(bubble);
       return cardStyle.overflow === 'visible' &&
         tip.visibility === 'visible' && tip.opacity === '1' && tip.boxShadow === 'none' &&
-        tip.whiteSpace === 'normal' && parseFloat(tip.maxWidth) <= 420 &&
-        parseFloat(tip.height) > 40 && (tip.content || '').includes('JavaScript');
+        tip.whiteSpace === 'pre-line' && parseFloat(tip.maxWidth) <= 420 &&
+        parseFloat(tip.height) > 40 && (bubble.textContent || '').includes('JavaScript');
     })()`), true);
+    const formatterHelp = await page.evaluate(`(async () => {
+      const help = document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info');
+      const tip = help?.querySelector('.help-tip');
+      if (!help || !tip) return null;
+      const range = document.createRange();
+      range.selectNodeContents(tip);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const selected = selection.toString();
+      selection.removeAllRanges();
+      help.dispatchEvent(new MouseEvent('mouseleave'));
+      tip.dispatchEvent(new MouseEvent('mouseenter'));
+      await new Promise((resolve) => setTimeout(resolve, 220));
+      return {
+        textMatches: selected === (help.getAttribute('data-tip') || ''),
+        describedBy: help.getAttribute('aria-describedby') === tip.id,
+        pointerEvents: getComputedStyle(tip).pointerEvents,
+        userSelect: getComputedStyle(tip).userSelect,
+        staysOpenOnTip: help.classList.contains('is-open'),
+      };
+    })()`);
+    check.eq('formatter info tooltip text is real selectable DOM text', formatterHelp?.textMatches, true);
+    check.eq('formatter info tooltip is linked by aria-describedby', formatterHelp?.describedBy, true);
+    check.eq('visible info tooltip accepts the pointer', formatterHelp?.pointerEvents, 'auto');
+    check.eq('formatter info tooltip text is selectable', formatterHelp?.userSelect, 'text');
+    check.eq('formatter info tooltip stays open when pointer enters', formatterHelp?.staysOpenOnTip, true);
     await page.evaluate(`document.activeElement?.blur?.()`);
+    await sleep(260);
+    check.eq('formatter info tooltip closes after focus leaves', await page.evaluate(`document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info')?.classList.contains('is-open')`), false);
     check.includes('settings shows plugin dependency chips', settingsHtml, 'plugin-deps');
     check.eq('export plugin card lists markdown and html dependencies with help', await page.evaluate(`(() => {
       const card = Array.from(document.querySelectorAll('.plugin-card')).find((node) => node.querySelector('.plugin-id')?.textContent === 'ext-export');

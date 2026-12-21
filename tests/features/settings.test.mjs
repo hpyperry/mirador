@@ -348,15 +348,35 @@ export default async function run(check) {
       const card = Array.from(document.querySelectorAll('.plugin-card')).find((node) => node.querySelector('.plugin-id')?.textContent === 'ext-highlight');
       const deps = card?.querySelector('.plugin-deps');
       const help = deps?.querySelector('.settings-help');
-      if (!help || !deps) return false;
-      const pseudo = getComputedStyle(help, '::after');
+      const bubble = help?.querySelector('.help-tip');
+      if (!help || !deps || !bubble) return false;
+      const tipStyle = getComputedStyle(bubble);
       const depsRect = deps.getBoundingClientRect();
       const cardRect = card.getBoundingClientRect();
-      const width = parseFloat(pseudo.width) || 0;
+      const width = parseFloat(tipStyle.width) || 0;
       return getComputedStyle(deps).position === 'relative' &&
         getComputedStyle(help).position === 'static' &&
-        pseudo.left === '0px' &&
+        tipStyle.left === '0px' &&
         depsRect.left >= cardRect.left && depsRect.left + width <= cardRect.right + 1;
+    })()`), true);
+    check.eq('plugin dependency help uses selectable DOM tooltip', await page.evaluate(`(() => {
+      const card = Array.from(document.querySelectorAll('.plugin-card')).find((node) => node.querySelector('.plugin-id')?.textContent === 'ext-highlight');
+      const help = card?.querySelector('.plugin-deps .settings-help');
+      const tip = help?.querySelector('.help-tip');
+      if (!help || !tip) return false;
+      help.dispatchEvent(new MouseEvent('mouseenter'));
+      const range = document.createRange();
+      range.selectNodeContents(tip);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const selected = selection.toString();
+      selection.removeAllRanges();
+      help.dispatchEvent(new MouseEvent('mouseleave'));
+      return help.classList.contains('has-help-tip') &&
+        help.getAttribute('aria-describedby') === tip.id &&
+        getComputedStyle(tip).visibility === 'visible' &&
+        selected === (help.getAttribute('data-tip') || '');
     })()`), true);
     check.eq('settings page expands to a scrollable document', await page.evaluate(`document.documentElement.scrollHeight > innerHeight + 100`), true);
     await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 700, y: 500, deltaX: 0, deltaY: 500 });
