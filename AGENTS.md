@@ -507,6 +507,13 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 - 纯文档改动可以只更新 `docs/testing/selftest.md`，不需要夹具/报告。
 - 全量本地验收跑 `bash tests/run-all.sh`；文档移动/改链接后先跑
   `node tests/check-doc-links.mjs`。
+- **代码规模门禁**：`node tests/check-code-standards.mjs`（已接入 `tests/run-all.sh` 与 CI）。
+  生产文件（`src/**/*.rs`、`build.rs`、`web/src/**/*.{ts,tsx,css}`、`assets/*.css`）≤1000 行，
+  测试文件（`tests/**`，不含 `fixtures/`、`golden/`）≤1500 行，生产函数 ≤150 行（Rust 非测试
+  `fn` 在去注释/字符串后按花括号配平，TS 用 TypeScript AST；测试文件不查函数长度）。超限项登记在
+  [`tests/code-size-baseline.json`](tests/code-size-baseline.json)，只许下降：新超限、超出基线值、
+  低于基线值（未收紧）都会失败。拆分/缩小后用 `--update` 收紧基线；确需新增/增长或首次建基线时
+  显式 `--update --allow-growth` 并在 PR 说明。CI 与 `run-all.sh` 只跑检查，不调用 `--update`。
 - 浏览器/视觉验收遵循 [`docs/testing/agent-guide.md`](docs/testing/agent-guide.md)：
   全量测试后自动执行真实浏览器截图对比（必要时 GIF）并交付日期报告；browser-use/Computer Use
   + 截图证据；模块自动测试与视觉验收不能互相替代。

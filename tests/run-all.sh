@@ -36,6 +36,9 @@ node tests/check-css-baseline.mjs
 section "js baseline"
 node tests/check-js-baseline.mjs
 
+section "code standards"
+node tests/check-code-standards.mjs
+
 section "build release binary"
 cargo build --release --quiet
 
