@@ -313,10 +313,8 @@ function MediaViewer() {
   useEffect(() => {
     function onKey(event: KeyboardEvent): void {
       if (!item || !dialogRef.current?.open) return;
-      if (event.key === 'Escape') {
-        close(true);
-        return;
-      }
+      // Escape is owned by the native dialog `cancel` event so it always runs
+      // the close animation and restores focus; keep only media keys here.
       if ((event.key === 'PageUp' || event.key === 'PageDown') && playlist && playlist.length > 1) {
         event.preventDefault();
         if (!event.repeat) go(event.key === 'PageUp' ? -1 : 1);
@@ -465,6 +463,7 @@ function MediaViewer() {
       ref={dialogRef}
       class={`media-viewer${webFull ? ' is-web-full' : ''}`}
       aria-label={item ? `预览 ${item.name}` : '媒体预览'}
+      aria-modal="true"
       onCancel={(event) => {
         event.preventDefault();
         close(true);

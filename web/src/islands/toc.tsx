@@ -2,6 +2,7 @@ import { createPortal } from 'preact/compat';
 import { render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from '../icons';
+import { pushLayer } from '../ui/layers';
 
 type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -251,19 +252,11 @@ function Toc({ headings, inlineNav, rail }: TocProps) {
 
   useLayoutEffect(() => {
     if (!pinned) return;
-    function onKey(event: KeyboardEvent): void {
-      if (event.key === 'Escape') close(true);
-    }
-    function onPointer(event: MouseEvent): void {
-      const target = event.target as Element | null;
-      if (!target?.closest('.toc-rail')) close(true);
-    }
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('click', onPointer);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('click', onPointer);
-    };
+    return pushLayer({
+      id: 'toc-pop',
+      contains: (target) => rail.contains(target),
+      onDismiss: () => close(true),
+    });
   }, [pinned]);
 
   useEffect(() => {

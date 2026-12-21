@@ -15,6 +15,8 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tokio::sync::Semaphore;
 
+use crate::fsutil::{self, LockMode, WriteMode};
+
 pub const PLUGIN_API_VERSION: u32 = 1;
 const FORMAT_OUTPUT_LIMIT: usize = 32 * 1024 * 1024;
 const MAX_FORMAT_CONCURRENCY: usize = 2;
@@ -1107,14 +1109,9 @@ fn lock_plugin_config_dir(dir: &Path) -> Result<std::fs::File, String> {
     std::fs::create_dir_all(dir)
         .map_err(|error| format!("无法创建配置目录 {}：{error}", dir.display()))?;
     let path = dir.join("plugins.lock");
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&path)
+    let file = fsutil::open_lock(&path)
         .map_err(|error| format!("无法打开插件配置锁 {}：{error}", path.display()))?;
-    file.lock()
+    fsutil::acquire_lock(&file, LockMode::Blocking)
         .map_err(|error| format!("无法锁定插件配置 {}：{error}", path.display()))?;
     Ok(file)
 }
@@ -1134,13 +1131,7 @@ pub struct PreparedPluginConfigUpdate {
 
 impl PreparedPluginConfigUpdate {
     pub fn commit(mut self) -> Result<(), String> {
-        if std::fs::rename(&self.temp, &self.path).is_err() {
-            let text = std::fs::read_to_string(&self.temp)
-                .map_err(|error| format!("无法读取 {}：{error}", self.temp.display()))?;
-            std::fs::write(&self.path, text)
-                .map_err(|error| format!("无法写入 {}：{error}", self.path.display()))?;
-            let _ = std::fs::remove_file(&self.temp);
-        }
+        fsutil::publish_temp_file(&self.temp, &self.path).map_err(|error| error.to_message())?;
         self.committed = true;
         drop(self.lock.take());
         Ok(())
@@ -1181,8 +1172,9 @@ pub fn prepare_plugin_config_update(
     let text =
         toml::to_string_pretty(&file).map_err(|error| format!("无法序列化插件配置：{error}"))?;
     let path = dir.join("plugins.toml");
-    let temp = dir.join("plugins.toml.tmp");
-    std::fs::write(&temp, text).map_err(|error| format!("无法写入 {}：{error}", temp.display()))?;
+    let temp = fsutil::atomic_temp_path(&path);
+    fsutil::write_file(&temp, text.as_bytes(), WriteMode::Default)
+        .map_err(|error| format!("无法写入 {}：{error}", temp.display()))?;
     Ok(PreparedPluginConfigUpdate {
         lock: Some(lock),
         temp,

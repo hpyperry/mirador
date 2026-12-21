@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clap::Parser;
+use mirador::fsutil::{self, LockMode};
 use mirador::{cli, instance, server, settings, trust};
 
 #[tokio::main]
@@ -188,19 +189,12 @@ fn stop_existing_settings_process(base: &std::path::Path, code: &str) -> anyhow:
     let _ = std::fs::remove_file(&stop_path);
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
-        let free = match std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&lock_path)
-        {
-            Ok(file) => match file.try_lock() {
+        let free = match fsutil::open_lock(&lock_path) {
+            Ok(file) => match fsutil::acquire_lock(&file, LockMode::Immediate) {
                 Ok(()) => {
                     let _ = file.unlock();
                     true
                 }
-                Err(std::fs::TryLockError::WouldBlock) => false,
                 Err(_) => false,
             },
             Err(_) => false,

@@ -1,3 +1,4 @@
+import { pushLayer } from '../ui/layers';
 import {
   applyPalette,
   applyThemeMode,
@@ -58,25 +59,56 @@ export function mountAppearance(): void {
   syncChoices(pop, mode, palette);
   syncButton();
 
+  let popOff: (() => void) | null = null;
+  let instanceOff: (() => void) | null = null;
+
   function setInstanceOpen(open: boolean): void {
     if (!instanceButton || !instancePop) return;
     instancePop.hidden = !open;
     instanceButton.setAttribute('aria-expanded', String(open));
+    if (open) {
+      if (!instanceOff) {
+        instanceOff = pushLayer({
+          id: 'appearance-instance',
+          contains: (target) => instanceButton.contains(target) || instancePop.contains(target),
+          onDismiss: (reason) => {
+            setInstanceOpen(false);
+            if (reason === 'escape') instanceButton.focus();
+          },
+        });
+      }
+    } else {
+      instanceOff?.();
+      instanceOff = null;
+    }
   }
 
   function setOpen(open: boolean): void {
     pop!.hidden = !open;
     button!.setAttribute('aria-expanded', String(open));
-    if (open) setInstanceOpen(false);
+    if (open) {
+      setInstanceOpen(false);
+      if (!popOff) {
+        popOff = pushLayer({
+          id: 'appearance-pop',
+          contains: (target) => button!.contains(target) || pop!.contains(target),
+          onDismiss: (reason) => {
+            setOpen(false);
+            if (reason === 'escape') button!.focus();
+          },
+        });
+      }
+    } else {
+      popOff?.();
+      popOff = null;
+    }
   }
 
-  button.addEventListener('click', (event) => {
-    event.stopPropagation();
+  button.addEventListener('click', () => {
     setOpen(pop.hidden);
   });
 
-  instanceButton?.addEventListener('click', (event) => {
-    event.stopPropagation();
+  instanceButton?.addEventListener('click', () => {
     if (!instancePop) return;
     const next = instancePop.hidden;
     setOpen(false);
@@ -86,7 +118,6 @@ export function mountAppearance(): void {
   pop.addEventListener('click', (event) => {
     const paletteOption = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-palette-opt]');
     if (paletteOption) {
-      event.stopPropagation();
       const next = paletteOption.dataset.paletteOpt ?? '';
       if (!isPalette(next)) return;
       palette = next;
@@ -98,39 +129,11 @@ export function mountAppearance(): void {
     }
     const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-theme-opt]');
     if (!target) return;
-    event.stopPropagation();
     const next = target.dataset.themeOpt ?? '';
     mode = isThemeMode(next) ? next : 'system';
     saveThemeMode(mode);
     syncChoices(pop, mode, palette);
     announce(`主题：${modeLabels[mode]}`);
     syncButton();
-  });
-
-  document.addEventListener('click', (event) => {
-    const target = event.target as Node;
-    if (!pop.hidden && !pop.contains(target) && !button.contains(target)) {
-      setOpen(false);
-    }
-    if (
-      instancePop &&
-      instanceButton &&
-      !instancePop.hidden &&
-      !instancePop.contains(target) &&
-      !instanceButton.contains(target)
-    ) {
-      setInstanceOpen(false);
-    }
-  });
-
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
-    if (!pop.hidden) {
-      setOpen(false);
-      button.focus();
-    } else if (instancePop && instanceButton && !instancePop.hidden) {
-      setInstanceOpen(false);
-      instanceButton.focus();
-    }
   });
 }

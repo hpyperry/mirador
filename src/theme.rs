@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
-use crate::server::escape_html;
+use crate::html_escape::escape_html;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

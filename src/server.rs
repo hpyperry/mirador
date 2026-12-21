@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::Context as _;
 use axum::Json;
 use axum::Router;
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::extract::{Multipart, Query, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
@@ -21,7 +21,6 @@ use clap::Parser as _;
 use percent_encoding::{
     AsciiSet, CONTROLS, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode,
 };
-use rand::Rng;
 use rustls::pki_types::pem::PemObject;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -31,14 +30,11 @@ use tower_http::compression::CompressionLayer;
 use walkdir::WalkDir;
 
 use crate::archive::{self, ArchiveRequest, ArchiveStore, Extracted};
-use crate::assets::{
-    APP_CSS, APP_JS, FORMATWORKER_CORE_JS, FORMATWORKER_JAVA_JS, HIGHLIGHT_CSS, HIGHLIGHT_JS,
-    HLWORKER_JS, MARKDOWN_CSS, MATERIAL_SYMBOLS_FONT, MATERIAL_SYMBOLS_UI_FONT, ROBOTO_ITALIC,
-    ROBOTO_MONO, ROBOTO_NORMAL, TREE_SITTER_JAVA_WASM, WEB_TREE_SITTER_WASM,
-};
+use crate::assets::{APP_CSS, APP_JS, HIGHLIGHT_CSS, MARKDOWN_CSS};
 use crate::cli::Cli;
 use crate::encoding;
 use crate::file_icons;
+use crate::html_escape::{escape_html, escape_html_into};
 use crate::instance::{self, RuntimeContext};
 use crate::plugin::{
     self, ActionKind, FormatEngine, IslandKind, PluginHost, PreviewKind, ServiceKind,
@@ -49,9 +45,12 @@ use crate::render::render_markdown_with_sourcepos;
 use crate::settings::{self, EffectiveSettings, StoredSettings};
 use crate::settings_link;
 use crate::trust::{self, TrustState};
+use crate::util::random_hex;
 
+mod asset_routes;
 mod browse;
 mod document;
+mod http;
 mod nav;
 mod page;
 mod search;
@@ -66,6 +65,11 @@ use page::{
 use search::{page_search_dir, search, search_scope_input};
 pub use settings_ui::{run_settings_process, settings_app};
 use source::source_page;
+
+use http::{
+    empty_response, file_response, html_response, json_response, plain_error, redirect, see_other,
+    see_other_with_headers, temporary_redirect, text_response,
+};
 
 const IMAGE_EXT: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "ico", "avif",
@@ -468,56 +472,16 @@ struct FileInfo {
 }
 
 pub fn app(state: AppState) -> Router {
-    Router::new()
-        .route("/search", get(search))
-        .route("/_format", any(format_source))
-        .route("/_nav", get(nav))
-        .route("/_assets/highlight.js", get(asset_highlight_js))
-        .route("/_assets/highlight.css", get(asset_highlight_css))
-        .route("/_assets/markdown.css", get(asset_markdown_css))
-        .route("/_assets/app.css", get(asset_app_css))
-        .route("/_assets/app.js", get(asset_app_js))
-        .route("/_assets/hlworker.js", get(asset_hlworker_js))
-        .route(
-            "/_assets/formatworker-core.js",
-            get(asset_formatworker_core_js),
-        )
-        .route(
-            "/_assets/formatworker-java.js",
-            get(asset_formatworker_java_js),
-        )
-        .route(
-            "/_assets/web-tree-sitter.wasm",
-            get(asset_web_tree_sitter_wasm),
-        )
-        .route(
-            "/_assets/tree-sitter-java_orchard.wasm",
-            get(asset_tree_sitter_java_wasm),
-        )
-        .route(
-            "/_assets/roboto-latin-wght-normal.woff2",
-            get(asset_roboto_normal),
-        )
-        .route(
-            "/_assets/roboto-latin-wght-italic.woff2",
-            get(asset_roboto_italic),
-        )
-        .route(
-            "/_assets/roboto-mono-latin-wght-normal.woff2",
-            get(asset_roboto_mono),
-        )
-        .route(
-            "/_assets/material-symbols-rounded.woff2",
-            get(asset_material_symbols),
-        )
-        .route(
-            "/_assets/material-symbols-rounded-ui.woff2",
-            get(asset_material_symbols_ui),
-        )
-        .fallback(handle)
-        .with_state(state.clone())
-        .layer(middleware::from_fn_with_state(state, log_request))
-        .layer(CompressionLayer::new())
+    asset_routes::with_main_assets(
+        Router::new()
+            .route("/search", get(search))
+            .route("/_format", any(format_source))
+            .route("/_nav", get(nav)),
+    )
+    .fallback(handle)
+    .with_state(state.clone())
+    .layer(middleware::from_fn_with_state(state, log_request))
+    .layer(CompressionLayer::new())
 }
 
 /// Read-only static server for the HTML origin. It deliberately has no mirador
@@ -605,326 +569,6 @@ const INTERNAL_QUERY_KEY: &str = "__mirador";
 
 fn internal_marker(query: &HashMap<String, String>) -> Option<&str> {
     query.get(INTERNAL_QUERY_KEY).map(String::as_str)
-}
-
-async fn asset_highlight_js(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        HIGHLIGHT_JS,
-        "text/javascript; charset=utf-8",
-    )
-    .await
-}
-
-async fn asset_highlight_css(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        HIGHLIGHT_CSS.as_bytes(),
-        "text/css; charset=utf-8",
-    )
-    .await
-}
-
-async fn asset_markdown_css(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        MARKDOWN_CSS.as_bytes(),
-        "text/css; charset=utf-8",
-    )
-    .await
-}
-
-async fn asset_app_css(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    if internal_marker(&query) == Some("asset") {
-        return asset_response_owned(
-            crate::assets::app_css().into_bytes(),
-            "text/css; charset=utf-8",
-        );
-    }
-    handle(State(state), method, uri, headers, Query(query)).await
-}
-
-async fn asset_app_js(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        APP_JS,
-        "text/javascript; charset=utf-8",
-    )
-    .await
-}
-
-async fn asset_hlworker_js(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        HLWORKER_JS,
-        "text/javascript; charset=utf-8",
-    )
-    .await
-}
-
-async fn asset_formatworker_core_js(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        FORMATWORKER_CORE_JS,
-        "text/javascript; charset=utf-8",
-    )
-    .await
-}
-
-async fn asset_formatworker_java_js(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        FORMATWORKER_JAVA_JS,
-        "text/javascript; charset=utf-8",
-    )
-    .await
-}
-
-async fn asset_web_tree_sitter_wasm(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        WEB_TREE_SITTER_WASM,
-        "application/wasm",
-    )
-    .await
-}
-
-async fn asset_tree_sitter_java_wasm(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        TREE_SITTER_JAVA_WASM,
-        "application/wasm",
-    )
-    .await
-}
-
-async fn asset_roboto_normal(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        ROBOTO_NORMAL,
-        "font/woff2",
-    )
-    .await
-}
-
-async fn asset_roboto_italic(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        ROBOTO_ITALIC,
-        "font/woff2",
-    )
-    .await
-}
-
-async fn asset_roboto_mono(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        ROBOTO_MONO,
-        "font/woff2",
-    )
-    .await
-}
-
-async fn asset_material_symbols(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        MATERIAL_SYMBOLS_FONT,
-        "font/woff2",
-    )
-    .await
-}
-
-async fn asset_material_symbols_ui(
-    State(state): State<AppState>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    asset_or_file(
-        state,
-        method,
-        uri,
-        headers,
-        query,
-        MATERIAL_SYMBOLS_UI_FONT,
-        "font/woff2",
-    )
-    .await
-}
-
-async fn asset_or_file(
-    state: AppState,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    query: HashMap<String, String>,
-    bytes: &'static [u8],
-    content_type: &'static str,
-) -> Response {
-    if internal_marker(&query) == Some("asset") {
-        return asset_response(bytes, content_type);
-    }
-    handle(State(state), method, uri, headers, Query(query)).await
-}
-
-fn asset_response(bytes: &'static [u8], content_type: &'static str) -> Response {
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type)
-        .header(header::CONTENT_LENGTH, bytes.len().to_string())
-        .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable")
-        .header("X-Content-Type-Options", "nosniff")
-        .body(Body::from(Bytes::from_static(bytes)))
-        .unwrap()
-}
-
-fn asset_response_owned(bytes: Vec<u8>, content_type: &'static str) -> Response {
-    let length = bytes.len();
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type)
-        .header(header::CONTENT_LENGTH, length.to_string())
-        .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable")
-        .header("X-Content-Type-Options", "nosniff")
-        .body(Body::from(Bytes::from(bytes)))
-        .unwrap()
 }
 
 pub fn load_tls(cert_path: &Path, key_path: &Path) -> anyhow::Result<tokio_rustls::TlsAcceptor> {
@@ -1913,33 +1557,6 @@ fn html_redirect_location(origin: &str, uri: &Uri) -> String {
     location
 }
 
-fn temporary_redirect(location: &str) -> Response {
-    Response::builder()
-        .status(StatusCode::FOUND)
-        .header(header::LOCATION, location)
-        .header(header::CONTENT_LENGTH, "0")
-        .header(header::CACHE_CONTROL, "no-store")
-        .header("X-Content-Type-Options", "nosniff")
-        .body(Body::empty())
-        .unwrap()
-}
-
-fn plain_error(status: StatusCode, message: &str, is_head: bool) -> Response {
-    let body = if is_head {
-        Body::empty()
-    } else {
-        Body::from(message.to_string())
-    };
-    Response::builder()
-        .status(status)
-        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-        .header(header::CONTENT_LENGTH, message.len().to_string())
-        .header(header::CACHE_CONTROL, "no-store")
-        .header("X-Content-Type-Options", "nosniff")
-        .body(body)
-        .unwrap()
-}
-
 async fn mode_error(
     state: &AppState,
     mode: ServeMode,
@@ -2189,18 +1806,6 @@ async fn serve_dir_zip_token(state: &AppState, rel: &str, token: &str, is_head: 
     stream_temp_zip(entry.path, &entry.name, is_head).await
 }
 
-fn json_response(status: StatusCode, body: serde_json::Value) -> Response {
-    let text = body.to_string();
-    Response::builder()
-        .status(status)
-        .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
-        .header(header::CONTENT_LENGTH, text.len().to_string())
-        .header(header::CACHE_CONTROL, "no-store")
-        .header("X-Content-Type-Options", "nosniff")
-        .body(Body::from(text))
-        .unwrap()
-}
-
 /// Open the prepared zip and stream it. `CleanupFile` deletes the temp file
 /// once the response body is dropped, including when the client aborts.
 async fn stream_temp_zip(temp: tempfile::TempPath, name: &str, is_head: bool) -> Response {
@@ -2208,9 +1813,10 @@ async fn stream_temp_zip(temp: tempfile::TempPath, name: &str, is_head: bool) ->
     let size = std::fs::metadata(temp_path)
         .map(|meta| meta.len())
         .unwrap_or(0);
+    let disposition = Some(content_disposition(name));
     if is_head {
         drop(temp);
-        return zip_headers(name, size).body(Body::empty()).unwrap();
+        return file_response("application/zip", size, disposition, &[], Body::empty());
     }
     let file = match tokio::fs::File::open(temp_path).await {
         Ok(file) => file,
@@ -2223,19 +1829,13 @@ async fn stream_temp_zip(temp: tempfile::TempPath, name: &str, is_head: bool) ->
         file: Some(Box::pin(file)),
         temp: Some(temp),
     };
-    zip_headers(name, size)
-        .body(Body::from_stream(ReaderStream::new(cleanup)))
-        .unwrap()
-}
-
-fn zip_headers(name: &str, size: u64) -> axum::http::response::Builder {
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "application/zip")
-        .header(header::CONTENT_DISPOSITION, content_disposition(name))
-        .header(header::CONTENT_LENGTH, size.to_string())
-        .header(header::CACHE_CONTROL, "no-store")
-        .header("X-Content-Type-Options", "nosniff")
+    file_response(
+        "application/zip",
+        size,
+        disposition,
+        &[],
+        Body::from_stream(ReaderStream::new(cleanup)),
+    )
 }
 
 /// Wraps the temp zip so the file is removed after the response finishes.
@@ -2372,35 +1972,12 @@ fn directory_redirect_location(rel: &str, query: Option<&str>) -> String {
     }
 }
 
-fn redirect(location: &str) -> Response {
-    Response::builder()
-        .status(StatusCode::MOVED_PERMANENTLY)
-        .header(header::LOCATION, location)
-        .header(header::CONTENT_LENGTH, "0")
-        .header("X-Content-Type-Options", "nosniff")
-        .body(Body::empty())
-        .unwrap()
-}
-
 #[derive(Deserialize)]
 struct FormatRequest {
     provider: String,
     #[serde(default)]
     filename: String,
     content: String,
-}
-
-fn text_response(status: StatusCode, body: impl Into<String>) -> Response {
-    let body = body.into();
-    let length = body.len();
-    Response::builder()
-        .status(status)
-        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-        .header(header::CONTENT_LENGTH, length.to_string())
-        .header(header::CACHE_CONTROL, "no-store")
-        .header("X-Content-Type-Options", "nosniff")
-        .body(Body::from(body))
-        .unwrap()
 }
 
 async fn format_source(
@@ -2763,24 +2340,13 @@ async fn stream_file(
         .file_name()
         .and_then(OsStr::to_str)
         .unwrap_or("download");
-    let mut builder = Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type)
-        .header(header::CONTENT_LENGTH, size.to_string())
-        .header(header::CACHE_CONTROL, "no-store")
-        .header("X-Content-Type-Options", "nosniff");
-    if attachment {
-        builder = builder.header(header::CONTENT_DISPOSITION, content_disposition(name));
-    }
-    for (name, value) in extra {
-        builder = builder.header(*name, *value);
-    }
+    let disposition = attachment.then(|| content_disposition(name));
     let body = if is_head {
         Body::empty()
     } else {
         Body::from_stream(ReaderStream::new(file))
     };
-    builder.body(body).unwrap()
+    file_response(content_type, size, disposition, extra, body)
 }
 
 async fn classify(path: &Path) -> FileInfo {
@@ -3053,25 +2619,6 @@ fn encode_path(value: &str) -> String {
         .join("/")
 }
 
-pub(crate) fn escape_html(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    escape_html_into(&mut out, value);
-    out
-}
-
-fn escape_html_into(out: &mut String, value: &str) {
-    for ch in value.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            _ => out.push(ch),
-        }
-    }
-}
-
 fn csp_header(level: u8, nonce: &str) -> Option<String> {
     if level == 2 {
         return None;
@@ -3095,24 +2642,8 @@ fn csp_header(level: u8, nonce: &str) -> Option<String> {
     ))
 }
 
-fn random_session_token() -> String {
-    let mut bytes = [0u8; 32];
-    rand::rng().fill_bytes(&mut bytes);
-    let mut out = String::with_capacity(64);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
-}
-
 fn random_nonce() -> String {
-    let mut bytes = [0u8; 16];
-    rand::rng().fill_bytes(&mut bytes);
-    let mut out = String::with_capacity(32);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
+    random_hex(16)
 }
 
 fn format_mtime(time: SystemTime) -> String {
@@ -3535,7 +3066,10 @@ mod tests {
                 .oneshot(builder.body(Body::empty()).unwrap())
                 .await
                 .unwrap();
-            (response.status(), response.headers().clone(), String::new())
+            let status = response.status();
+            let headers = response.headers().clone();
+            let body = to_bytes(response.into_body(), 10_000_000).await.unwrap();
+            (status, headers, String::from_utf8_lossy(&body).to_string())
         };
 
         let (status, _, _) = get(
@@ -3657,6 +3191,26 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(asset.status(), StatusCode::OK);
+        assert_eq!(
+            asset.headers().get("x-content-type-options").unwrap(),
+            "nosniff"
+        );
+        assert_eq!(
+            asset.headers().get(header::CACHE_CONTROL).unwrap(),
+            "public, max-age=31536000, immutable"
+        );
+        let unmarked_asset = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/_assets/app.css")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unmarked_asset.status(), StatusCode::NOT_FOUND);
         let main_asset = main_app
             .clone()
             .oneshot(
@@ -3670,13 +3224,33 @@ mod tests {
             .unwrap();
         assert_eq!(main_asset.status(), StatusCode::OK);
 
-        let (status, _, _) = get(
+        let (status, headers, body) = get(
             app.clone(),
             "/settings?__mirador=settings&ping=1".to_string(),
             Some(cookie.clone()),
         )
         .await;
         assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get("x-content-type-options").unwrap(), "nosniff");
+        assert_eq!(headers.get(header::CONTENT_LENGTH).unwrap(), "2");
+        assert_eq!(body, "ok");
+        let (status, headers, body) = get(
+            app.clone(),
+            "/settings?__mirador=settings&check_profile=header-probe".to_string(),
+            Some(cookie.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers.get("x-content-type-options").unwrap(), "nosniff");
+        assert_eq!(
+            headers
+                .get(header::CONTENT_LENGTH)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            body.len().to_string()
+        );
+        assert!(body.contains("\"available\":true"), "{body}");
         let (status, _, _) = get(
             app.clone(),
             "/settings?__mirador=settings&ping=1".to_string(),
@@ -3694,6 +3268,12 @@ mod tests {
             .unwrap();
         let response = app.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        assert_eq!(
+            response.headers().get("x-content-type-options").unwrap(),
+            "nosniff"
+        );
+        // Axum fills an exact zero length hint for empty bodies; hyper omits
+        // Content-Length for 204 on the wire.
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert!(response.headers().get(header::SET_COOKIE).is_none());
         let (status, _, _) = get(
@@ -6175,6 +5755,7 @@ mod tests {
             "a real app css\n",
         )
         .unwrap();
+        std::fs::write(dir.path().join("_assets").join("app.js"), "a real app js\n").unwrap();
         let app = app(state(dir.path(), false, 0, 0));
 
         let (status, _, body) = call(app.clone(), Method::GET, "/search").await;
@@ -6232,6 +5813,19 @@ mod tests {
                 .starts_with("text/css")
         );
         assert!(!String::from_utf8(body).unwrap().contains("a real app css"));
+
+        let (status, headers, body) = call(app.clone(), Method::GET, "/_assets/app.js").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("text/html")
+        );
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("a real app js"), "{html}");
 
         let (status, _, _) = call(app, Method::GET, "/_assets/highlight.js").await;
         assert_eq!(status, StatusCode::NOT_FOUND);

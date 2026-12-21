@@ -10,6 +10,7 @@ export default async function run(check) {
     check.eq('media rows marked', await page.evaluate(`['image','video','audio'].every((kind) => document.querySelector('.dir-row[data-media="' + kind + '"]') !== null)`), true);
     await page.evaluate(`document.querySelector('.dir-row[data-media="image"] a.nm').click()`);
     check.eq('media viewer opens on image click', await page.waitFor(`document.querySelector('dialog.media-viewer')?.open === true`, 3000), true);
+    check.eq('media viewer is marked aria-modal', await page.evaluate(`document.querySelector('dialog.media-viewer')?.getAttribute('aria-modal') === 'true'`), true);
     check.eq('media viewer shows image', await page.evaluate(`document.querySelector('dialog.media-viewer img') !== null`), true);
     check.eq('media viewer playlist counter shows position', await page.evaluate(`document.querySelector('.media-count')?.textContent.replace(/\s+/g, ' ').trim()`), '2 / 4');
     check.eq('playlist toolbar marks nav layout', await page.evaluate(`document.querySelector('.media-toolbar')?.classList.contains('has-nav')`), true);
@@ -33,7 +34,9 @@ export default async function run(check) {
     check.eq('media viewer closes', await page.waitFor(`document.querySelector('dialog.media-viewer')?.open !== true`, 2000), true);
     await page.evaluate(`document.querySelector('.dir-row[data-media="video"] .meta-time').click()`);
     check.eq('media row metadata opens row preview', await page.waitFor(`document.querySelector('dialog.media-viewer')?.open === true && document.querySelector('dialog.media-viewer .media-video') !== null`, 2000), true);
-    await page.evaluate(`document.querySelector('dialog.media-viewer button[aria-label*="关闭"]')?.click()`);
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
+    check.eq('media viewer Esc closes through native dialog cancel', await page.waitFor(`document.querySelector('dialog.media-viewer')?.open !== true`, 2000), true);
     await page.goto(`${server.url}/demo.md`);
     check.eq('markdown image zoom link present', await page.evaluate(`document.querySelector('.markdown-body a.zoom img') !== null`), true);
     const pdf = await fetch(`${server.url}/sample.pdf`);

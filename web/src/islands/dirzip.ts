@@ -3,6 +3,8 @@
  * overlay up while it is compressing, then hand the one-time token to the
  * browser so it can save the file without leaving the page.
  */
+import { pushLayer } from '../ui/layers';
+
 export function mountDirZip(): void {
   const overlay = document.getElementById('zip-overlay');
   const message = document.getElementById('zip-message');
@@ -13,17 +15,31 @@ export function mountDirZip(): void {
   let controller: AbortController | null = null;
   let timer = 0;
   let currentRun = 0;
+  let offLayer: (() => void) | null = null;
   const ZIP_TIMEOUT = 120000;
 
   function show(text: string, closable: boolean): void {
     message!.textContent = text;
     close!.hidden = !closable;
     overlay!.hidden = false;
+    if (closable && !offLayer) {
+      offLayer = pushLayer({
+        id: 'dirzip-overlay',
+        contains: (target) => overlay!.contains(target),
+        dismissOnOutside: false,
+        onDismiss: () => cancel(),
+      });
+    } else if (!closable) {
+      offLayer?.();
+      offLayer = null;
+    }
   }
 
   function hide(): void {
     overlay!.hidden = true;
     close!.hidden = true;
+    offLayer?.();
+    offLayer = null;
   }
 
   function cancel(): void {
@@ -37,9 +53,6 @@ export function mountDirZip(): void {
   }
 
   close.addEventListener('click', cancel);
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !close!.hidden) cancel();
-  });
 
   document.addEventListener('click', (event) => {
     const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[data-zip]');

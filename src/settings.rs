@@ -12,6 +12,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::cli::Cli;
+use crate::fsutil::{self, AtomicFallback, LockMode, WriteMode};
 
 pub fn config_dir() -> Option<PathBuf> {
     let raw = if let Ok(dir) = std::env::var("MIRADOR_CONFIG_DIR")
@@ -173,42 +174,27 @@ pub fn save_stored_to(path: &Path, settings: &StoredSettings) -> Result<()> {
             .with_context(|| format!("无法创建实例配置目录: {}", parent.display()))?;
     }
     let lock_path = path.with_extension("toml.lock");
-    let lock = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&lock_path)
+    let lock = fsutil::open_lock(&lock_path)
         .with_context(|| format!("无法打开配置写锁: {}", lock_path.display()))?;
-    let mut locked = false;
-    for _ in 0..400 {
-        match lock.try_lock() {
-            Ok(()) => {
-                locked = true;
-                break;
-            }
-            Err(std::fs::TryLockError::WouldBlock) => {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            Err(error) => {
-                return Err(anyhow::anyhow!(
-                    "无法锁定设置文件 {}: {error}",
-                    path.display()
-                ));
-            }
+    match fsutil::acquire_lock(&lock, LockMode::Retry) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+            anyhow::bail!("等待设置文件写锁超时: {}", path.display());
+        }
+        Err(error) => {
+            return Err(anyhow::anyhow!(
+                "无法锁定设置文件 {}: {error}",
+                path.display()
+            ));
         }
     }
-    if !locked {
-        anyhow::bail!("等待设置文件写锁超时: {}", path.display());
-    }
     let text = toml::to_string_pretty(settings).context("无法序列化设置")?;
-    let temp = path.with_extension("toml.tmp");
-    std::fs::write(&temp, text).with_context(|| format!("无法写入 {}", temp.display()))?;
-    if std::fs::rename(&temp, path).is_err() {
-        std::fs::write(path, std::fs::read_to_string(&temp).unwrap_or_default())
-            .with_context(|| format!("无法写入 {}", path.display()))?;
-        let _ = std::fs::remove_file(&temp);
-    }
+    fsutil::write_atomic(
+        path,
+        text.as_bytes(),
+        WriteMode::Default,
+        AtomicFallback::ReadTempOrEmpty,
+    )?;
     Ok(())
 }
 
@@ -363,5 +349,22 @@ mod tests {
                 .settings_port,
             Some(9102)
         );
+    }
+
+    #[test]
+    fn save_stored_to_round_trips_and_releases_its_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let stored = StoredSettings {
+            port: Some(9123),
+            ..Default::default()
+        };
+        save_stored_to(&path, &stored).unwrap();
+        let loaded = load_stored_from(&path);
+        assert_eq!(loaded.port, Some(9123));
+        assert!(!path.with_extension("toml.tmp").exists());
+        // The write lock is released when the save returns, so the next save
+        // (this or another process) can proceed.
+        save_stored_to(&path, &loaded).unwrap();
     }
 }

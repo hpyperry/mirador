@@ -138,13 +138,24 @@ export default async function run(check) {
     check.includes('TLS offers manual key path input', settingsHtml, 'name="tls_key_path"');
     check.includes('formatter config offers executable upload input', settingsHtml, 'type="file" name="formatter_file_biome"');
     check.eq('settings page has csrf token', /name="csrf" value="[^"]+"/.test(settingsHtml), true);
-    check.eq('settings assets load on settings origin', (await fetch(`${server.settingsUrl}/_assets/app.css?__mirador=asset&v=x`)).status, 200);
+    const settingsAsset = await fetch(`${server.settingsUrl}/_assets/app.css?__mirador=asset&v=x`);
+    check.eq('settings assets load on settings origin', settingsAsset.status, 200);
+    check.eq('settings assets send immutable cache', settingsAsset.headers.get('cache-control') || '', 'public, max-age=31536000, immutable');
+    check.eq('settings assets send nosniff', settingsAsset.headers.get('x-content-type-options') || '', 'nosniff');
+    check.eq('settings assets reject missing marker', (await fetch(`${server.settingsUrl}/_assets/app.css`)).status, 404);
     const token = (/name="csrf" value="([^"]+)"/.exec(settingsHtml) || [])[1] || '';
 
     const ping = await fetch(`${cleanUrl}&ping=1`, { headers: { cookie } });
     check.eq('settings ping ok with session', ping.status, 200);
+    check.eq('settings ping sends nosniff', ping.headers.get('x-content-type-options') || '', 'nosniff');
+    check.eq('settings ping sends content-length', ping.headers.get('content-length') || '', '2');
     const pingAnon = await fetch(`${cleanUrl}&ping=1`);
     check.eq('settings ping hidden without session', pingAnon.status, 404);
+    const profileCheck = await fetch(`${cleanUrl}&check_profile=header-probe`, { headers: { cookie } });
+    const profileCheckBody = await profileCheck.text();
+    check.eq('profile check ok with session', profileCheck.status, 200);
+    check.eq('profile check sends nosniff', profileCheck.headers.get('x-content-type-options') || '', 'nosniff');
+    check.eq('profile check sends content-length', profileCheck.headers.get('content-length') || '', String(Buffer.byteLength(profileCheckBody)));
 
     const post = (body, headers = {}) => {
       const form = new FormData();
@@ -311,6 +322,8 @@ export default async function run(check) {
     });
     check.eq('leave lock endpoint returns no content', settingsLock.status, 204);
     check.eq('leave lock does not rely on clearing cookie during reloads', settingsLock.headers.get('set-cookie') || '', '');
+    check.eq('leave lock endpoint sends nosniff', settingsLock.headers.get('x-content-type-options') || '', 'nosniff');
+    check.eq('leave lock 204 omits content-length', settingsLock.headers.get('content-length') || '', '');
     await sleep(450);
     check.eq('locked session loses settings access', (await fetchText(cleanUrl, { headers: { cookie } })).status, 404);
     const reentered = await openSettingsLink(thirdLink);

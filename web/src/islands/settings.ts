@@ -791,10 +791,4 @@ export function mountSettings(): void {
       });
     });
   });
-  document.querySelectorAll<HTMLElement>('.settings-help').forEach((help) => {
-    help.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-    });
-  });
 }

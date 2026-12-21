@@ -2,6 +2,8 @@ import { COPY_FEEDBACK_MS, copyWithFeedback, createCopyGlyph } from '../copy-fee
 import { abortAfter, showToast } from '../utils';
 import { bindHelpTip, createInfoGlyph, type HelpTipHandle } from '../help-tip';
 import { resolvedPalette, resolvedTheme } from '../theme';
+import { pushLayer } from '../ui/layers';
+import { openModal, type ModalHandle } from '../ui/modal';
 import { highlightInWorker } from '../worker-highlight';
 
 const MAX_SIDE = 16000;
@@ -1754,9 +1756,11 @@ function feedbackCopyButton(report: ExportIssueReport): HTMLButtonElement {
   return copy;
 }
 
-function confirmPartialExport(report: ExportIssueReport): Promise<boolean> {
+function confirmPartialExport(
+  report: ExportIssueReport,
+  returnFocus: HTMLElement | null,
+): Promise<boolean> {
   return new Promise((resolve) => {
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const overlay = document.createElement('div');
     overlay.className = 'export-confirm-overlay';
     const dialog = document.createElement('div');
@@ -1854,42 +1858,26 @@ function confirmPartialExport(report: ExportIssueReport): Promise<boolean> {
     };
     window.addEventListener('scroll', closeOpenInfo, true);
     window.addEventListener('resize', closeOpenInfo);
+    let modal: ModalHandle | null = null;
     const close = (result: boolean): void => {
-      document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('scroll', closeOpenInfo, true);
       window.removeEventListener('resize', closeOpenInfo);
       for (const handle of infoHandles) handle.dispose();
       overlay.remove();
-      if (previousFocus?.isConnected) previousFocus.focus();
+      modal?.close();
       resolve(result);
     };
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        close(false);
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const items = Array.from(dialog.querySelectorAll<HTMLElement>('button, [tabindex]')).filter(
-        (item) => !(item instanceof HTMLButtonElement && item.disabled) && item.tabIndex >= 0 && item.offsetParent !== null,
-      );
-      if (items.length === 0) return;
-      const current = items.indexOf(document.activeElement as HTMLButtonElement);
-      const next = event.shiftKey
-        ? current <= 0 ? items.length - 1 : current - 1
-        : current < 0 || current === items.length - 1 ? 0 : current + 1;
-      event.preventDefault();
-      items[next].focus();
-    };
-    document.addEventListener('keydown', onKey, true);
-    overlay.addEventListener('click', (event) => {
-      if (event.target === overlay) close(false);
-    });
     cancel.addEventListener('click', () => close(false));
     confirm.addEventListener('click', () => close(true));
     document.body.appendChild(overlay);
-    cancel.focus();
+    modal = openModal({
+      id: 'export-confirm',
+      overlay,
+      dialog,
+      initialFocus: cancel,
+      returnFocus,
+      onDismiss: () => close(false),
+    });
   });
 }
 
@@ -2162,10 +2150,13 @@ function createExportMenu(button: HTMLButtonElement): ExportMenu {
   button.setAttribute('aria-controls', root.id);
   button.setAttribute('aria-expanded', 'false');
 
+  let offLayer: (() => void) | null = null;
   const close = (restoreFocus = false): void => {
     if (root.hidden) return;
     root.hidden = true;
     button.setAttribute('aria-expanded', 'false');
+    offLayer?.();
+    offLayer = null;
     if (restoreFocus) button.focus();
   };
 
@@ -2173,6 +2164,11 @@ function createExportMenu(button: HTMLButtonElement): ExportMenu {
     if (!root.hidden) return;
     root.hidden = false;
     button.setAttribute('aria-expanded', 'true');
+    offLayer = pushLayer({
+      id: 'export-menu',
+      contains: (target) => root.contains(target) || button.contains(target),
+      onDismiss: (reason) => close(reason === 'escape'),
+    });
     const rect = button.getBoundingClientRect();
     const width = root.offsetWidth;
     const height = root.offsetHeight;
@@ -2322,7 +2318,7 @@ export function mountExport(): void {
       if (warning) {
         endProgress();
         for (const button of buttons) button.disabled = true;
-        const confirmed = await confirmPartialExport(warning);
+        const confirmed = await confirmPartialExport(warning, htmlButton);
         if (!confirmed) return;
         startProgress('写入文件');
       }
@@ -2392,23 +2388,12 @@ export function mountExport(): void {
       else exportMenu.open();
     });
     exportMenu.single.addEventListener('click', () => {
-      exportMenu.close();
+      exportMenu.close(true);
       void runSingleHtml();
     });
     exportMenu.offline.addEventListener('click', () => {
-      exportMenu.close();
+      exportMenu.close(true);
       void runOffline();
-    });
-    document.addEventListener('click', (event) => {
-      if (!exportMenu.isOpen()) return;
-      const target = event.target as Node | null;
-      if (target && (exportMenu.root.contains(target) || htmlButton.contains(target))) return;
-      exportMenu.close();
-    });
-    document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && exportMenu.isOpen()) {
-        exportMenu.close(true);
-      }
     });
     window.addEventListener('resize', () => exportMenu.close());
     document.addEventListener('scroll', () => exportMenu.close(), true);

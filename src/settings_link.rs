@@ -5,15 +5,15 @@
 //! prints the URL. The link can be opened repeatedly within its lifetime;
 //! generating a new link replaces it, and "save and restart" revokes it.
 
-#[cfg(unix)]
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
-use rand::Rng;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+
+use crate::util::{random_hex, sha256_hex};
+
+use crate::fsutil::{self, AtomicFallback, LockMode, WriteMode};
 
 pub const LINK_TTL: Duration = Duration::from_secs(10 * 60);
 const LINK_FILE: &str = "settings-link.toml";
@@ -36,10 +36,7 @@ pub fn link_path_in(dir: &Path) -> PathBuf {
 }
 
 pub fn now_unix() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
+    crate::util::now_unix()
 }
 
 pub fn link_url(origin: &str, token: &str) -> String {
@@ -56,7 +53,7 @@ pub fn generate_at_path(path: &Path) -> Result<GeneratedLink> {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("无法创建配置目录: {}", parent.display()))?;
     }
-    let token = random_token();
+    let token = random_hex(32);
     let expires_unix = now_unix().saturating_add(LINK_TTL.as_secs());
     let record = LinkRecord {
         hash: sha256_hex(&token),
@@ -64,12 +61,12 @@ pub fn generate_at_path(path: &Path) -> Result<GeneratedLink> {
     };
     let _lock = acquire_lock(path)?;
     let text = toml::to_string(&record).context("无法序列化设置链接")?;
-    let temp = path.with_extension("toml.tmp");
-    write_private(&temp, &text)?;
-    if std::fs::rename(&temp, path).is_err() {
-        write_private(path, &text)?;
-        let _ = std::fs::remove_file(&temp);
-    }
+    fsutil::write_atomic(
+        path,
+        text.as_bytes(),
+        WriteMode::Private,
+        AtomicFallback::Memory,
+    )?;
     Ok(GeneratedLink {
         token,
         expires_unix,
@@ -154,12 +151,12 @@ pub fn move_link(from: &Path, to: &Path) -> Result<bool> {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("无法创建配置目录: {}", parent.display()))?;
     }
-    let temp = to.with_extension("toml.tmp");
-    write_private(&temp, &text)?;
-    if std::fs::rename(&temp, to).is_err() {
-        write_private(to, &text)?;
-        let _ = std::fs::remove_file(&temp);
-    }
+    fsutil::write_atomic(
+        to,
+        text.as_bytes(),
+        WriteMode::Private,
+        AtomicFallback::Memory,
+    )?;
     let _ = std::fs::remove_file(from);
     Ok(true)
 }
@@ -170,23 +167,15 @@ struct SettingsLock {
 
 fn acquire_lock(target: &Path) -> Result<SettingsLock> {
     let lock_path = target.with_extension("lock");
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&lock_path)
+    let file = fsutil::open_lock(&lock_path)
         .with_context(|| format!("无法打开设置链接锁 {}", lock_path.display()))?;
-    for _ in 0..400 {
-        match file.try_lock() {
-            Ok(()) => return Ok(SettingsLock { _file: file }),
-            Err(std::fs::TryLockError::WouldBlock) => {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            Err(error) => anyhow::bail!("无法锁定设置链接: {error}"),
+    match fsutil::acquire_lock(&file, LockMode::Retry) {
+        Ok(()) => Ok(SettingsLock { _file: file }),
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+            anyhow::bail!("等待设置链接锁超时")
         }
+        Err(error) => anyhow::bail!("无法锁定设置链接: {error}"),
     }
-    anyhow::bail!("等待设置链接锁超时")
 }
 
 /// Best-effort TCP check for a local settings origin recorded in a runtime file.
@@ -226,25 +215,6 @@ pub fn origin_reachable(origin: &str) -> bool {
     false
 }
 
-fn random_token() -> String {
-    let mut bytes = [0u8; 32];
-    rand::rng().fill_bytes(&mut bytes);
-    let mut out = String::with_capacity(64);
-    for byte in bytes {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
-}
-
-fn sha256_hex(text: &str) -> String {
-    let digest = Sha256::digest(text.as_bytes());
-    let mut out = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
-}
-
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -275,25 +245,6 @@ fn format_unix(secs: u64) -> String {
     }
 }
 
-fn write_private(path: &Path, text: &str) -> Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true).mode(0o600);
-        let mut file = options
-            .open(path)
-            .with_context(|| format!("无法写入 {}", path.display()))?;
-        file.write_all(text.as_bytes())
-            .with_context(|| format!("无法写入 {}", path.display()))?;
-        Ok(())
-    }
-    #[cfg(not(unix))]
-    {
-        std::fs::write(path, text).with_context(|| format!("无法写入 {}", path.display()))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,6 +256,12 @@ mod tests {
         let first = generate_in_dir(dir.path()).unwrap();
         assert_eq!(first.token.len(), 64);
         assert!(first.expires_unix > now_unix());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "settings link must stay owner-only");
+        }
         assert!(validate_active(&path, "wrong").is_none());
         assert!(validate_active(&path, &first.token).is_some());
         assert!(path.exists());

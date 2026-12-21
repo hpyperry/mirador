@@ -8,6 +8,7 @@ use crate::assets::{
     APP_CSS, HIGHLIGHT_CSS, HIGHLIGHT_JS, MARKDOWN_CSS, ROBOTO_ITALIC, ROBOTO_MONO, ROBOTO_NORMAL,
 };
 use crate::encoding;
+use crate::html_escape::escape_html;
 use crate::render::render_markdown_with_sourcepos;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Write;
@@ -64,21 +65,6 @@ fn decode_html_entities(value: &str) -> String {
         }
     }
     out.push_str(rest);
-    out
-}
-
-fn escape_html_attr(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for ch in value.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            _ => out.push(ch),
-        }
-    }
     out
 }
 
@@ -531,7 +517,7 @@ fn rewrite_html_text(
                         } else {
                             rewrite_url(current_rel, current_pkg, &value, map)
                         };
-                        out.push_str(&escape_html_attr(&rewritten));
+                        out.push_str(&escape_html(&rewritten));
                         if cursor < bytes.len() {
                             out.push(quote);
                             cursor += 1;
@@ -1057,7 +1043,7 @@ fn dir_listing_html(root: &Path, root_canon: &Path, rel: &str) -> Option<String>
     }
     entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
     let name = rel.rsplit('/').next().unwrap_or(rel);
-    let mut html = format!("<h1>{}/</h1>", escape_html_attr(name));
+    let mut html = format!("<h1>{}/</h1>", escape_html(name));
     if entries.is_empty() {
         html.push_str("<p>这个目录是空的。</p>");
         return Some(html);
@@ -1073,8 +1059,8 @@ fn dir_listing_html(root: &Path, root_canon: &Path, rel: &str) -> Option<String>
         let href = format!("/{rel_encoded}/{}{suffix}", encode_url_segment(&entry));
         html.push_str(&format!(
             "<li><a href=\"{}\">{}{}</a></li>",
-            escape_html_attr(&href),
-            escape_html_attr(&entry),
+            escape_html(&href),
+            escape_html(&entry),
             suffix
         ));
     }
@@ -1247,7 +1233,7 @@ pub fn build_zip(
                     .file_name()
                     .and_then(|name| name.to_str())
                     .unwrap_or("document");
-                let title = escape_html_attr(title);
+                let title = escape_html(title);
                 let page = format!(
                     "<!doctype html><html lang=\"zh-CN\" class=\"no-export-js\" data-theme=\"{normalized_theme}\" data-palette=\"{normalized_palette}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title}</title><link rel=\"stylesheet\" href=\"{prefix}_mirador/offline.css\"><script src=\"{prefix}_mirador/highlight.min.js\"></script></head><body><div class=\"doc-prose\" data-mirador-markdown=\"1\"><article class=\"markdown-body\">{rewritten}</article></div>{OFFLINE_PAGE_SCRIPT}</body></html>"
                 );
@@ -1272,7 +1258,7 @@ pub fn build_zip(
                 let depth = pkg_path.matches('/').count();
                 let prefix = "../".repeat(depth);
                 let title = rel.rsplit('/').next().unwrap_or("目录");
-                let title = escape_html_attr(title);
+                let title = escape_html(title);
                 let page = format!(
                     "<!doctype html><html lang=\"zh-CN\" class=\"no-export-js\" data-theme=\"{normalized_theme}\" data-palette=\"{normalized_palette}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title}</title><link rel=\"stylesheet\" href=\"{prefix}_mirador/offline.css\"><script src=\"{prefix}_mirador/highlight.min.js\"></script></head><body><div class=\"doc-prose\" data-mirador-markdown=\"1\"><article class=\"markdown-body\">{rewritten}</article></div>{OFFLINE_PAGE_SCRIPT}</body></html>"
                 );
@@ -1499,10 +1485,7 @@ mod tests {
             "{http_equiv}"
         );
 
-        assert_eq!(
-            escape_html_attr("<b>\"'&.md"),
-            "&lt;b&gt;&quot;&#39;&amp;.md"
-        );
+        assert_eq!(escape_html("<b>\"'&.md"), "&lt;b&gt;&quot;&#39;&amp;.md");
         let built_title = build_zip(root, "rock&roll.md", true, "xcode", "light", "tide").unwrap();
         let mut archive =
             zip::ZipArchive::new(std::fs::File::open(&built_title.temp).unwrap()).unwrap();

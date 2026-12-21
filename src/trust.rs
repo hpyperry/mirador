@@ -11,6 +11,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::cli::Cli;
+use crate::fsutil::{self, AtomicFallback, LockMode, WriteMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TrustState {
@@ -58,14 +59,9 @@ pub fn config_path_display() -> String {
 fn lock_config_dir(dir: &Path) -> Result<std::fs::File> {
     std::fs::create_dir_all(dir).with_context(|| format!("无法创建配置目录: {}", dir.display()))?;
     let path = dir.join("trust.lock");
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&path)
+    let file = fsutil::open_lock(&path)
         .with_context(|| format!("无法打开信任配置锁: {}", path.display()))?;
-    file.lock()
+    fsutil::acquire_lock(&file, LockMode::Blocking)
         .with_context(|| format!("无法锁定信任配置: {}", path.display()))?;
     Ok(file)
 }
@@ -108,13 +104,12 @@ fn save_config_to(path: &Path, config: &TrustConfig) -> Result<()> {
             .with_context(|| format!("无法创建配置目录: {}", parent.display()))?;
     }
     let text = toml::to_string_pretty(config).context("无法序列化 trust config")?;
-    let temp = path.with_extension("toml.tmp");
-    std::fs::write(&temp, text).with_context(|| format!("无法写入 {}", temp.display()))?;
-    if std::fs::rename(&temp, path).is_err() {
-        std::fs::write(path, std::fs::read_to_string(&temp).unwrap_or_default())
-            .with_context(|| format!("无法写入 {}", path.display()))?;
-        let _ = std::fs::remove_file(&temp);
-    }
+    fsutil::write_atomic(
+        path,
+        text.as_bytes(),
+        WriteMode::Default,
+        AtomicFallback::ReadTempOrEmpty,
+    )?;
     Ok(())
 }
 

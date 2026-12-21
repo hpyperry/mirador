@@ -1,3 +1,4 @@
+import { pushLayer } from '../ui/layers';
 import { abortAfter, isNarrow } from '../utils';
 
 function markNode(node: Node, needle: string): void {
@@ -35,13 +36,24 @@ export function mountSearch(): void {
   const form = document.getElementById('search-form') as HTMLFormElement | null;
   if (!link || !pop || !input || !form) return;
 
+  let offLayer: (() => void) | null = null;
   function setOpen(open: boolean): void {
     pop!.hidden = !open;
     link!.setAttribute('aria-expanded', String(open));
     if (open) {
+      if (!offLayer) {
+        offLayer = pushLayer({
+          id: 'search',
+          contains: (target) => wrap!.contains(target),
+          onDismiss: () => setOpen(false),
+        });
+      }
       window.setTimeout(() => {
         if (!pop!.hidden) input!.focus();
       }, 0);
+    } else {
+      offLayer?.();
+      offLayer = null;
     }
   }
 
@@ -54,7 +66,6 @@ export function mountSearch(): void {
   document.addEventListener('keydown', (event) => {
     const target = event.target as HTMLElement | null;
     const typing = Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable));
-    if (event.key === 'Escape') setOpen(false);
     if (event.key === '/' && !typing && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();
       if (isNarrow()) {
@@ -63,10 +74,6 @@ export function mountSearch(): void {
       }
       setOpen(true);
     }
-  });
-
-  document.addEventListener('click', (event) => {
-    if (!(event.target as Element | null)?.closest('.search-wrap')) setOpen(false);
   });
 
   form.addEventListener('submit', () => setOpen(false));

@@ -257,9 +257,16 @@ export default async function run(check) {
         host.click();
         const clickClosed = !host.classList.contains('is-open');
         host.click();
+        const selectRange = document.createRange();
+        selectRange.selectNodeContents(tip);
+        selection.removeAllRanges();
+        selection.addRange(selectRange);
+        document.querySelector('.export-confirm')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const staysOnSelection = host.classList.contains('is-open');
+        selection.removeAllRanges();
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         const escaped = !host.classList.contains('is-open') && document.querySelector('.export-confirm') !== null;
-        return { before, hovered, staysOpenOnTip, hiddenAfterLeave, selectedMatches: selectedText === tip.textContent, selectedLength: selectedText.length, hasInfoGlyph: host.querySelector('.icon.material-symbols-rounded')?.getAttribute('data-icon') === 'info', clickOpen, clickClosed, escaped };
+        return { before, hovered, staysOpenOnTip, hiddenAfterLeave, selectedMatches: selectedText === tip.textContent, selectedLength: selectedText.length, hasInfoGlyph: host.querySelector('.icon.material-symbols-rounded')?.getAttribute('data-icon') === 'info', clickOpen, clickClosed, staysOnSelection, escaped };
       })()`);
       let feedback = null;
       let feedbackRestored = null;
@@ -396,7 +403,54 @@ export default async function run(check) {
     check.eq('broken link copy feedback shows no success toast', brokenPage.feedback?.toast, '');
     check.eq('broken link copy feedback returns to idle after delay', brokenPage.feedbackRestored, true);
     check.eq('broken link click pins then closes tooltip', brokenPage.info?.clickOpen === true && brokenPage.info?.clickClosed === true, true);
+    check.eq('broken link tooltip stays open while its text is selected', brokenPage.info?.staysOnSelection, true);
     check.eq('broken link Escape closes tooltip without closing dialog', brokenPage.info?.escaped, true);
+
+    // Shared modal lifecycle: aria-modal, Tab trap over every focusable child,
+    // and focus restoration to the export trigger after closing.
+    await warnPage.goto(`${server.url}/media.md`);
+    await warnPage.evaluate(`document.getElementById('export-html').click()`);
+    await warnPage.waitFor(`document.getElementById('export-menu')?.hidden === false`, 1000);
+    await warnPage.evaluate(`document.getElementById('export-single').click()`);
+    check.eq('focus trap dialog opens for keyboard test', await warnPage.waitFor(`document.querySelector('.export-confirm') !== null`, 10000), true);
+    const trap = await warnPage.evaluate(`(() => {
+      const dialog = document.querySelector('.export-confirm');
+      if (!dialog) return null;
+      const items = Array.from(dialog.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0);
+      const start = document.activeElement;
+      const sequence = [];
+      for (let i = 0; i < items.length; i += 1) {
+        (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+        sequence.push(document.activeElement);
+      }
+      const wrapped = sequence[sequence.length - 1] === start;
+      const trapped = sequence.every((el) => Boolean(el && dialog.contains(el)));
+      const visited = items.every((el) => sequence.includes(el));
+      items[0].focus();
+      items[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+      const shiftWrapped = document.activeElement === items[items.length - 1];
+      (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      const forwardWrapped = document.activeElement === items[0];
+      return {
+        ariaModal: dialog.getAttribute('aria-modal') === 'true',
+        startId: start?.id || '',
+        itemCount: items.length,
+        wrapped,
+        trapped,
+        visited,
+        shiftWrapped,
+        forwardWrapped,
+      };
+    })()`);
+    check.eq('export confirm exposes aria-modal', trap?.ariaModal, true);
+    check.eq('export confirm starts focus on cancel', trap?.startId, 'export-confirm-cancel');
+    check.eq('export confirm Tab trap visits every focusable child', trap?.visited && trap?.itemCount >= 2, true);
+    check.eq('export confirm Tab stays inside and loops back to the start', trap?.trapped && trap?.wrapped, true);
+    check.eq('export confirm Shift+Tab wraps to the last focusable child', trap?.shiftWrapped, true);
+    check.eq('export confirm Tab wraps from the last focusable child to the first', trap?.forwardWrapped, true);
+    await warnPage.evaluate(`document.getElementById('export-confirm-cancel')?.click()`);
+    check.eq('closing export confirm restores focus to the export trigger', await warnPage.waitFor(`document.querySelector('.export-confirm') === null && document.activeElement?.id === 'export-html'`, 2000), true);
+
     await warnPage.goto(`${server.url}/doc.md`);
     await warnPage.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 4000);
     await warnPage.evaluate(`(() => {

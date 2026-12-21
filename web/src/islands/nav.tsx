@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from '../icons';
+import { pushLayer } from '../ui/layers';
 
 interface NavNode {
   name: string;
@@ -365,25 +366,11 @@ function NavApp({ panel, toggle, rootName, currentPath, currentIsDir }: NavProps
 
   useLayoutEffect(() => {
     if (!open) return;
-    function onKey(event: KeyboardEvent): void {
-      if (event.key === 'Escape') applyOpen(false);
-    }
-    function onPointer(event: MouseEvent): void {
-      const target = event.target as Element | null;
-      if (!target) return;
-      if (!target.closest('#nav-panel') && !target.closest('#nav-toggle')) {
-        applyOpen(false, false);
-      }
-    }
-    const scrim = document.getElementById('nav-scrim');
-    scrim?.addEventListener('click', close);
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('click', onPointer);
-    return () => {
-      scrim?.removeEventListener('click', close);
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('click', onPointer);
-    };
+    return pushLayer({
+      id: 'nav-drawer',
+      contains: (target) => panel.contains(target) || toggle.contains(target),
+      onDismiss: (reason) => applyOpen(false, reason === 'escape'),
+    });
   }, [open]);
 
   useEffect(() => {
