@@ -6,6 +6,7 @@ export default async function run(check) {
   const browser = await launchBrowser();
   try {
     const page = await browser.openPage();
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await page.goto(`${server.url}/index.md`);
     check.eq('heading id/anchor', await page.evaluate(`(() => { const h = document.querySelector('.markdown-body h1'); return [h?.id, h?.querySelector('.anchor')?.getAttribute('href')]; })()`), ['markdown-fixture', '#markdown-fixture']);
     check.eq('task list readonly checkboxes', await page.evaluate(`[...document.querySelectorAll('.markdown-body .task-list-item input[type=checkbox]')].map((b) => [b.disabled, b.checked])`), [[true, true], [true, false]]);

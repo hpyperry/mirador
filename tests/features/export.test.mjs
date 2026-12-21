@@ -15,6 +15,7 @@ export default async function run(check) {
   const tempDir = await mkdtemp(join(tmpdir(), 'mirador-export-test-'));
   try {
     const page = await browser.openPage();
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     const installCapture = async (target = page) => {
       await target.evaluate(`(() => {
         if (!window.__origCreateObjectURL) {
@@ -450,6 +451,7 @@ export default async function run(check) {
       spawnSync('unzip', ['-q', zipPath, '-d', offlineDir]);
       const offlinePage = await browser.openPage();
       try {
+        await offlinePage.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
         await offlinePage.goto(`file://${join(offlineDir, 'index.html')}`);
         await offlinePage.waitFor(`document.querySelector('.copy-btn') !== null`, 5000);
         await offlinePage.evaluate(`document.execCommand = () => true; document.querySelector('.copy-btn').click();`);
