@@ -3,6 +3,46 @@
 > 项目自 2026-12-19 起由 `mdview` 更名为 `mirador`（不做旧名兼容）；以下 3.3.0 及
 > 更早版本记录、`docs/releases/`、`docs/archive/` 与 ADR 正文保留当时的旧名与示例。
 
+## 4.0.0（2026-12-22）
+
+### 架构与共享基础
+
+- **server.rs 拆分与代码规模门禁**：#161/#170–#174 将 `src/server.rs` 从 12,624 行
+  拆至 6,336 行，新增 `settings_ui`/`nav`/`search`/`source`/`browse`/`page` 子域；
+  #168 接入生产文件/测试文件/生产函数规模检查与只许收紧的基线。
+- **共享组件审计落地**：主题 manifest 单源（`theme.json` + `src/theme.rs` +
+  `web/src/theme.ts`）与 `document.rs` 文档头收口；前端 `ui/layers.ts` 浮层栈与
+  `ui/modal.ts` 焦点陷阱；服务端 `http.rs`/`asset_routes.rs`/`html_escape.rs`/
+  `util.rs` 收口重复 helper/响应/资产路由；新增 `fsutil.rs` 统一私有写、原子写与
+  文件锁。修复设置页 `ping`/`check_profile`/`lock` 缺失的 nosniff 头。
+- **审计与 QA 报告入库**：共享组件审计（前端 + Rust）与三组 102 场景独立集成 QA
+  的报告、截图/GIF、脚本与结果 JSON 收入 `docs/research/` 与 `docs/testing/reports/`。
+
+### 体验与一致性
+
+- **全站复制反馈（#181）**：六处复制统一为对号/失败状态与约 200ms 回弹，3 秒后
+  恢复；文案/aria/tooltip 同步，失败保留 toast，尊重 `prefers-reduced-motion`。
+- **主题与页面外壳**：默认色板统一为 tide，修掉 CSS `:root` 默认 fog 与 HTML 默认
+  tide 的漂移；六套色板由同一 manifest 驱动；页面与设置页共用 document head。
+- **浮层与弹窗**：Escape/外部点击按层栈只关栈顶，移除多处 `stopPropagation`；
+  导出确认框统一 Tab 循环与焦点归还；设置/媒体 dialog 补 `aria-modal`。
+- **导出与设置**：导出确认弹窗按失败原因分组列路径，帮助气泡改为可选中 DOM 文本；
+  设置保存失败保持原子，命令行覆盖以 profile 值与内置默认值共用基线。
+
+### 缺陷修复
+
+- **TOC 常驻岛鼠标点击（#183）**：ripple 压扁 flex 子项导致 click 落空；加
+  `flex: 0 0 auto` 并补真实鼠标回归。
+- **压缩包虚拟目录搜索范围（#188）**：不再携带无效 `dir`；搜索页收到无效 `dir` 时
+  302 到规范 URL，地址栏与表单一致。
+- **设置页安全头**：补齐 `ping` / `check_profile` / `lock` 的 nosniff 与长度头。
+
+### 测试
+
+- Rust 333 项（194 单元 + 1 golden + 138 渲染兼容）；15 个 feature 模块 1054 项断言；
+  TTY Trust 10、源码性能 4、artifact 冒烟 7；三 OS PR CI 全绿。详见
+  [`docs/releases/4.0.0.md`](docs/releases/4.0.0.md)。
+
 ## 3.7.0（2026-12-20）
 
 ### 实例与配置

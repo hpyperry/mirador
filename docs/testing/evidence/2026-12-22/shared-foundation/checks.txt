@@ -1,0 +1,23 @@
+4.0.0 post-fix evidence (release/4.0.0, 2026-12-22, macOS arm64, Chrome 159 headless, 1440x900)
+Fixture: tests/fixtures/layout/root
+
+TOC island (long.md, long-section-05)
+  mouse pointer down: rippling=true height=36 (before fix expected height 16 after ripple)
+  mouse pointer up: clicked=true
+  after: active=long-section-05 scrollTop=484
+  evidence: toc-island-before-click.png, toc-island-after-click.png
+  pre-fix repro GIF: docs/testing/reports/2026-12-21-refactor-integration-qa/qa-a-evidence/S15-toc-bug.gif
+
+Theme default (doc.md, no data-palette)
+  defaultPalette=tide
+  evidence: theme-tide-default.png
+
+Theme fog explicit (click [data-palette-opt="fog"])
+  fogPalette=fog
+  evidence: theme-fog-explicit.png
+
+Full test:
+  bash tests/run-all.sh -> ALL LOCAL CHECKS PASSED (exit 0)
+  cargo test: 194 lib + 1 golden + 138 render_compat
+  feature: 15 modules PASS=1054 FAIL=0
+  TTY trust 10, source perf 4, artifact 7
