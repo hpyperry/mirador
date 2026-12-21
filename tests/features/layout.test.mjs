@@ -6,6 +6,7 @@ export default async function run(check) {
   const browser = await launchBrowser();
   try {
     const page = await browser.openPage();
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await page.setViewport(1440, 900);
     await page.goto(`${server.url}/doc.md`);
     check.eq('topbar shows filename', await page.evaluate(`document.querySelector('.topbar-title h1')?.textContent`), 'doc.md');
@@ -30,6 +31,22 @@ export default async function run(check) {
     await page.setViewport(1000, 900);
     await page.goto(`${server.url}/doc.md`);
     check.eq('inline toc below 1100', await page.evaluate(`document.querySelector('.toc-inline') !== null`), true);
+    // The island flex fix must not regress the inline TOC used below 1100px.
+    await page.evaluate(`(() => { const details = document.querySelector('.toc-inline details'); details.open = true; details.scrollIntoView({ block: 'center' }); })()`);
+    const inlinePoint = await page.evaluate(`(() => {
+      const link = document.querySelector('.toc-inline .toc-link[data-target="section-b"]');
+      const rect = link.getBoundingClientRect();
+      return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2), visible: rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight };
+    })()`);
+    check.eq('inline toc target link is visible after opening details', inlinePoint.visible, true);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: inlinePoint.x, y: inlinePoint.y, button: 'none' });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: inlinePoint.x, y: inlinePoint.y, button: 'left', buttons: 1, clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: inlinePoint.x, y: inlinePoint.y, button: 'left', buttons: 0, clickCount: 1 });
+    check.eq('inline toc link real mouse click scrolls content', await page.waitFor(`(() => {
+      const card = document.querySelector('.content-card');
+      const top = getComputedStyle(card).overflowY === 'auto' ? card.scrollTop : window.scrollY;
+      return top > 0 && document.querySelector('.toc-inline .toc-link.active')?.dataset.target === 'section-b';
+    })()`, 2000), true);
     await page.setViewport(390, 844);
     await page.goto(`${server.url}/doc.md`);
     check.eq('no horizontal overflow on mobile', await page.evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`), true);
@@ -172,6 +189,32 @@ export default async function run(check) {
     await page.evaluate(`document.querySelector('[data-palette-opt="tide"]').click()`);
     await page.goto(`${server.url}/long.md`);
     check.eq('long document toc scrolls independently', await page.waitFor(`document.querySelectorAll('#toc-island .toc-link').length >= 60`, 3000), true);
+    // #183: the persistent TOC island paints a ripple on pointerdown. Drive a
+    // real mouse press/release through CDP so hit-testing and the browser
+    // generated click are exercised (`el.click()` would bypass the flex shrink).
+    const tocTarget = 'long-section-05';
+    const tocPoint = await page.evaluate(`(() => {
+      const link = document.querySelector('#toc-island .toc-link[data-target="${tocTarget}"]');
+      const list = document.querySelector('.toc-island-list');
+      const rect = link.getBoundingClientRect();
+      const box = list.getBoundingClientRect();
+      return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2), height: rect.height, visible: rect.top >= box.top && rect.bottom <= box.bottom && rect.width > 0 };
+    })()`);
+    check.eq('toc island target link is visible before click', tocPoint.visible && tocPoint.height >= 30, true);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: tocPoint.x, y: tocPoint.y, button: 'none' });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: tocPoint.x, y: tocPoint.y, button: 'left', buttons: 1, clickCount: 1 });
+    const tocPressed = await page.evaluate(`(() => {
+      const link = document.querySelector('#toc-island .toc-link[data-target="${tocTarget}"]');
+      const hit = document.elementFromPoint(${tocPoint.x}, ${tocPoint.y});
+      return { height: Math.round(link?.getBoundingClientRect().height || 0), rippling: Boolean(link?.classList.contains('is-rippling')), underPointer: hit?.closest('.toc-link')?.dataset.target || '' };
+    })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: tocPoint.x, y: tocPoint.y, button: 'left', buttons: 0, clickCount: 1 });
+    check.eq('toc island link keeps its height while ripple is pressed', tocPressed.rippling && tocPressed.height >= tocPoint.height - 1 && tocPressed.underPointer === tocTarget, true);
+    check.eq('real mouse click on toc island scrolls content and activates target', await page.waitFor(`document.querySelector('.content-card').scrollTop > 0 && document.querySelector('#toc-island .toc-link.active')?.dataset.target === '${tocTarget}'`, 2000), true);
+    await page.evaluate(`document.querySelector('#toc-island .toc-link[data-target="long-section-10"]')?.focus()`);
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    check.eq('keyboard enter on toc island link still navigates', await page.waitFor(`document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'long-section-10'`, 2000), true);
     await page.goto(`${server.url}/no-toc.md`);
     check.eq('no-toc stays single column', await page.evaluate(`document.body.dataset.hasToc !== '1'`), true);
 
@@ -190,6 +233,20 @@ export default async function run(check) {
     check.eq('nav escape closes and restores focus', await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true' && document.activeElement?.id === 'nav-toggle'`, 2000), true);
     await page.evaluate(`document.querySelector('.toc-rail-btn')?.click()`);
     check.eq('toc overlay opens', await page.waitFor(`document.querySelector('.toc-pop') !== null`, 1000), true);
+    // The thin rail popover is a separate TOC surface; a real mouse click must
+    // still navigate after the island flex fix.
+    const popPoint = await page.evaluate(`(() => {
+      const link = document.querySelector('.toc-pop .toc-link[data-target="section-b"]');
+      const rect = link.getBoundingClientRect();
+      return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2), visible: rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight };
+    })()`);
+    check.eq('thin rail toc target link is visible in popover', popPoint.visible, true);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: popPoint.x, y: popPoint.y, button: 'none' });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: popPoint.x, y: popPoint.y, button: 'left', buttons: 1, clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: popPoint.x, y: popPoint.y, button: 'left', buttons: 0, clickCount: 1 });
+    check.eq('thin rail toc link real mouse click scrolls content', await page.waitFor(`document.querySelector('.content-card').scrollTop > 0 && document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'section-b'`, 2000), true);
+    await page.evaluate(`document.querySelector('.toc-rail-btn')?.click()`);
+    await page.waitFor(`document.querySelector('.toc-pop') !== null`, 1000);
     await page.evaluate(`document.querySelector('.toc-close')?.click()`);
     check.eq('toc close returns focus to trigger', await page.waitFor(`document.querySelector('.toc-pop') === null && document.activeElement?.classList.contains('toc-rail-btn')`, 1000), true);
     await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, ctrlKey: true }))`);

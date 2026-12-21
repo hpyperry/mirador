@@ -30,6 +30,39 @@ export default async function run(check) {
     check.eq('nested zip treated as regular file', nested.status, 200);
     await page.goto(`${server.url}/sample.zip/`);
     check.includes('archive page shows breadcrumb', await page.html(), 'sample.zip');
+    // #188: archive virtual directories are not real search scopes. The topbar
+    // search must not pass an ignored `dir`, and a stale `dir` URL must fall
+    // back to the same global scope the search form shows.
+    const archiveDirPage = await fetchText(`${server.url}/sample.zip/docs/`);
+    check.includes('archive dir topbar search link omits virtual dir', archiveDirPage.text, 'id="search-open" href="/search?__mirador=search"');
+    check.excludes('archive dir topbar search form has no virtual dir input', archiveDirPage.text, 'name="dir"');
+    const archiveDocPage = await fetchText(`${server.url}/sample.zip/docs/a.md`);
+    check.excludes('archive doc topbar search form has no virtual dir input', archiveDocPage.text, 'name="dir"');
+    const stale = await fetchText(`${server.url}/search?__mirador=search&q=Archive&dir=sample.zip%2Fdocs`, { redirect: 'manual' });
+    check.eq('stale archive search dir redirects to canonical search', stale.status, 302);
+    check.eq('stale archive search dir location drops dir', stale.headers.get('location'), '/search?__mirador=search&q=Archive');
+    const global = await fetchText(`${server.url}/search?__mirador=search&q=Archive&dir=sample.zip%2Fdocs`);
+    check.excludes('archive search fallback form has no dir input', global.text, 'name="dir"');
+    check.includes('archive search fallback returns real global result', global.text, 'href="/docs/a.md"');
+
+    await page.setViewport(1440, 900);
+    await page.goto(`${server.url}/sample.zip/docs/`);
+    await page.waitFor(`document.getElementById('search-open') !== null`, 3000);
+    const archiveTopbar = await page.evaluate(`({
+      openHref: document.getElementById('search-open')?.getAttribute('href') || '',
+      dirInput: document.querySelector('#search-form input[name="dir"]')?.value ?? null,
+    })`);
+    check.eq('archive topbar search link has no dir', archiveTopbar.openHref === '/search?__mirador=search' && archiveTopbar.dirInput === null, true);
+    await page.evaluate(`document.getElementById('search-open').click()`);
+    check.eq('archive topbar search popover opens without dir', await page.waitFor(`document.getElementById('search-pop')?.hidden === false && document.activeElement?.id === 'search-input'`, 2000), true);
+    await page.send('Input.insertText', { text: 'Archive' });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', text: '\r', windowsVirtualKeyCode: 13 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    check.eq('archive topbar search lands on canonical global search URL', await page.waitFor(`location.pathname === '/search' && location.search.includes('q=Archive') && !location.search.includes('dir=')`, 3000), true);
+    check.eq('archive topbar search results match global form scope', await page.waitFor(`(() => {
+      const form = document.querySelector('.search-page-form');
+      return !!form && !form.querySelector('input[name="dir"]') && Array.from(document.querySelectorAll('.result-head')).some((a) => a.getAttribute('href') === '/docs/a.md');
+    })()`, 3000), true);
     await page.close();
   } finally {
     await browser.close();
