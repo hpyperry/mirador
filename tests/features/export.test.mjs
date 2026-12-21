@@ -61,6 +61,7 @@ export default async function run(check) {
 
     await page.setViewport(1440, 900);
     await page.goto(`${server.url}/doc.md`);
+    await page.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 4000);
     check.eq('export buttons present', await page.evaluate(`['export-png','export-pdf','export-html'].every((id) => document.getElementById(id) !== null)`), true);
     await page.evaluate(`document.getElementById('export-html').click()`);
     check.eq('export html menu opens', await page.waitFor(`document.querySelectorAll('[role="menuitem"], .export-menu button').length >= 2`, 2000), true);
@@ -180,6 +181,7 @@ export default async function run(check) {
 
     // F-113: raw HTML behavior survives standalone export.
     await page.goto(`${server.url}/raw.md`);
+    await page.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 4000);
     await installCapture();
     await page.evaluate(`document.getElementById('export-html').click()`);
     await page.waitFor(`document.getElementById('export-menu')?.hidden === false`, 1000);
@@ -203,6 +205,7 @@ export default async function run(check) {
     await warnPage.setViewport(1440, 900);
     const attemptSingleFrom = async (url, decision, probeCopy = false) => {
       await warnPage.goto(url);
+      await warnPage.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 4000);
       await warnPage.evaluate(`document.getElementById('mirador-toast')?.remove()`);
       await installCapture(warnPage);
       await warnPage.evaluate(`document.getElementById('export-html').click()`);
@@ -395,6 +398,7 @@ export default async function run(check) {
     check.eq('broken link click pins then closes tooltip', brokenPage.info?.clickOpen === true && brokenPage.info?.clickClosed === true, true);
     check.eq('broken link Escape closes tooltip without closing dialog', brokenPage.info?.escaped, true);
     await warnPage.goto(`${server.url}/doc.md`);
+    await warnPage.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 4000);
     await warnPage.evaluate(`(() => {
       window.__realFetch = window.fetch.bind(window);
       window.fetch = (input, init) => {
@@ -468,6 +472,7 @@ export default async function run(check) {
     try {
       const safePage = await browser.openPage();
       await safePage.goto(`${safeServer.url}/doc.md`);
+      await safePage.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 4000);
       await safePage.evaluate(`document.getElementById('export-html').click()`);
       check.eq('safe mode offline export option disabled', await safePage.waitFor(`document.getElementById('export-offline')?.disabled === true && (document.getElementById('export-offline')?.textContent || '').includes('当前模式下不可用')`, 2000), true);
       await safePage.close();
