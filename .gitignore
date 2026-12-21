@@ -10,7 +10,8 @@ __pycache__/
 /target/
 
 # 前端依赖与本地构建产物（正式产物进入 Cargo OUT_DIR）
-/web/node_modules/
+# 不带尾斜杠，同时忽略 node_modules 目录与本地开发用符号链接
+/web/node_modules
 /web/dist/
 
 # 虚拟环境（本项目零依赖，出现即代表本地临时试验）
