@@ -1,5 +1,5 @@
 import { abortAfter, copyText, showToast } from '../utils';
-import { bindHelpTip, createInfoGlyph } from '../help-tip';
+import { bindHelpTip, createInfoGlyph, type HelpTipHandle } from '../help-tip';
 import { highlightInWorker } from '../worker-highlight';
 
 const MAX_SIDE = 16000;
@@ -1707,6 +1707,16 @@ function exportIssuesMessage(
   if (issues.limitReached) reasons.push('超过链接文档页数或深度限制');
   const reason = reasons.length > 0 ? `（${reasons.join('，')}）` : '';
   const groups = buildExportLinkIssueGroups(issues.linkIssues, maxBytes, maxPages, maxDepth);
+  if (issues.budgetExceeded && !groups.some((group) => group.label === '超出导出资源上限')) {
+    groups.push({
+      label: '部分资源超出导出资源上限',
+      hint: `导出资源上限：当前 ${formatExportLimitBytes(maxBytes)}（可在设置页「导出」分组调整）`,
+      reason: '部分图片、样式表、脚本或音视频资源超出导出资源上限，未能内嵌，将保留原地址。',
+      advice: '站点管理员可在设置页「导出」分组调整「导出资源上限」后重试；也可改用导出离线包。',
+      code: '',
+      paths: [],
+    });
+  }
   const feedback = [
     '单文件 HTML 导出未内嵌内容反馈',
     `来源页面：${window.location.origin}${window.location.pathname}`,
@@ -1716,10 +1726,10 @@ function exportIssuesMessage(
       `原因：${group.reason}`,
       `建议：${group.advice}`,
       ...(group.code ? [`诊断信息：${group.code}`] : []),
-      '未内嵌链接：',
-      ...group.paths.map((path) => `- ${path}`),
+      ...(group.paths.length ? ['未内嵌链接：', ...group.paths.map((path) => `- ${path}`)] : []),
       '',
     ]),
+    `未内嵌汇总：${parts.join('、')}`,
     `导出设置：导出资源上限 ${formatExportLimitBytes(maxBytes)}；导出最大页数 ${maxPages === 0 ? '不限制' : maxPages}；导出最大深度 ${maxDepth === 0 ? '不限制' : maxDepth}`,
   ].join('\n');
   return {
@@ -1751,6 +1761,7 @@ function confirmPartialExport(report: ExportIssueReport): Promise<boolean> {
     const details = document.createElement('div');
     details.className = 'export-confirm-groups';
     details.id = 'export-confirm-groups';
+    const infoHandles: HelpTipHandle[] = [];
     report.groups.forEach((group, index) => {
       const section = document.createElement('section');
       section.className = 'export-confirm-group';
@@ -1758,7 +1769,7 @@ function confirmPartialExport(report: ExportIssueReport): Promise<boolean> {
       head.className = 'export-confirm-group-head';
       const heading = document.createElement('h3');
       heading.className = 'export-confirm-group-title';
-      heading.textContent = `${group.label}（${group.paths.length}）`;
+      heading.textContent = group.paths.length > 0 ? `${group.label}（${group.paths.length}）` : group.label;
       const info = document.createElement('span');
       info.className = 'settings-help export-confirm-info';
       info.id = `export-confirm-info-${index}`;
@@ -1787,7 +1798,7 @@ function confirmPartialExport(report: ExportIssueReport): Promise<boolean> {
         `建议：${group.advice}`,
         ...(group.code ? [`诊断信息：${group.code}`] : []),
       ].join('\n');
-      bindHelpTip(info, helpText, {
+      infoHandles.push(bindHelpTip(info, helpText, {
         onOpen: (host, tip) => {
           const rect = host.getBoundingClientRect();
           const width = tip.offsetWidth;
@@ -1801,7 +1812,7 @@ function confirmPartialExport(report: ExportIssueReport): Promise<boolean> {
           tip.style.left = `${Math.round(left)}px`;
           tip.style.top = `${Math.round(top)}px`;
         },
-      });
+      }));
     });
     const actions = document.createElement('div');
     actions.className = 'export-confirm-actions';
@@ -1837,7 +1848,7 @@ function confirmPartialExport(report: ExportIssueReport): Promise<boolean> {
     overlay.appendChild(dialog);
 
     const closeOpenInfo = (): void => {
-      dialog.querySelectorAll<HTMLElement>('.export-confirm-info.is-open').forEach((node) => node.classList.remove('is-open'));
+      for (const handle of infoHandles) handle.close();
     };
     window.addEventListener('scroll', closeOpenInfo, true);
     window.addEventListener('resize', closeOpenInfo);
@@ -1845,6 +1856,7 @@ function confirmPartialExport(report: ExportIssueReport): Promise<boolean> {
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('scroll', closeOpenInfo, true);
       window.removeEventListener('resize', closeOpenInfo);
+      for (const handle of infoHandles) handle.dispose();
       overlay.remove();
       if (previousFocus?.isConnected) previousFocus.focus();
       resolve(result);

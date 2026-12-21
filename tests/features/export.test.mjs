@@ -245,7 +245,14 @@ export default async function run(check) {
         tip.dispatchEvent(new MouseEvent('mouseleave'));
         await new Promise((resolve) => setTimeout(resolve, 220));
         const hiddenAfterLeave = !host.classList.contains('is-open');
-        return { before, hovered, staysOpenOnTip, hiddenAfterLeave, selectedMatches: selectedText === tip.textContent, selectedLength: selectedText.length, hasInfoGlyph: host.querySelector('.icon.material-symbols-rounded')?.getAttribute('data-icon') === 'info' };
+        host.click();
+        const clickOpen = host.classList.contains('is-open');
+        host.click();
+        const clickClosed = !host.classList.contains('is-open');
+        host.click();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        const escaped = !host.classList.contains('is-open') && document.querySelector('.export-confirm') !== null;
+        return { before, hovered, staysOpenOnTip, hiddenAfterLeave, selectedMatches: selectedText === tip.textContent, selectedLength: selectedText.length, hasInfoGlyph: host.querySelector('.icon.material-symbols-rounded')?.getAttribute('data-icon') === 'info', clickOpen, clickClosed, escaped };
       })()`);
       let feedback = null;
       if (probeCopy) {
@@ -259,7 +266,7 @@ export default async function run(check) {
           } catch { /* use the real clipboard if it cannot be replaced */ }
           document.getElementById('export-confirm-copy')?.click();
           await new Promise((resolve) => setTimeout(resolve, 40));
-          return { copied: window.__miradorCopied || '', toast: document.getElementById('mirador-toast')?.textContent || '' };
+          return { copied: window.__miradorCopied || '', toast: document.getElementById('mirador-toast')?.textContent || '', toastZ: getComputedStyle(document.getElementById('mirador-toast')).zIndex };
         })()`);
       }
       const capturesBefore = await warnPage.evaluate(`window.__captures.length`);
@@ -328,6 +335,10 @@ export default async function run(check) {
       check.includes('budget limit dialog states size reason', budgetLimit.message, '超出导出大小上限');
       check.includes('budget limit details name byte setting', budgetLimit.detailsText, '导出资源上限：当前 1 B');
       check.eq('budget limit details list skipped paths', budgetLimit.pathsCount > 0, true);
+      const imageBudget = await attemptSingleFrom(`${budgetServer.url}/image-only.md`, 'cancel');
+      check.includes('image-only budget dialog names byte setting', imageBudget.detailsText, '导出资源上限：当前 1 B');
+      check.eq('image-only budget dialog adds a limit group', imageBudget.groupLabels, '部分资源超出导出资源上限');
+      check.includes('image-only budget dialog explains missing resources', imageBudget.detailsText, '部分图片、样式表、脚本或音视频资源超出导出资源上限');
     } finally {
       await budgetServer.stop();
     }
@@ -360,6 +371,9 @@ export default async function run(check) {
     check.includes('broken link feedback states cause and advice', brokenPage.feedback?.copied || '', '原因：导出时需要读取该链接指向的文档');
     check.includes('broken link feedback includes diagnostic code', brokenPage.feedback?.copied || '', '诊断信息：HTTP 404');
     check.includes('broken link copy feedback shows toast', brokenPage.feedback?.toast || '', '已复制反馈信息');
+    check.eq('broken link click pins then closes tooltip', brokenPage.info?.clickOpen === true && brokenPage.info?.clickClosed === true, true);
+    check.eq('broken link Escape closes tooltip without closing dialog', brokenPage.info?.escaped, true);
+    check.eq('copy feedback toast sits above the dialog overlay', brokenPage.feedback?.toastZ, '130');
     await warnPage.goto(`${server.url}/doc.md`);
     await warnPage.evaluate(`(() => {
       window.__realFetch = window.fetch.bind(window);

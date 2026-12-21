@@ -4956,3 +4956,4 @@ body.settings-standalone-body { min-height: 100vh; background: var(--md-sys-colo
 .plugin-deps .settings-help > .help-tip { top: calc(100% + 8px); right: auto; left: 0; max-width: min(340px, calc(100vw - 64px)); }
 .fmt-card-info > .help-tip { top: calc(100% + 8px); left: -8px; z-index: 40; max-width: min(360px, calc(100vw - 48px)); }
 .settings-help.export-confirm-info > .help-tip { position: fixed; top: 0; left: 0; right: auto; z-index: 60; max-width: min(360px, calc(100vw - 32px)); }
+.export-confirm-overlay ~ .toast { z-index: 130; }

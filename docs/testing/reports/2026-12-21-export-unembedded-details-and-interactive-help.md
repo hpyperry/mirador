@@ -24,16 +24,16 @@
 | #165 / F-126 | 反馈信息复制 | 点击「复制反馈信息」 | 显示「已复制反馈信息」toast，复制内容含来源页面、路径、原因、建议与诊断信息 | 通过 | `docs/testing/evidence/2026-12-21/export-help/03-export-copy-feedback.png` |
 | #165 / F-126 | 设置页问号统一与可选中 | 设置页展开分组，悬停 `.settings-help` | 使用 Material `info` 图标与真实 `.help-tip` DOM 气泡；文本可选中复制，指针移入气泡不消失 | 通过 | `docs/testing/evidence/2026-12-21/export-help/04-settings-help-info-tooltip.png`、`.../evidence-checks.txt` |
 | #165 / F-104、F-114 | 上限原因与当前值 | `--export-max-pages 1` / `--export-max-bytes 1` | 弹窗显示对应设置项与当前值（导出最大页数：当前 1；导出资源上限：当前 1 B），并与 404 等非上限原因区分 | 通过 | `docs/testing/evidence/2026-12-21/export-help/evidence-checks.txt` |
-| 全量回归 | `bash tests/run-all.sh` | — | `ALL LOCAL CHECKS PASSED`：170 单元 + 138 渲染兼容 + 32 golden、15 模块 970 项、TTY 10、性能 4、artifact 7 | 通过 | `docs/testing/selftest.md` |
+| 全量回归 | `bash tests/run-all.sh` | — | `ALL LOCAL CHECKS PASSED`：170 单元 + 138 渲染兼容 + 32 golden、15 模块 976 项、TTY 10、性能 4、artifact 7 | 通过 | `docs/testing/selftest.md` |
 
 ## 说明
 
 - 截图对比确认：修复前弹窗只显示「检测到有 12 篇链接文档未内嵌」；修复后分组列出原因和 12 个路径，悬停信息图标显示分行的原因/建议/诊断信息。
 - 修复过程中发现并处理：内联展开 tooltip 会撑高居中的弹窗导致问号在鼠标下消失→闪烁，最终改为与站点一致的 `.help-tip` 真实 DOM 气泡，导出弹窗使用 fixed 定位（滚动容器裁剪不到），并固定 `.export-confirm-groups` 高度。
-- 设置页 `.settings-help` 与 `.fmt-card-info` 的旧 `::after` 文本改为真实 DOM 气泡后，支持选中复制、`aria-describedby`、悬停/聚焦打开与指针移入保持；新增回归断言覆盖。
+- 设置页 `.settings-help` 与 `.fmt-card-info` 的旧 `::after` 文本改为真实 DOM 气泡后，支持选中复制、`aria-describedby`、悬停/聚焦打开与指针移入保持；新增回归断言覆盖；补充处理了气泡监听器清理、点击固定/再次点击收起、Escape 关闭、滚动后固定态复位、无链接资源预算时的「部分资源超出导出资源上限」分组，以及复制反馈 toast 的层级。
 - docs 下 `../../tests/...` 的 12 个 404 是 docs 站点根路径的独立问题，本轮未处理。
 
 ## 覆盖缺口与结论
 
 - 仅 macOS arm64 + Chrome 159 headless 截图验证；Windows/Linux 由 CI 自动测试覆盖。
-- 结论：#165 的导出明细、问号交互与 41 条新增 feature 断言全部通过，全量验收通过。
+- 结论：#165 的导出明细、问号交互与 47 条新增 feature 断言全部通过，全量验收通过。

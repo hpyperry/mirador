@@ -15,8 +15,7 @@ export default async function run(check) {
     await page.evaluate(`document.getElementById('find-open')?.click()`);
     check.eq('find panel opens', await page.waitFor(`document.getElementById('find-panel')?.hidden === false`, 2000), true);
     await page.evaluate(`(() => { const i = document.getElementById('find-input'); i.value = 'add'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await new Promise((r) => setTimeout(r, 250));
-    check.eq('find returns matches', await page.evaluate(`document.getElementById('find-count')?.textContent !== '0/0'`), true);
+    check.eq('find returns matches', await page.waitFor(`document.getElementById('find-count')?.textContent !== '0/0'`, 3000), true);
     await page.goto(`${server.url}/format.json`);
     check.eq('format button present for json', await page.evaluate(`document.getElementById('format-toggle') !== null`), true);
     await page.evaluate(`document.getElementById('format-toggle').click()`);
