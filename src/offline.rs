@@ -650,6 +650,7 @@ const OFFLINE_PAGE_SCRIPT: &str = r#"<script>
 (function () {
   document.documentElement.classList.remove('no-export-js');
   var NS = 'http://www.w3.org/2000/svg';
+  var COPY_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
   function language(code) {
     var match = (code.className || '').match(/(?:^|\s)language-([\w-]+)/);
     return match ? match[1] : '代码';
@@ -675,10 +676,8 @@ const OFFLINE_PAGE_SCRIPT: &str = r#"<script>
       button.className = 'copy-btn';
       button.type = 'button';
       button.setAttribute('aria-label', '复制代码');
-      var label = document.createElement('span');
-      label.className = 'copy-label';
-      label.textContent = '复制';
-      button.appendChild(label);
+      button.setAttribute('aria-live', 'polite');
+      button.innerHTML = COPY_ICON + '<span class="copy-label">复制</span>';
       bar.appendChild(lang);
       bar.appendChild(button);
       block.insertBefore(bar, pre);
@@ -704,18 +703,55 @@ const OFFLINE_PAGE_SCRIPT: &str = r#"<script>
     done = done || legacy;
     return done();
   }
+  function setIcon(button, state) {
+    var svg = button.querySelector('svg');
+    if (!svg) return;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    if (state === 'copied') {
+      var check = document.createElementNS(NS, 'path');
+      check.setAttribute('d', 'M20 6 9 17l-5-5');
+      svg.appendChild(check);
+      return;
+    }
+    if (state === 'failed') {
+      var cross = document.createElementNS(NS, 'path');
+      cross.setAttribute('d', 'M4 4l16 16M20 4 4 20');
+      svg.appendChild(cross);
+      return;
+    }
+    var rect = document.createElementNS(NS, 'rect');
+    rect.setAttribute('x', '9');
+    rect.setAttribute('y', '9');
+    rect.setAttribute('width', '11');
+    rect.setAttribute('height', '11');
+    rect.setAttribute('rx', '2');
+    svg.appendChild(rect);
+    var path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1');
+    svg.appendChild(path);
+  }
+  function setState(button, state) {
+    var label = button.querySelector('.copy-label');
+    button.setAttribute('data-copy-state', state);
+    if (label) label.textContent = state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制';
+    if (!button.__miradorCopyAria) button.__miradorCopyAria = button.getAttribute('aria-label') || '复制代码';
+    button.setAttribute('aria-label', state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : button.__miradorCopyAria);
+    setIcon(button, state);
+    if (button.__miradorCopyTimer) window.clearTimeout(button.__miradorCopyTimer);
+    if (state === 'idle') {
+      button.__miradorCopyTimer = 0;
+      return;
+    }
+    button.__miradorCopyTimer = window.setTimeout(function () { setState(button, 'idle'); }, 3000);
+  }
   document.addEventListener('click', function (event) {
     var button = event.target && event.target.closest ? event.target.closest('.copy-btn') : null;
     if (!button) return;
     var block = button.closest('.code-block');
     var code = block ? block.querySelector('pre > code') : null;
     if (!code) return;
-    var label = button.querySelector('.copy-label');
     var text = code.textContent || '';
-    function finish(ok) {
-      if (label) label.textContent = ok ? '已复制' : '复制失败';
-      setTimeout(function () { if (label) label.textContent = '复制'; }, 1200);
-    }
+    function finish(ok) { setState(button, ok ? 'copied' : 'failed'); }
     if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
       navigator.clipboard.writeText(text).then(function () { finish(true); }, function () {
         try { copyText(text); finish(true); } catch (error) { finish(false); }

@@ -1,0 +1,11 @@
+ok   markdown code copy enters copied state :: {"state":"copied","icon":"check","label":"已复制","aria":"已复制","animation":"copy-feedback-pop"}
+ok   markdown code copy pop animation is active :: copy-feedback-pop
+ok   markdown code copy reverts after 3s :: {"state":"idle","icon":"content_copy","label":"复制","aria":"复制代码"}
+ok   source copy reaches copied state
+ok   source copy shows check + label
+ok   settings path copy reaches copied state
+ok   settings path copy swaps icon and aria
+ok   export dialog copy reaches copied state
+ok   export dialog copy shows check + label
+
+ALL EVIDENCE CHECKS PASSED

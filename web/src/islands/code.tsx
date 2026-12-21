@@ -1,22 +1,13 @@
 import { render } from 'preact';
-import { useState } from 'preact/hooks';
+import { useRef } from 'preact/hooks';
+import { copyWithFeedback } from '../copy-feedback';
 import { Icon } from '../icons';
-import { copyText, hasExplicitLanguage, languageOf, whenHljsReady } from '../utils';
+import { hasExplicitLanguage, languageOf, whenHljsReady } from '../utils';
 
 const MAX_HIGHLIGHT_CHARS = 256 * 1024;
 
 function CodeBar({ code, lang, skipped }: { code: HTMLElement; lang: string; skipped: boolean }) {
-  const [state, setState] = useState<'idle' | 'done' | 'fail'>('idle');
-
-  async function copy(): Promise<void> {
-    try {
-      await copyText(code.innerText);
-      setState('done');
-      window.setTimeout(() => setState('idle'), 1200);
-    } catch {
-      setState('fail');
-    }
-  }
+  const button = useRef<HTMLButtonElement>(null);
 
   return (
     <>
@@ -26,13 +17,16 @@ function CodeBar({ code, lang, skipped }: { code: HTMLElement; lang: string; ski
         {skipped ? ' · 高亮已关闭' : ''}
       </span>
       <button
+        ref={button}
         class="copy-btn"
         type="button"
         aria-label="复制代码"
-        onClick={copy}
+        onClick={() => {
+          if (button.current) void copyWithFeedback(button.current, code.innerText);
+        }}
       >
-        <Icon name={state === 'done' ? 'check' : state === 'fail' ? 'x' : 'copy'} />
-        {state === 'done' ? '已复制' : state === 'fail' ? '复制失败' : '复制'}
+        <Icon name="copy" />
+        <span class="copy-label">复制</span>
       </button>
     </>
   );

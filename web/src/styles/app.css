@@ -4957,3 +4957,24 @@ body.settings-standalone-body { min-height: 100vh; background: var(--md-sys-colo
 .fmt-card-info > .help-tip { top: calc(100% + 8px); left: -8px; z-index: 40; max-width: min(360px, calc(100vw - 48px)); }
 .settings-help.export-confirm-info > .help-tip { position: fixed; top: 0; left: 0; right: auto; z-index: 60; max-width: min(360px, calc(100vw - 32px)); }
 .export-confirm-overlay ~ .toast { z-index: 130; }
+
+/* ---- Copy feedback: shared by every copy button ---- */
+[data-copy-state="copied"] .icon.material-symbols-rounded,
+[data-copy-state="copied"] svg.icon { color: var(--md-sys-color-success); }
+[data-copy-state="failed"] .icon.material-symbols-rounded,
+[data-copy-state="failed"] svg.icon { color: var(--md-sys-color-error); }
+[data-copy-state="copied"] .copy-label { color: var(--md-sys-color-success); }
+[data-copy-state="failed"] .copy-label { color: var(--md-sys-color-error); }
+[data-copy-state="copied"] .icon,
+[data-copy-state="failed"] .icon { animation: copy-feedback-pop 200ms cubic-bezier(.2, .85, .25, 1.2); }
+[data-copy-state="busy"] { cursor: progress; }
+[data-copy-state="busy"] .copy-label { opacity: .72; }
+@keyframes copy-feedback-pop {
+  0% { transform: scale(.55) rotate(-20deg); opacity: .35; }
+  65% { transform: scale(1.12) rotate(2deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-copy-state="copied"] .icon,
+  [data-copy-state="failed"] .icon { animation: none; }
+}
