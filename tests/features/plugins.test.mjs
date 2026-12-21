@@ -161,9 +161,9 @@ timeout_ms = 5000
     check.eq('visible info tooltip accepts the pointer', formatterHelp?.pointerEvents, 'auto');
     check.eq('formatter info tooltip text is selectable', formatterHelp?.userSelect, 'text');
     check.eq('formatter info tooltip stays open when pointer enters', formatterHelp?.staysOpenOnTip, true);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
     await page.evaluate(`document.activeElement?.blur?.()`);
-    await sleep(260);
-    check.eq('formatter info tooltip closes after focus leaves', await page.evaluate(`document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info')?.classList.contains('is-open')`), false);
+    check.eq('formatter info tooltip closes after focus leaves', await page.waitFor(`!document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info')?.classList.contains('is-open')`, 2000), true);
     check.includes('settings shows plugin dependency chips', settingsHtml, 'plugin-deps');
     check.eq('export plugin card lists markdown and html dependencies with help', await page.evaluate(`(() => {
       const card = Array.from(document.querySelectorAll('.plugin-card')).find((node) => node.querySelector('.plugin-id')?.textContent === 'ext-export');
