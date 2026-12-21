@@ -1,0 +1,196 @@
+{
+  "suite": "export-ui",
+  "startedAt": "2026-12-21T14:33:34.339Z",
+  "finishedAt": "2026-12-21T14:36:44.615Z",
+  "rows": [
+    {
+      "id": "EXP-01",
+      "area": "导出菜单",
+      "operation": "在 /doc.md 真实点击导出 HTML 按钮，键盘 ArrowDown、Esc，再点外部关闭",
+      "expected": "菜单显示单文件 HTML 与离线包（含说明）；打开后焦点在首项，ArrowDown 到离线包，Esc 关闭并还焦点，外部点击关闭；页面外壳/导出操作正常",
+      "actual": "shell: title=「doc.md · mirador」 topbar=「doc.md」 crumb=true islandHead=true h1=「Export Doc」 buttons=true,true,true；menu items=export-single:单文件 HTML:当前文档与图片，导出为单个 HTML 文件 | export-offline:离线包:当前文档和可达资源，打包为 ZIP 文件；openFocus=export-single；ArrowDown→export-offline；Esc后 hidden=true focus=export-html；外部点击 hidden=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/50-export-menu.png"
+      ],
+      "note": "",
+      "ms": 12459
+    },
+    {
+      "id": "EXP-02",
+      "area": "单文件 HTML",
+      "operation": "真实点击导出菜单 → 单文件 HTML，等待浏览器下载完成并检查文件",
+      "expected": "下载得到 doc.html；自包含：doctype、图片/font data URI、链接文档内嵌、运行时脚本；无 /_assets 外链与导出失败 toast",
+      "actual": "文件=doc.html (144120 bytes) 自包含检查={\"name\":true,\"size\":true,\"doctype\":true,\"title\":true,\"png\":true,\"svg\":true,\"fonts\":true,\"guide\":true,\"runtime\":true,\"noAssets\":true,\"noJsCopy\":true}；toast=「」 menuHidden=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/51-single-export-done.png",
+        "qa-c/evidence/export-doc.html"
+      ],
+      "note": "",
+      "ms": 11706
+    },
+    {
+      "id": "EXP-03",
+      "area": "单文件 HTML",
+      "operation": "用浏览器 file:// 打开导出的 doc.html；真实点击 Guide 内嵌链接；真实点击代码块复制按钮",
+      "expected": "离线可读 Export Doc；点击 Guide 切到 Guide 页；代码复制按钮文字变「已复制」并恢复（当前 copy 反馈）",
+      "actual": "离线打开 origin=file:// h1=「Export Doc」 Guide href=「#p2」；复制按钮初始=「复制」 点击后=「已复制」 1.4s 后=「复制」；点击 Guide 后 hash=#p2 h1=「Guide」",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/52-exported-html-offline.png",
+        "qa-c/shots/53-exported-guide.png",
+        "qa-c/shots/54-exported-code-copy.png"
+      ],
+      "note": "",
+      "ms": 4071
+    },
+    {
+      "id": "EXP-04",
+      "area": "离线包",
+      "operation": "回到 /doc.md，真实点击导出菜单 → 离线包，等待 ZIP 下载并检查包内容",
+      "expected": "下载得到 ZIP；包含 index.html、guide.md.html、_mirador 离线资产、图片；index.html 含当前主题、导出正文与改写后的链接",
+      "actual": "zip=doc.zip 439354 bytes magic=PK；条目含 index.html=true guide.md.html=true _mirador/=true；index 含 Export Doc=true 改写链接=true 主题色板=true；toast=「」",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/55-offline-export-done.png",
+        "qa-c/evidence/export-offline.zip"
+      ],
+      "note": "",
+      "ms": 12154
+    },
+    {
+      "id": "EXP-05",
+      "area": "离线包",
+      "operation": "解压离线包后用 file:// 打开 index.html，真实点击 Guide 链接",
+      "expected": "离线包在无服务器环境下显示 Export Doc；点击链接进入 Guide 页",
+      "actual": "unzip=0；离线打开 origin=file:// h1=「Export Doc」 article=true；点击 Guide 后 url=guide.md.html h1=「Guide」",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/56-offline-package-index.png",
+        "qa-c/shots/57-offline-package-guide.png"
+      ],
+      "note": "",
+      "ms": 2193
+    },
+    {
+      "id": "EXP-06",
+      "area": "导出确认弹窗",
+      "operation": "打开 /missing-links.md，真实点击导出菜单 → 单文件 HTML，等待「部分内容未内嵌」弹窗",
+      "expected": "先弹窗后下载；标题/说明/未内嵌清单完整（2 篇链接文档、缺失路径、HTTP 404）；焦点默认在取消；弹窗无障碍属性正确",
+      "actual": "title=「部分内容未内嵌」 message=「检测到有 2 篇链接文档未内嵌。继续导出会保留原地址，离线打开会缺失；建议改用导出离线包。仍要继续导出单文件 HTML 吗？」 groups=[{\"title\":\"文档不存在或已移动（2）\",\"hasInfo\":true,\"hint\":\"\"}] paths=[\"/missing-a.md\",\"/missing-b.md\"] 含HTTP404(textContent)=true innerText含HTTP404=false；focus=export-confirm-cancel role=dialog modal=true inViewport=true；弹窗前下载数=3 弹窗后=3",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/58-export-confirm-dialog.png"
+      ],
+      "note": "",
+      "ms": 12120
+    },
+    {
+      "id": "EXP-07",
+      "area": "导出确认弹窗",
+      "operation": "在确认弹窗真实 hover 未内嵌清单 info → 指针移入气泡 → 拖选 → Cmd+C → Esc",
+      "expected": "气泡显示原因/建议/诊断信息；可拖选复制；Esc 只关气泡，弹窗保持打开",
+      "actual": "hover open=true vis=visible role=tooltip；text=「原因：导出时需要读取该链接指向的文档，但服务器上没有找到它。该情况与导出设置无关。 建议：请检查文档中的链接是否正确。如果这是站点内容问题，可反馈给文档维护者或站点管理员。 诊断信息：HTTP 404…」；移入仍开=true；拖选 len=100 与气泡一致=true；Cmd+C 剪贴板一致=true；Esc后 tipOpen=false 弹窗仍在=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/59-export-confirm-tooltip.png"
+      ],
+      "note": "",
+      "ms": 72018
+    },
+    {
+      "id": "EXP-08",
+      "area": "导出确认弹窗",
+      "operation": "真实点击「复制反馈信息」按钮",
+      "expected": "剪贴板得到完整反馈文本；出现「已复制反馈信息」toast 且层级高于弹窗遮罩",
+      "actual": "toast=「已复制反馈信息」 role=status z=130 overlayZ=120；剪贴板文本 270 chars 检查={\"header\":true,\"source\":true,\"cause\":true,\"advice\":true,\"diag\":true,\"path\":true,\"summary\":true,\"settings\":true}；片段=「单文件 HTML 导出未内嵌内容反馈 来源页面：http://127.0.0.1:55927/missing-links.md 【文档不存在或已移动】 原因：导出时需要读取该链接指向的文档，但服务器上没有找到它。该情况与导出设置无关。 建议…」",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/60-export-confirm-copy-toast.png",
+        "qa-c/evidence/export-feedback.txt"
+      ],
+      "note": "完整反馈文本见 qa-c/evidence/export-feedback.txt",
+      "ms": 6170
+    },
+    {
+      "id": "EXP-09",
+      "area": "导出确认弹窗",
+      "operation": "在确认弹窗按 Esc",
+      "expected": "弹窗关闭且不产生下载；导出按钮恢复可用（取消不发导出请求）",
+      "actual": "Esc 后弹窗关闭=true dialog=false overlay=false；下载文件数 3→3；export-html disabled=false",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/61-export-confirm-cancelled.png"
+      ],
+      "note": "",
+      "ms": 1069
+    },
+    {
+      "id": "EXP-10",
+      "area": "导出确认弹窗",
+      "operation": "重新打开确认弹窗并真实点击「继续导出」，等待下载",
+      "expected": "弹窗关闭并下载 missing-links.html；导出 HTML 保留原链接地址（未内嵌），无失败 toast",
+      "actual": "弹窗焦点=export-confirm-cancel；下载=missing-links.html (144382 bytes)；dialog=false toast=「」 htmlDisabled=false；检查={\"focus\":true,\"dialogClosed\":true,\"noToast\":true,\"buttonEnabled\":true,\"fileName\":true,\"doctype\":true,\"missingA\":true,\"missingB\":true,\"labelA\":true}",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/62-export-confirm-continued.png"
+      ],
+      "note": "",
+      "ms": 17935
+    },
+    {
+      "id": "EXP-11",
+      "area": "导出确认弹窗",
+      "operation": "再次打开确认弹窗并点击「取消」按钮",
+      "expected": "弹窗关闭、不新增下载、导出按钮恢复可用",
+      "actual": "取消后下载文件数 4→4；overlay=false export-html disabled=false",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/evidence/misc-evidence.txt"
+      ],
+      "note": "",
+      "ms": 17419
+    },
+    {
+      "id": "NAV-01",
+      "area": "全站导航/页面外壳",
+      "operation": "在 /doc.md 真实点击全站导航按钮，展开 sub 目录，再点击关闭",
+      "expected": "导航浮层打开并加载树（doc.md、guide.md、sub）；点击 sub 展开加载 child.md；关闭按钮收起浮层",
+      "actual": "浮层 aria-hidden=false expanded=true rows=[\"assets\",\"sub\",\"anim.gif\",\"doc.md\",\"guide.md\",\"image-only.md\",\"media.md\",\"missing-links.md\",\"page.html\",\"photo.jpg\",\"pic.png\",\"raw.md\",\"vector.svg\"]；sub 展开=true childLoaded=true rows=[\"assets\",\"sub\",\"child.md\",\"inner.md\",\"anim.gif\",\"doc.md\",\"guide.md\",\"image-only.md\",\"media.md\",\"missing-links.md\",\"page.html\",\"photo.jpg\",\"pic.png\",\"raw.md\",\"vector.svg\"]；关闭后 aria-hidden=true expanded=false",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/63-nav-open.png",
+        "qa-c/shots/64-nav-sub.png"
+      ],
+      "note": "",
+      "ms": 18047
+    },
+    {
+      "id": "PAGE-01",
+      "area": "全站导航/页面外壳",
+      "operation": "访问不存在的路径，检查 404 页面外壳",
+      "expected": "404 页面渲染统一外壳（顶栏、实例信息按钮、内容卡、h1「页面不存在」、返回首页按钮）",
+      "actual": "h1=「页面不存在」 title=「页面不存在 · mirador」 topbar=true instanceBtn=true card=true homeLink=/；text=「页面不存在 这个文件不存在，或已被移动 返回首页 ↑」",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/65-404-page.png"
+      ],
+      "note": "",
+      "ms": 674
+    }
+  ]
+}

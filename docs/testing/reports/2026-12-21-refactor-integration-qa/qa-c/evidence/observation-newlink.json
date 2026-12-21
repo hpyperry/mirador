@@ -1,0 +1,22 @@
+{
+  "sameSession": {
+    "value": "1",
+    "unit": "K",
+    "saved": "设置已保存，尚未重启；点击“保存并重启”后生效。",
+    "bannerHasSaved": true
+  },
+  "newLink": {
+    "value": "20",
+    "unit": "M",
+    "pages": "200",
+    "savedNotice": false,
+    "banner": "配置位置 实例配置 共享 profile 运行码 ewrc2rmm Profile qa-c-obs 配置文件 settings.toml 已保存 配置目录 /private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-config-HBHJdv/instances/qa-c-obs 共享 profile；各实例使用启动时的配置快照，修改后重启生效。 全局共享配置 插件与格式化器 /private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-config-HB"
+  },
+  "tomlHas1K": true,
+  "record": {
+    "kind": "profile",
+    "code": "ewrc2rmm"
+  },
+  "screenshot": "qa-c/shots/70-observation-newlink.png",
+  "shotExpanded": "qa-c/shots/71-observation-newlink-expanded.png"
+}

@@ -1,0 +1,25 @@
+(node:36297) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[PASS] INST-01 首页真实点击顶栏 info 实例信息按钮
+[PASS] INST-02 依次真实点击外观按钮、实例信息按钮、Esc、外部点击
+[PASS] LINK-01 浏览器打开 settings-link 输出的链接
+[PASS] LINK-02 查看临时实例设置页的配置摘要横幅
+[PASS] LINK-03 同一链接在新标签页再次打开，并刷新原标签页
+[PASS] LINK-04 浏览器打开带篡改 access 的设置链接
+[PASS] LINK-05 HTTP 检查主 origin、设置 origin 与无会话访问的边界
+[PASS] C-01 真实点击横幅 plugins.toml 的复制图标，等待提示消失
+[PASS] PLG-01 真实点击「插件与能力」摘要展开分组
+[PASS] PLG-02 真实点击「内容与预览」插件子分组，检查依赖芯片
+[PASS] PLG-03 真实点击「格式化器」子分组，检查未探测工具的卡片状态与说明
+[PASS] PLG-04 真实 hover 依赖 info → 指针移入气泡 → 鼠标拖选文本 → Cmd+C → 读剪贴板 → 移出
+[PASS] PLG-05 真实 hover Prettier 卡片 info 气泡并按下 Esc
+[PASS] PLG-06 真实点击 ext-highlight 的插件开关两次
+[PASS] F-01 展开服务组；清空端口并失焦，再真实键入 99999 失焦，然后点击「保存」
+[PASS] F-02 展开内容与预览组；检查大小字段为数值+单位；真实键入 25Msdhjsad 失焦，再输入 1 并经单位下拉键盘切到 KB
+[PASS] F-03 把设置页端口填成当前监听端口并失焦，然后点击「保存」，再清空设置页端口
+[PASS] F-04 展开 TLS 与诊断组；填入相对证书路径并失焦，再清空；检查未配置 TLS 时无移除勾选
+[PASS] LINK-06 重新运行 mirador settings-link 生成新链接，然后打开旧链接并刷新旧设置页
+[PASS] LINK-07 把临时实例链接文件改为已过期（expires_unix=1），刷新设置页并打开原链接
+[PASS] LINK-08 用不存在的运行码运行 mirador settings-link
+RESULT_FILE /private/tmp/mirador-qa-refactor-c/qa-c/evidence/settings-read.json
+SUMMARY {"total":21,"pass":21,"fail":0,"suspicious":0}

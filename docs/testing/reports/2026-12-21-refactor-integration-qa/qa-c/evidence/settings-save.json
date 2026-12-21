@@ -1,0 +1,149 @@
+{
+  "suite": "settings-save",
+  "startedAt": "2026-12-21T14:28:48.951Z",
+  "finishedAt": "2026-12-21T14:29:10.921Z",
+  "rows": [
+    {
+      "id": "SAVE-01",
+      "area": "设置表单保存",
+      "operation": "展开内容与预览，真实输入预览上限 1 并切换单位为 KB（headless 原生下拉用 DOM change），真实点击「保存」",
+      "expected": "摘要出现「已修改 1 项」；合法提交在临时实例上打开「保存为持久 Profile」对话框，焦点在 profile 输入框，尚未发保存请求",
+      "actual": "表单 value=1 unit=K hidden=1K dirty=「已修改 1 项」；弹窗 open=true title=「保存为持久 Profile」 确认按钮=「创建并保存」 focused=settings-profile-input :modal=true；尚未创建 instances=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/30-profile-dialog.png"
+      ],
+      "note": "数值输入为真实键盘；单位下拉因 headless CDP 无法操作，用 DOM change 提交（见报告「限制」）。",
+      "ms": 3122
+    },
+    {
+      "id": "SAVE-02",
+      "area": "设置表单保存",
+      "operation": "在 Profile 弹窗内真实输入非法名称 bad/name 并点击「创建并保存」，再输入 qa-c-profile 并确认",
+      "expected": "非法名称错误显示在弹窗内部、弹窗不关闭、不落盘；合法名称后进入加宽二次确认弹窗，且只列有改动的 1 项最终值",
+      "actual": "非法名：open=true err=「profile 名称只能包含字母、数字、'-'、'_'、'.'」 弹窗内=true focused=settings-profile-input 页外错误=false 未落盘=true；合法名清错=true；确认弹窗 open=true title=「确认保存设置」 desc=「共 1 项配置将写入 Profile，确认后立即保存。」 groups=内容与预览:1 项 items=[\"预览上限（max-preview）1 KB\"] 确认按钮=「确认保存」 profile弹窗仍开=false",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/31-profile-name-error.png",
+        "qa-c/shots/32-confirm-save-dialog.png"
+      ],
+      "note": "",
+      "ms": 3324
+    },
+    {
+      "id": "SAVE-03",
+      "area": "设置表单保存",
+      "operation": "在二次确认弹窗点击「取消」",
+      "expected": "弹窗关闭；配置不落盘、无已保存提示、页面仍保持修改后的脏状态和干净的 URL",
+      "actual": "confirmOpen=false saved=false dirty=「已修改 1 项」 值=1K search=?__mirador=settings；未创建 profile 目录=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/33-confirm-cancelled.png"
+      ],
+      "note": "",
+      "ms": 846
+    },
+    {
+      "id": "SAVE-04",
+      "area": "设置表单保存",
+      "operation": "再次点击「保存」（Profile 名已确认）→ 确认弹窗 → 点击「确认保存」",
+      "expected": "服务器 303 回干净设置页并显示「设置已保存，尚未重启」；settings.toml 落盘在临时配置目录的 instances/qa-c-profile；横幅升格为共享 profile；会话保持；重启前运行行为不变",
+      "actual": "saved=「设置已保存，尚未重启；点击“保存并重启”后生效。」 search=?__mirador=settings banner.profile=true banner.savedConfig=true 值=1K profile弹窗仍在DOM=false；record.kind=profile configId=qa-c-profile；settings.toml存在=true 含max_preview 1K=true；重启前 small.txt 仍非轻量=true；instances CLI 含profile=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/34-saved-notice.png"
+      ],
+      "note": "profile 名称已在同一页面确认过一次，因此再次保存时跳过 profile 命名弹窗，直接进入确认弹窗（当前行为）。",
+      "ms": 1373
+    },
+    {
+      "id": "SAVE-05",
+      "area": "设置表单保存",
+      "operation": "保存后刷新设置页",
+      "expected": "「已保存，尚未重启」一次性提示消失；值 1 KB 保留；横幅保持共享 profile；不再出现临时实例 profile 弹窗元素",
+      "actual": "savedNotice=false 值=1K export_pages=200 bannerProfile=true 临时profile弹窗=false",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/35-reloaded-saved.png"
+      ],
+      "note": "",
+      "ms": 577
+    },
+    {
+      "id": "SAVE-06",
+      "area": "保存并重启",
+      "operation": "展开导出组，把导出最大页数 200 改 150；真实点击「保存并重启」→ 查看确认弹窗 → 点击「取消」",
+      "expected": "确认弹窗按钮为「确认保存并重启」，仅列「导出」组 1 项（导出最大页数 150）；取消不发重启请求、配置未落盘 150",
+      "actual": "dirty=「已修改 1 项」 弹窗标题=「确认保存设置」 desc=「共 1 项配置将写入 Profile，确认后立即保存。」 按钮=「确认保存并重启」 groups=导出:1 项 items=[\"导出最大页数150\"]；取消后 confirmOpen=false form=true pages=150 dirty=「已修改 1 项」；未写入150=true 服务仍在线=true",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/36-restart-confirm.png"
+      ],
+      "note": "",
+      "ms": 3614
+    },
+    {
+      "id": "SAVE-07",
+      "area": "保存并重启",
+      "operation": "再次点击「保存并重启」→ 点击「确认保存并重启」",
+      "expected": "页面落到「设置会话已失效或服务已重启」提示页；主服务在同一地址重启并恢复响应；运行码/进程更新",
+      "actual": "确认后 ended=true .settings-ended-message=true form=false href=http://127.0.0.1:54148/settings?__mirador=settings text=「设置 设置会话已失效或服务已重启，请重新运行 mirador settings-link <新运行码> 生成新链接。」；主服务恢复=true；运行码 mjc9dn29→mhy6d8qm（变化=true） kind=profile；旧 cleanURL 无会话状态=-1",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/37-session-ended.png"
+      ],
+      "note": "oldCookie length=102",
+      "ms": 3082
+    },
+    {
+      "id": "SAVE-08",
+      "area": "保存并重启",
+      "operation": "重启后用旧链接打开、用旧会话 Cookie 访问，再生成新链接打开设置页并验证 /small.txt 行为",
+      "expected": "旧链接 404 失效；旧 Cookie 访问 404 失效；新链接设置页显示 1 KB 与 150；重启后 /small.txt 进入轻量源码（data-source-lite=1），/doc.md 正常",
+      "actual": "旧链接=404 旧Cookie=404；新链接 h1=设置 值=1K pages=150 bannerProfile=true；small.txt 200=200 data-source-lite=true DOM wrapLite=1 bodyLite=1 islands=appearance nav search islandhead more totop scrollbar filetools；doc.md=200",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/38-after-restart-settings.png",
+        "qa-c/shots/39-restart-applied-lite.png"
+      ],
+      "note": "",
+      "ms": 1495
+    },
+    {
+      "id": "SAVE-09",
+      "area": "实例信息",
+      "operation": "重启后在普通页面真实点击实例信息按钮",
+      "expected": "浮层显示「持久实例」、profile 名 qa-c-profile 与运行码；不泄露根目录/配置目录；外观互斥仍正常",
+      "actual": "open=true kind=profile code=mhy6d8qm（当前运行码=mhy6d8qm） pathLeak=false；text=实例信息 当前运行的 mirador 实例 类型 持久实例 Profile qa-c-profile 运行码 mhy6d8qm 在服务器执行 mirador settings-link mhy6d8qm 生成设置页链接。",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/40-instance-popover-profile.png"
+      ],
+      "note": "",
+      "ms": 1184
+    },
+    {
+      "id": "SAVE-10",
+      "area": "设置页复制反馈",
+      "operation": "注入剪贴板 writeText 拒绝 + execCommand 返回 false 后，真实点击横幅复制图标",
+      "expected": "回退也失败时显示「复制失败」toast（当前反馈只靠 toast），页面不抛未捕获错误",
+      "actual": "剪贴板与回退均被拒绝后 toast=「复制失败」 role=status overrideError=「」",
+      "ok": true,
+      "status": "pass",
+      "evidence": [
+        "qa-c/shots/41-copy-failed-toast.png"
+      ],
+      "note": "当前失败反馈也只有 toast「复制失败」，不改变按钮状态。",
+      "ms": 1227
+    }
+  ]
+}
