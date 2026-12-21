@@ -1,0 +1,12 @@
+ok   export dialog opens
+ok   dialog uses plain-language group label :: 文档不存在或已移动（12）
+ok   dialog lists all 12 missing paths :: 12
+ok   info trigger uses Material info glyph :: info
+ok   tooltip separates reason/advice/diagnostic lines :: 3
+ok   tooltip visible on hover
+ok   copy feedback includes source page and reason
+ok   copy feedback shows toast :: 已复制反馈信息
+ok   settings help trigger also uses info glyph
+ok   settings help tooltip is DOM text
+
+ALL EVIDENCE CHECKS PASSED

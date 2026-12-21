@@ -850,6 +850,34 @@ button.action { font-family: inherit; line-height: 1.2; }
 .export-confirm-title { margin: 0 0 10px; font: var(--md-sys-typescale-title-large); font-weight: 500; }
 .export-confirm-message { margin: 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-medium); line-height: 1.6; }
 .export-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.export-confirm.has-details {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+}
+.export-confirm-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  /* Fixed height: expanding an info panel must not resize the centered
+     dialog, which would move the hovered "?" out from under the pointer. */
+  height: min(40vh, 320px);
+  margin-top: 14px;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.export-confirm-group-title { margin: 0; font: var(--md-sys-typescale-title-small); font-weight: 600; color: var(--md-sys-color-on-surface); }
+.export-confirm-group-head { display: flex; align-items: center; gap: 6px; }
+.export-confirm-copy { margin-right: auto; }
+.export-confirm-paths { margin: 4px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.6; }
+.export-confirm-paths li { overflow-wrap: anywhere; }
+.export-confirm-hint { margin: 6px 0 0; font: var(--md-sys-typescale-body-small); color: var(--md-sys-color-on-surface-variant); }
+.export-confirm.has-details .export-confirm-actions { flex: none; flex-wrap: wrap; }
 html.no-js .export-action { display: none !important; }
 .export-menu {
   position: fixed;
@@ -4293,10 +4321,11 @@ details.settings-disclosure[open] > .settings-summary { border-radius: 15px 15px
 }
 .settings-summary-flag.is-dirty { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
 .settings-summary-flag.is-override { background: var(--md-sys-color-warning-container); color: var(--md-sys-color-on-warning-container); }
-.settings-help { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 1px solid var(--md-sys-color-outline); border-radius: 50%; color: var(--md-sys-color-on-surface-variant); font: 600 12px/1 var(--md-ref-typeface-brand); cursor: help; user-select: none; }
-.settings-help:focus-visible { border-color: var(--md-sys-color-primary); color: var(--md-sys-color-primary); outline: none; }
+.settings-help { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: transparent; color: var(--md-sys-color-on-surface-variant); cursor: help; user-select: none; }
+.settings-help .icon.material-symbols-rounded { width: 18px; height: 18px; font-size: 18px; }
+.settings-help:focus-visible { color: var(--md-sys-color-primary); outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 1px; }
 @media (hover: hover) {
-  .settings-help:hover { border-color: var(--md-sys-color-primary); color: var(--md-sys-color-primary); outline: none; }
+  .settings-help:hover { color: var(--md-sys-color-on-surface); }
 }
 .settings-help::after { content: attr(data-tip); position: absolute; top: calc(100% + 10px); right: -8px; z-index: 30; width: max-content; max-width: min(340px, 72vw); padding: 10px 12px; border-radius: 10px; background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); font: var(--md-sys-typescale-body-small); line-height: 1.5; white-space: normal; text-align: left; pointer-events: none; opacity: 0; visibility: hidden; transform: translateY(-3px); transition: opacity 120ms ease, transform 120ms ease; box-shadow: none; }
 .settings-help:focus-visible::after { opacity: 1; visibility: visible; transform: translateY(0); }
@@ -4820,7 +4849,8 @@ details.settings-disclosure[open] > .settings-summary { border-radius: 15px 15px
 .plugin-dep em { color: var(--md-sys-color-error); font-style: normal; }
 .plugin-dep.is-off { color: var(--md-sys-color-on-surface-variant); text-decoration: line-through; }
 .plugin-dep.is-missing { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }
-.plugin-deps .settings-help { position: static; width: 18px; height: 18px; font-size: 11px; }
+.plugin-deps .settings-help { position: static; width: 18px; height: 18px; }
+.plugin-deps .settings-help .icon.material-symbols-rounded { width: 16px; height: 16px; font-size: 16px; }
 .plugin-deps .settings-help::after { top: calc(100% + 8px); right: auto; left: 0; max-width: min(340px, calc(100vw - 64px)); }
 
 
@@ -4893,3 +4923,36 @@ body.settings-standalone-body { min-height: 100vh; background: var(--md-sys-colo
   .fmt-card-head { flex-wrap: wrap; }
   .fmt-card-side { width: 100%; justify-content: flex-start; }
 }
+
+/* Interactive help tooltips: real DOM content so it can be selected/copied. */
+.settings-help.has-help-tip::after,
+.fmt-card-info.has-help-tip::after { content: none; }
+.help-tip {
+  position: absolute;
+  z-index: 30;
+  width: max-content;
+  max-width: min(340px, 72vw);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--md-sys-color-inverse-surface);
+  color: var(--md-sys-color-inverse-on-surface);
+  font: var(--md-sys-typescale-body-small);
+  line-height: 1.5;
+  white-space: pre-line;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-3px);
+  transition: opacity 120ms ease, transform 120ms ease;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+.has-help-tip.is-open > .help-tip { opacity: 1; visibility: visible; transform: translateY(0); pointer-events: auto; }
+.settings-help > .help-tip { top: calc(100% + 10px); right: -8px; }
+.plugin-deps .settings-help > .help-tip { top: calc(100% + 8px); right: auto; left: 0; max-width: min(340px, calc(100vw - 64px)); }
+.fmt-card-info > .help-tip { top: calc(100% + 8px); left: -8px; z-index: 40; max-width: min(360px, calc(100vw - 48px)); }
+.settings-help.export-confirm-info > .help-tip { position: fixed; top: 0; left: 0; right: auto; z-index: 60; max-width: min(360px, calc(100vw - 32px)); }

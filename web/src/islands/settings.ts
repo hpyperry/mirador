@@ -5,6 +5,7 @@
  * clear locked message instead of silently dropping edits into a 404.
  */
 import { copyText, showToast } from '../utils';
+import { enableHelpTips } from '../help-tip';
 
 type NavigationLike = {
   addEventListener?: (
@@ -34,6 +35,7 @@ function showSessionEnded(message: string): void {
 export function mountSettings(): void {
   const page = document.getElementById('settings-page');
   if (!page) return;
+  enableHelpTips(page);
   const lockUrl = '/settings/lock?__mirador=settings';
   let keepUnlocked = false;
   let skipLockOnUnload = false;
