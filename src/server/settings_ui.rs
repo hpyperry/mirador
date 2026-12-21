@@ -4,6 +4,7 @@
 //! Moved out of `server.rs` as part of #161 (settings / instance configuration
 //! subdomain). Behaviour, routes and copy are unchanged.
 
+use super::document::{DocumentHead, document_head};
 use super::*;
 
 struct SettingsProcessLock {
@@ -2222,22 +2223,6 @@ async fn render_settings_page(
     settings_document(state, status, body, false).await
 }
 
-pub(super) fn font_preloads(version: &str) -> String {
-    [
-        "roboto-latin-wght-normal.woff2",
-        "roboto-latin-wght-italic.woff2",
-        "roboto-mono-latin-wght-normal.woff2",
-        "material-symbols-rounded-ui.woff2",
-    ]
-    .iter()
-    .map(|name| {
-        format!(
-            "<link rel=\"preload\" href=\"/_assets/{name}?__mirador=asset&v={version}\" as=\"font\" type=\"font/woff2\" crossorigin>"
-        )
-    })
-    .collect::<String>()
-}
-
 async fn settings_document(
     state: &AppState,
     status: StatusCode,
@@ -2246,29 +2231,22 @@ async fn settings_document(
 ) -> Response {
     let nonce = random_nonce();
     let version = crate::assets::asset_version();
+    let head = document_head(
+        version,
+        &nonce,
+        &DocumentHead {
+            html_class: "no-js settings-standalone-html",
+            title: "设置",
+            description: None,
+            noindex: true,
+            style_links: "",
+            scripts: "",
+        },
+    );
     let html = format!(
-        "<!doctype html><html lang=\"zh-CN\" class=\"no-js settings-standalone-html\" data-palette=\"tide\"><head><meta charset=\"utf-8\">\
-         {font_preloads}\
-         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <meta name=\"robots\" content=\"noindex,nofollow\">\
-         <title>设置 · mirador</title>\
-         <script nonce=\"{nonce}\">(function(){{var d=document.documentElement;\
-         d.classList.remove('no-js');d.classList.add('js');try{{\
-         var t=localStorage.getItem('mirador-theme');\
-         if(t==='light'||t==='dark'){{d.dataset.theme=t;d.dataset.themeMode=t;}}\
-         else if(t==='system'){{d.dataset.themeMode='system';}}\
-         var p=localStorage.getItem('mirador-palette');\
-         if(p==='fog'||p==='moss'||p==='tide'||p==='clay'||p==='dusk'||p==='rose'){{d.dataset.palette=p;}}\
-         else{{d.dataset.palette='tide';}}\
-         }}catch(e){{}}}})();</script>\
-         <link rel=\"stylesheet\" href=\"/_assets/markdown.css?__mirador=asset&v={version}\">\
-         <link rel=\"stylesheet\" href=\"/_assets/app.css?__mirador=asset&v={version}\">\
-         <link rel=\"icon\" href=\"data:,\">\
-         <script nonce=\"{nonce}\" src=\"/_assets/app.js?__mirador=asset&v={version}\" defer></script>\
-         </head><body class=\"settings-standalone-body\" data-page=\"settings\" data-islands=\"settings\">\
+        "{head}<body class=\"settings-standalone-body\" data-page=\"settings\" data-islands=\"settings\">\
          <main class=\"settings-standalone-main\">{body}</main></body></html>",
-        body = body,
-        font_preloads = font_preloads(version)
+        body = body
     );
     let length = html.len();
     let mut builder = Response::builder()

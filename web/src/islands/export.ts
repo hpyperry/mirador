@@ -1,6 +1,7 @@
 import { COPY_FEEDBACK_MS, copyWithFeedback, createCopyGlyph } from '../copy-feedback';
 import { abortAfter, showToast } from '../utils';
 import { bindHelpTip, createInfoGlyph, type HelpTipHandle } from '../help-tip';
+import { resolvedPalette, resolvedTheme } from '../theme';
 import { highlightInWorker } from '../worker-highlight';
 
 const MAX_SIDE = 16000;
@@ -638,18 +639,6 @@ function prepareCodeBlocks(root: HTMLElement): void {
     bar.textContent = '';
     bar.append(lang, button);
   }
-}
-
-function resolvedTheme(): 'light' | 'dark' {
-  const explicit = document.documentElement.dataset.theme;
-  if (explicit === 'light' || explicit === 'dark') return explicit;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-function resolvedPalette(): string {
-  const value = document.documentElement.dataset.palette;
-  return value === 'fog' || value === 'moss' || value === 'tide' ||
-    value === 'clay' || value === 'dusk' || value === 'rose' ? value : 'tide';
 }
 
 const EXPORT_NAVIGATION_SCRIPT = `(function () {

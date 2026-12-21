@@ -4,6 +4,7 @@
 //! Moved out of `server.rs` as part of #174 (page shell / PageHead subdomain).
 //! Behaviour, markup, copy and icon mappings are unchanged.
 
+use super::document::{DocumentHead, asset_href, document_head};
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -845,40 +846,34 @@ pub(super) async fn html_page(
             || (page.kind == PageKind::Doc && page.body.contains("<pre")));
     let highlight_css = if needs_highlight {
         format!(
-            "<link rel=\"stylesheet\" href=\"/_assets/highlight.css?__mirador=asset&v={version}\">"
+            "<link rel=\"stylesheet\" href=\"{}\">",
+            asset_href("highlight.css", version)
         )
     } else {
         String::new()
     };
     let highlight_js = if needs_highlight {
         format!(
-            "<script nonce=\"{nonce}\" src=\"/_assets/highlight.js?__mirador=asset&v={version}\" defer></script>"
+            "<script nonce=\"{nonce}\" src=\"{}\" defer></script>",
+            asset_href("highlight.js", version)
         )
     } else {
         String::new()
     };
+    let head = document_head(
+        version,
+        &nonce,
+        &DocumentHead {
+            html_class: "no-js",
+            title: &page.title,
+            description: Some("mirador：单文件、零外部请求的离线只读目录与工作区浏览服务器"),
+            noindex: false,
+            style_links: &highlight_css,
+            scripts: &highlight_js,
+        },
+    );
     let html = format!(
-        "<!doctype html><html lang=\"zh-CN\" class=\"no-js\" data-palette=\"tide\"><head><meta charset=\"utf-8\">\
-         {font_preloads}\
-         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <meta name=\"description\" content=\"mirador：单文件、零外部请求的离线只读目录与工作区浏览服务器\">\
-         <title>{title} · mirador</title>\
-         <script nonce=\"{nonce}\">(function(){{var d=document.documentElement;\
-         d.classList.remove('no-js');d.classList.add('js');try{{\
-         var t=localStorage.getItem('mirador-theme');\
-         if(t==='light'||t==='dark'){{d.dataset.theme=t;d.dataset.themeMode=t;}}\
-         else if(t==='system'){{d.dataset.themeMode='system';}}\
-         var p=localStorage.getItem('mirador-palette');\
-         if(p==='fog'||p==='moss'||p==='clay'||p==='dusk'||p==='rose'){{d.dataset.palette=p;}}\
-         else{{d.dataset.palette='tide';}}\
-         }}catch(e){{}}}})();</script>\
-         <link rel=\"stylesheet\" href=\"/_assets/markdown.css?__mirador=asset&v={version}\">\
-         {highlight_css}\
-         <link rel=\"stylesheet\" href=\"/_assets/app.css?__mirador=asset&v={version}\">\
-         <link rel=\"icon\" href=\"data:,\">\
-         <script nonce=\"{nonce}\" src=\"/_assets/app.js?__mirador=asset&v={version}\" defer></script>\
-         {highlight_js}\
-         </head><body data-totop=\"1\" data-page=\"{page_class}\" data-islands=\"{islands}\"{source_lite_attr} \
+        "{head}<body data-totop=\"1\" data-page=\"{page_class}\" data-islands=\"{islands}\"{source_lite_attr} \
          data-current-path=\"{current_path}\" data-current-dir=\"{current_is_dir}\">\
          <div class=\"{app_class}\"><header class=\"topbar\">\
          <a class=\"icon-btn brand\" href=\"/\" aria-label=\"返回首页\">{home}</a>\
@@ -898,12 +893,7 @@ pub(super) async fn html_page(
          <div class=\"appearance-group\">\
          <div class=\"appearance-label\" id=\"appearance-palette-label\">色板</div>\
          <div class=\"appearance-options palette-options\" role=\"radiogroup\" aria-labelledby=\"appearance-palette-label\">\
-         <button class=\"appearance-opt palette-opt\" type=\"button\" role=\"radio\" aria-checked=\"true\" data-palette-opt=\"tide\"><span class=\"palette-dot\" aria-hidden=\"true\"></span>潮蓝</button>\
-         <button class=\"appearance-opt palette-opt\" type=\"button\" role=\"radio\" aria-checked=\"false\" data-palette-opt=\"fog\"><span class=\"palette-dot\" aria-hidden=\"true\"></span>雾蓝灰</button>\
-         <button class=\"appearance-opt palette-opt\" type=\"button\" role=\"radio\" aria-checked=\"false\" data-palette-opt=\"moss\"><span class=\"palette-dot\" aria-hidden=\"true\"></span>苔绿</button>\
-         <button class=\"appearance-opt palette-opt\" type=\"button\" role=\"radio\" aria-checked=\"false\" data-palette-opt=\"clay\"><span class=\"palette-dot\" aria-hidden=\"true\"></span>暖陶</button>\
-         <button class=\"appearance-opt palette-opt\" type=\"button\" role=\"radio\" aria-checked=\"false\" data-palette-opt=\"dusk\"><span class=\"palette-dot\" aria-hidden=\"true\"></span>暮紫</button>\
-         <button class=\"appearance-opt palette-opt\" type=\"button\" role=\"radio\" aria-checked=\"false\" data-palette-opt=\"rose\"><span class=\"palette-dot\" aria-hidden=\"true\"></span>玫灰</button></div></div>\
+         {palette_options}</div></div>\
          <div class=\"appearance-group\">\
          <div class=\"appearance-label\" id=\"appearance-theme-label\">明暗</div>\
          <div class=\"appearance-options\" role=\"radiogroup\" aria-labelledby=\"appearance-theme-label\">\
@@ -920,12 +910,7 @@ pub(super) async fn html_page(
          <aside class=\"nav-panel\" id=\"nav-panel\" data-root=\"{root}\" aria-label=\"全站导航\" aria-hidden=\"true\"></aside>\
          <div class=\"nav-scrim\" id=\"nav-scrim\"></div>\
          <div class=\"{shell_class}\" id=\"shell\"><main class=\"main\">{body}</main>{toc_rail}</div></div></body></html>",
-        title = escape_html(&page.title),
-        nonce = nonce,
-        version = version,
-        font_preloads = font_preloads(version),
-        highlight_css = highlight_css,
-        highlight_js = highlight_js,
+        head = head,
         source_lite_attr = if source_lite {
             " data-source-lite=\"1\""
         } else {
@@ -957,6 +942,7 @@ pub(super) async fn html_page(
         toc_rail = toc_rail,
         instance_info = instance_info,
         palette = icon("palette"),
+        palette_options = crate::theme::palette_options_html(),
         body = page.body
     );
     let length = html.len();

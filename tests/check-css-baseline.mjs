@@ -87,22 +87,66 @@ if (/content-visibility\s*:\s*auto/.test(appCssText)) {
     });
   }
 }
-// Default fog plus five explicit palettes each keep two dark copies (system
-// preference and manual toggle) token-for-token identical.
-const paletteAttrs = ['', 'moss', 'tide', 'clay', 'dusk', 'rose'];
-const palettes = paletteAttrs.map((attr) => {
-  const paletteAttr = attr ? `\\[data-palette="${attr}"\\]` : '';
-  const label = attr || 'fog';
-  return {
-    label,
-    system: new RegExp(
-      `@media\\s*screen\\s*and\\s*\\(\\s*prefers-color-scheme:\\s*dark\\s*\\)\\s*\\{\\s*html:not\\(\\[data-theme="light"\\]\\)${paletteAttr}\\s*\\{([\\s\\S]*?)\\}\\s*\\}`,
-    ),
-    manual: new RegExp(
-      `@media\\s*screen\\s*\\{\\s*html\\[data-theme="dark"\\]${paletteAttr}\\s*\\{([\\s\\S]*?)\\}\\s*\\}`,
-    ),
-  };
-});
+// The palette manifest at the repo root is the single source for palette ids.
+// The default palette's light tokens live in `:root` and its dark tokens in the
+// unqualified dark blocks; every other palette has an explicit light block and
+// two dark copies (system preference and manual toggle) that must stay
+// token-for-token identical.
+const manifest = JSON.parse(readFileSync(join(ROOT, 'theme.json'), 'utf8'));
+const paletteIds = manifest.palettes.map((palette) => palette.id);
+const defaultPalette = manifest.defaultPalette;
+const explicitPalettes = paletteIds.filter((id) => id !== defaultPalette);
+
+const declaredPalettes = [
+  ...new Set([...appCss.matchAll(/\[data-palette="([\w-]+)"\]/g)].map((match) => match[1])),
+].sort();
+if (declaredPalettes.join(',') !== [...explicitPalettes].sort().join(',')) {
+  violations.push({
+    file: 'web/src/styles/app.css',
+    line: 1,
+    message: `data-palette blocks must match theme.json palettes other than default ${defaultPalette}: expected ${explicitPalettes.join(', ')}, got ${declaredPalettes.join(', ')}`,
+  });
+}
+
+const swatches = [...appCss.matchAll(/\.palette-opt\[data-palette-opt="([\w-]+)"\]/g)].map(
+  (match) => match[1],
+);
+if (
+  swatches.length !== paletteIds.length ||
+  [...swatches].sort().join(',') !== [...paletteIds].sort().join(',')
+) {
+  violations.push({
+    file: 'web/src/styles/app.css',
+    line: 1,
+    message: `.palette-opt swatches must match theme.json palettes: expected ${paletteIds.join(', ')}, got ${swatches.join(', ')}`,
+  });
+}
+
+const lightBlocks = new Map();
+for (const id of explicitPalettes) {
+  const match = appCss.match(
+    new RegExp(`(?:^|\\n)html\\[data-palette="${id}"\\]\\s*\\{([\\s\\S]*?)\\n\\}`),
+  );
+  if (!match) {
+    violations.push({
+      file: 'web/src/styles/app.css',
+      line: 1,
+      message: `${id} light palette block not found: expected html[data-palette="${id}"]`,
+    });
+  } else {
+    lightBlocks.set(id, match[1]);
+  }
+}
+
+const palettes = explicitPalettes.map((id) => ({
+  label: id,
+  system: new RegExp(
+    `@media\\s*screen\\s*and\\s*\\(\\s*prefers-color-scheme:\\s*dark\\s*\\)\\s*\\{\\s*html:not\\(\\[data-theme="light"\\]\\)\\[data-palette="${id}"\\]\\s*\\{([\\s\\S]*?)\\}\\s*\\}`,
+  ),
+  manual: new RegExp(
+    `@media\\s*screen\\s*\\{\\s*html\\[data-theme="dark"\\]\\[data-palette="${id}"\\]\\s*\\{([\\s\\S]*?)\\}\\s*\\}`,
+  ),
+}));
 
 function tokens(block) {
   const map = new Map();
@@ -141,6 +185,81 @@ for (const palette of palettes) {
   for (const name of b.keys()) {
     if (!a.has(name)) {
       violations.push({ file: 'web/src/styles/app.css', line: 1, message: `${palette.label} dark palettes out of sync: ${name} only in [data-theme="dark"]` });
+    }
+  }
+}
+
+// The default palette has no explicit [data-palette] blocks: its light tokens
+// live in `:root`, its dark tokens in the unqualified dark blocks. Both dark
+// copies must match too, or system/manual dark silently drift apart.
+const rootBlock = capture(/(?:^|\n):root\s*\{([\s\S]*?)\n\}/);
+const defaultSystemBlock = capture(
+  /@media\s*screen\s*and\s*\(\s*prefers-color-scheme:\s*dark\s*\)\s*\{\s*html:not\(\[data-theme="light"\]\)\s*\{([\s\S]*?)\}\s*\}/,
+);
+const defaultManualBlock = capture(
+  /@media\s*screen\s*\{\s*html\[data-theme="dark"\]\s*\{([\s\S]*?)\}\s*\}/,
+);
+if (!rootBlock) {
+  violations.push({
+    file: 'web/src/styles/app.css',
+    line: 1,
+    message: `default palette ${defaultPalette} light tokens not found: expected a top-level :root block`,
+  });
+}
+if (!defaultSystemBlock || !defaultManualBlock) {
+  violations.push({
+    file: 'web/src/styles/app.css',
+    line: 1,
+    message: `default palette ${defaultPalette} dark blocks not found: expected the unqualified system and manual dark rules`,
+  });
+} else {
+  const a = tokens(defaultSystemBlock);
+  const b = tokens(defaultManualBlock);
+  for (const [name, value] of a) {
+    if (!b.has(name)) {
+      violations.push({ file: 'web/src/styles/app.css', line: 1, message: `${defaultPalette} default dark palettes out of sync: ${name} missing from [data-theme="dark"]` });
+    } else if (b.get(name) !== value) {
+      violations.push({ file: 'web/src/styles/app.css', line: 1, message: `${defaultPalette} default dark palettes out of sync: ${name} is ${value} vs ${b.get(name)}` });
+    }
+  }
+  for (const name of b.keys()) {
+    if (!a.has(name)) {
+      violations.push({ file: 'web/src/styles/app.css', line: 1, message: `${defaultPalette} default dark palettes out of sync: ${name} only in [data-theme="dark"]` });
+    }
+  }
+}
+
+// Every palette block must carry the same role-token set as the default
+// palette's `:root`; a missing token would silently fall back to :root's value.
+const firstLight = [...lightBlocks.values()][0];
+if (firstLight && rootBlock && defaultSystemBlock && defaultManualBlock) {
+  const roleKeys = [...tokens(firstLight).keys()].sort();
+  const rootTokens = tokens(rootBlock);
+  const defaultDark = tokens(defaultSystemBlock);
+  for (const key of roleKeys) {
+    if (!rootTokens.has(key)) {
+      violations.push({ file: 'web/src/styles/app.css', line: 1, message: `:root (default palette ${defaultPalette}) missing role token ${key}` });
+    }
+    if (!defaultDark.has(key)) {
+      violations.push({ file: 'web/src/styles/app.css', line: 1, message: `${defaultPalette} default dark block missing role token ${key}` });
+    }
+  }
+  for (const [id, block] of lightBlocks) {
+    const keys = [...tokens(block).keys()].sort();
+    if (keys.join(',') !== roleKeys.join(',')) {
+      violations.push({ file: 'web/src/styles/app.css', line: 1, message: `${id} light palette block token set diverges from ${defaultPalette}'s :root role tokens` });
+    }
+  }
+  for (const palette of palettes) {
+    for (const [kind, block] of [
+      ['system', capture(palette.system)],
+      ['manual', capture(palette.manual)],
+    ]) {
+      if (!block) continue;
+      const keys = [...tokens(block).keys()].sort();
+      if (keys.join(',') !== roleKeys.join(',')) {
+        violations.push({ file: 'web/src/styles/app.css', line: 1, message: `${palette.label} ${kind} dark palette block token set diverges from ${defaultPalette}'s :root role tokens` });
+      }
     }
   }
 }
