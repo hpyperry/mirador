@@ -88,7 +88,8 @@ mirador --root docs --port 8000
 profile 配置目录；多个实例可同时加载同一 profile，各自按启动快照运行。profile
 目录保存 `settings.toml`、`tls/` 与 `settings-link.toml`；没有配置文件时使用代码
 默认值加启动参数，首次在设置页保存才创建，临时实例首次保存必须填写 profile 名称，
-根目录在设置页只读。
+根目录在设置页可编辑并保存到 profile，只保存不切换当前运行根目录，重启后生效
+（更改根目录后 Trust/安全级别按新根目录既有 `trust.toml` 条目解析）。
 
 `--trust` / `--untrusted` 只影响本次运行，不写配置；`--security-level` 会写入当前
 根目录的全局 Trust 条目。

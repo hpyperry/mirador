@@ -162,13 +162,13 @@ export function refreshServerRecord(server) {
   return record;
 }
 
-export async function startServer({ root, mode = 'trusted', extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false, noSettings = false } = {}) {
+export async function startServer({ root, mode = 'trusted', extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false, noSettings = false, port: requestedPort, portTries = 0, cwd } = {}) {
   if (!root) throw new Error('startServer requires root');
   const binary = findBinary();
   let lastError = '';
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    const port = await freePort();
-    const flags = ['--host', '127.0.0.1', '--port', String(port), '--port-tries', '0'];
+    const port = requestedPort ?? await freePort();
+    const flags = ['--host', '127.0.0.1', '--port', String(port), '--port-tries', String(portTries)];
     if (!omitRoot) flags.push('--root', root);
     if (mode === 'trusted') flags.push('--trust');
     if (mode === 'untrusted') flags.push('--untrusted');
@@ -177,24 +177,28 @@ export async function startServer({ root, mode = 'trusted', extraArgs = [], env 
     if (setupConfig) await setupConfig(configDir);
     const child = spawn(binary, flags, {
       stdio: ['ignore', 'ignore', 'pipe'],
+      cwd,
       env: { ...process.env, MIRADOR_CONFIG_DIR: configDir, ...env },
     });
     let log = '';
     child.stderr.on('data', (chunk) => { log += chunk.toString(); });
     let exited = false;
     child.once('exit', () => { exited = true; });
-    const url = `http://127.0.0.1:${port}`;
+    let url = `http://127.0.0.1:${port}`;
     let runtimeRecord = null;
     const deadline = Date.now() + 10000;
     while (Date.now() < deadline) {
       if (exited) break;
       try {
-        const response = await fetch(`${url}/`);
-        if (response.status < 500) {
-          const records = await readRuntimeRecords(configDir);
-          runtimeRecord = records.find((record) => record.pid === child.pid) || null;
-          if (runtimeRecord) break;
+        const records = await readRuntimeRecords(configDir);
+        runtimeRecord = records.find((record) => record.pid === child.pid) || null;
+        if (!runtimeRecord) {
+          await sleep(50);
+          continue;
         }
+        if (runtimeRecord.main_port) url = `http://127.0.0.1:${runtimeRecord.main_port}`;
+        const response = await fetch(`${url}/`);
+        if (response.status < 500) break;
       } catch { /* still starting */ }
       await sleep(50);
     }
@@ -249,7 +253,7 @@ export async function startServer({ root, mode = 'trusted', extraArgs = [], env 
       };
       const server = {
         url,
-        port,
+        port: runtimeRecord.main_port || port,
         root,
         binary,
         configDir,
