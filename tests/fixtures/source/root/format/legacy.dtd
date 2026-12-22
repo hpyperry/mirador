@@ -1,0 +1,1 @@
+<!ELEMENT note (to,body)><!ELEMENT to (#PCDATA)><!ELEMENT body (#PCDATA)><!ATTLIST note id ID #IMPLIED>

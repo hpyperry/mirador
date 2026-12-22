@@ -101,7 +101,11 @@ pub enum Commands {
         code: String,
     },
     /// 列出本机正在运行的 mirador 实例
-    Instances,
+    Instances {
+        /// 以 JSON 输出完整字段（路径不截断，含设置页状态），便于脚本解析
+        #[arg(long)]
+        json: bool,
+    },
     /// 内部：按需运行的设置页服务进程
     #[command(hide = true, name = "__settings-serve")]
     SettingsServe {
@@ -270,6 +274,11 @@ mod tests {
             })
         );
         let instances = Cli::try_parse_from(["mirador", "instances"]).unwrap();
-        assert_eq!(instances.command, Some(Commands::Instances));
+        assert_eq!(instances.command, Some(Commands::Instances { json: false }));
+        let instances_json = Cli::try_parse_from(["mirador", "instances", "--json"]).unwrap();
+        assert_eq!(
+            instances_json.command,
+            Some(Commands::Instances { json: true })
+        );
     }
 }

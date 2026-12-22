@@ -5,6 +5,7 @@
 //! markup and labels are unchanged.
 
 use super::*;
+use crate::plugin::FormatProvider;
 
 fn source_lines(text: &str, limit: usize) -> (String, String, usize) {
     let mut gutter = String::new();
@@ -159,49 +160,13 @@ pub(super) async fn source_page(
         state.plugins.format_providers_for_mode(path, !state.safe)
     };
     let format_provider = format_providers.first().copied();
-    let format_attr = format_provider
-        .map(|provider| {
-            let file_name = path
-                .file_name()
-                .and_then(OsStr::to_str)
-                .unwrap_or("source.txt");
-            let extension = path
-                .extension()
-                .and_then(OsStr::to_str)
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let mut candidates = Vec::new();
-            for candidate in &format_providers {
-                let (language, worker, engine) = match &candidate.engine {
-                    FormatEngine::Prettier { parser, worker } => {
-                        (parser.clone(), (*worker).to_string(), "prettier")
-                    }
-                    FormatEngine::System { .. } => (extension.clone(), "system".to_string(), "system"),
-                };
-                candidates.push(serde_json::json!({
-                    "provider": candidate.id,
-                    "engine": engine,
-                    "worker": worker,
-                    "language": language,
-                    "filename": file_name,
-                }));
-            }
-            let (language, worker) = match &provider.engine {
-                FormatEngine::Prettier { parser, worker } => (parser.clone(), (*worker).to_string()),
-                FormatEngine::System { .. } => (extension.clone(), "system".to_string()),
-            };
-            let candidates = serde_json::to_string(&candidates).unwrap_or_default();
-            format!(
-                " data-format-provider=\"{}\" data-format-engine=\"{}\" data-format-worker=\"{}\" data-format-language=\"{}\" data-format-filename=\"{}\" data-format-candidates=\"{}\"",
-                escape_html(&provider.id),
-                provider.engine.kind(),
-                escape_html(&worker),
-                escape_html(&language),
-                escape_html(file_name),
-                escape_html(&candidates)
-            )
-        })
-        .unwrap_or_default();
+    // Types without any bundled/candidate provider still explain the reason
+    // and next step instead of silently hiding the format action.
+    let (format_attr, format_note_html) = if source_lite {
+        (String::new(), String::new())
+    } else {
+        format_support(path, &format_providers)
+    };
     let (source_markup, line_count) = if chunked_mode {
         let (chunks, total) = source_chunked(&text, SOURCE_CHUNK_LINES, &code_class);
         let gutter_digits = total_lines.to_string().len();
@@ -331,10 +296,11 @@ pub(super) async fn source_page(
     let island_head = head.render_island_head();
     let gap_crumb = head.render_gap_crumb();
     let body = format!(
-        "<div class=\"content-card\">{island_head}{notice_html}{lite_notice}{source_markup}</div>",
+        "<div class=\"content-card\">{island_head}{notice_html}{lite_notice}{format_note_html}{source_markup}</div>",
         island_head = island_head.as_deref().unwrap_or_default(),
         notice_html = notice_html,
         lite_notice = lite_notice,
+        format_note_html = format_note_html,
         source_markup = source_markup
     );
     html_page(
@@ -370,6 +336,9 @@ pub(super) fn source_language_label(path: &Path, info: &FileInfo) -> String {
         "html" | "htm" => "HTML",
         "xhtml" | "xht" => "XHTML",
         "xml" => "XML",
+        "xsd" => "XSD",
+        "dtd" => "DTD",
+        "bat" | "cmd" => "BAT",
         "toml" => "TOML",
         "ini" | "cfg" | "conf" | "properties" => "INI",
         "yaml" | "yml" => "YAML",
@@ -444,7 +413,8 @@ fn highlight_language(path: &Path) -> Option<&'static str> {
         "yaml" | "yml" => "yaml",
         "toml" | "ini" | "cfg" | "conf" | "properties" | "env" => "ini",
         "json" | "json5" | "jsonc" => "json",
-        "xml" | "html" | "htm" | "xhtml" | "xht" => "xml",
+        "xml" | "html" | "htm" | "xhtml" | "xht" | "xsd" | "dtd" => "xml",
+        "bat" | "cmd" => "dos",
         "css" => "css",
         "scss" => "scss",
         "sass" => "sass",
@@ -460,4 +430,156 @@ fn highlight_language(path: &Path) -> Option<&'static str> {
         "graphql" | "gql" => "graphql",
         _ => return None,
     })
+}
+
+/// Explain why a known source type has no format action. Only types with a
+/// documented limitation are listed; ordinary text files stay silent.
+fn format_unsupported_note(path: &Path) -> Option<&'static str> {
+    let ext = path
+        .extension()
+        .and_then(OsStr::to_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "sh" | "bash" => {
+            "Shell 无内置格式化器：需本机安装 shfmt 并在设置页“插件与能力 → 格式化器”中启用或配置路径；也可通过插件目录清单接入外部格式化器。"
+        }
+        "zsh" => {
+            "Shell 无内置格式化器：shfmt 自动探测只覆盖 .sh/.bash，.zsh 需通过插件目录清单接入外部格式化器。"
+        }
+        "fish" => {
+            "Shell 无内置格式化器：需本机安装 fish_indent 并在设置页“插件与能力 → 格式化器”中启用或配置路径；也可通过插件目录清单接入外部格式化器。"
+        }
+        "dtd" => {
+            "DTD 无内置格式化器：内置 Prettier 的 XML 格式化器不支持 DTD 语法，需通过插件目录清单接入外部格式化器。"
+        }
+        "bat" | "cmd" => {
+            "BAT/CMD 无内置格式化器：Prettier 与内置系统工具都不覆盖批处理脚本，需通过插件目录清单接入外部格式化器。"
+        }
+        _ => return None,
+    })
+}
+
+/// Build the source container's format-provider attributes and, when no
+/// provider matches a documented limitation, the explanatory note HTML.
+fn format_support(path: &Path, providers: &[&FormatProvider]) -> (String, String) {
+    let provider = providers.first().copied();
+    let note_html = if provider.is_some() {
+        String::new()
+    } else {
+        format_unsupported_note(path)
+            .map(|text| {
+                format!(
+                    "<p class=\"source-note source-notice source-format-note\" data-format-unsupported=\"1\">{}</p>",
+                    escape_html(text)
+                )
+            })
+            .unwrap_or_default()
+    };
+    let attr = provider
+        .map(|provider| {
+            let file_name = path
+                .file_name()
+                .and_then(OsStr::to_str)
+                .unwrap_or("source.txt");
+            let extension = path
+                .extension()
+                .and_then(OsStr::to_str)
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let mut candidates = Vec::new();
+            for candidate in providers {
+                let (language, worker, engine) = match &candidate.engine {
+                    FormatEngine::Prettier { parser, worker } => {
+                        (parser.clone(), (*worker).to_string(), "prettier")
+                    }
+                    FormatEngine::System { .. } => {
+                        (extension.clone(), "system".to_string(), "system")
+                    }
+                };
+                candidates.push(serde_json::json!({
+                    "provider": candidate.id,
+                    "engine": engine,
+                    "worker": worker,
+                    "language": language,
+                    "filename": file_name,
+                }));
+            }
+            let (language, worker) = match &provider.engine {
+                FormatEngine::Prettier { parser, worker } => {
+                    (parser.clone(), (*worker).to_string())
+                }
+                FormatEngine::System { .. } => (extension.clone(), "system".to_string()),
+            };
+            let candidates = serde_json::to_string(&candidates).unwrap_or_default();
+            format!(
+                " data-format-provider=\"{}\" data-format-engine=\"{}\" data-format-worker=\"{}\" data-format-language=\"{}\" data-format-filename=\"{}\" data-format-candidates=\"{}\"",
+                escape_html(&provider.id),
+                provider.engine.kind(),
+                escape_html(&worker),
+                escape_html(&language),
+                escape_html(file_name),
+                escape_html(&candidates)
+            )
+        })
+        .unwrap_or_default();
+    (attr, note_html)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn xsd_dtd_bat_extensions_map_to_labels_and_highlighting() {
+        let text = FileInfo {
+            kind: Kind::Text,
+            mime: String::new(),
+        };
+        for (name, label) in [
+            ("schema.xsd", "XSD"),
+            ("legacy.dtd", "DTD"),
+            ("script.bat", "BAT"),
+            ("helper.cmd", "BAT"),
+        ] {
+            let path = Path::new(name);
+            assert_eq!(source_language_label(path, &text), label, "{name}");
+        }
+        for (name, language) in [
+            ("schema.xsd", "xml"),
+            ("legacy.dtd", "xml"),
+            ("script.bat", "dos"),
+            ("helper.cmd", "dos"),
+        ] {
+            let path = Path::new(name);
+            assert_eq!(highlight_language(path), Some(language), "{name}");
+        }
+        assert_eq!(highlight_language(Path::new("plain.txt")), None);
+    }
+
+    #[test]
+    fn unsupported_formatter_notes_cover_shell_dtd_and_batch_only() {
+        let shell_note = format_unsupported_note(Path::new("deploy.sh")).unwrap();
+        assert!(shell_note.contains("无内置格式化器"));
+        assert!(shell_note.contains("shfmt"));
+        assert!(
+            format_unsupported_note(Path::new("fish.fish"))
+                .unwrap()
+                .contains("fish_indent")
+        );
+        assert!(
+            format_unsupported_note(Path::new("legacy.dtd"))
+                .unwrap()
+                .contains("DTD 无内置格式化器")
+        );
+        assert!(
+            format_unsupported_note(Path::new("script.bat"))
+                .unwrap()
+                .contains("BAT/CMD 无内置格式化器")
+        );
+        assert!(format_unsupported_note(Path::new("helper.cmd")).is_some());
+        assert!(format_unsupported_note(Path::new("schema.xsd")).is_none());
+        assert!(format_unsupported_note(Path::new("plain.txt")).is_none());
+        assert!(format_unsupported_note(Path::new("Makefile")).is_none());
+    }
 }

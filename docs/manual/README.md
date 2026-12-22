@@ -92,13 +92,19 @@ cargo build --release
 - 单块超过 256K 字符的代码交给后台 Worker 高亮，3 秒超时后回落纯文本，
   页面不会因超大压缩文件卡住；
 - 支持格式化的源码页会出现「格式化/原文」按钮：Prettier 内置覆盖 JSON/JS/TS/CSS/
-  HTML/Vue/Svelte/Markdown/YAML/GraphQL/XML/INI/Properties 以及 Java（独立 Worker）；
+  HTML/Vue/Svelte/Markdown/YAML/GraphQL/XML/XSD/INI/Properties 以及 Java（独立 Worker）；
   第二层通过本机 PATH 探测工具，优先使用实测较快的实现：Biome 覆盖 JS/TS/JSON/CSS/
   Markdown/YAML/GraphQL，clang-format 覆盖 Java/C/C++ 等，另有 rustfmt、gofmt、
   Ruff、shfmt、fish_indent、StyLua、Tombi；命中时优先于第一层内置 Prettier，未命中
   或执行失败时按候选顺序继续降级（外部工具 → 内置 Prettier），全部失败才保留原文
   并提示。Black、Google Java Format、Taplo、ktfmt 因大文件性能较差已移出内置探测
   列表，用户仍可通过插件目录清单自行接入。
+  内置格式化器不覆盖 Shell（`.sh/.bash/.zsh/.fish`）、DTD（`.dtd`）与批处理（`.bat/.cmd`）：
+  `.sh/.bash` 需本机安装 `shfmt`（`.fish` 用 `fish_indent`）并在设置页启用或配置路径，
+  `.zsh`、DTD、BAT/CMD 需通过插件目录清单接入外部格式化器；源码页会直接显示
+  “无内置格式化器”的原因与下一步，不会显示不可用的“格式化”按钮。`.xsd` 按 XML 高亮并
+  使用内置 XML 格式化器，`.dtd` 只按 XML 高亮（XML 格式化器不能解析 DTD），`.bat/.cmd`
+  按 DOS 高亮。
 
 
 ## 6. 全局搜索
@@ -228,6 +234,12 @@ UTF-32 按二进制下载。需要原始字节时用“下载”。
   压缩流按普通文件下载；front matter 会被消费。
 - 字面 `%xx` 文件名不可通过相对链接到达；`www.` 会自动链接；UTF-32 按二进制
   下载，不做手动编码覆盖。
+- 格式化不随包附带原生工具，也没有离线内置的 Shell/DTD/BAT 格式化器：Shell
+  （`.sh/.bash/.zsh/.fish`）、DTD（`.dtd`）与批处理（`.bat/.cmd`）需要本机 `shfmt` /
+  `fish_indent`（仅 `.sh/.bash` / `.fish`）或通过插件目录清单接入外部格式化器；`.zsh`、
+  DTD、BAT/CMD 没有自动探测项。源码页会显示“无内置格式化器”的说明和下一步，不显示
+  “格式化”按钮；`.xsd` 使用内置 Prettier 的 XML 解析器，`.dtd` 仅按 XML 高亮、不可用
+  XML 格式化器（Prettier XML 解析 DTD 会报错）。
 
 更完整的边界与决策见 [`../reference/features.md`](../reference/features.md) 与
 [`../architecture/adr/`](../architecture/adr/)。
@@ -242,8 +254,13 @@ profile 名称和当前实例的短运行码，不显示根目录或服务器绝
 当前设置页只注销当前会话，重新生成链接、主服务退出或“保存并重启”后设置进程退出、
 旧链接失效。点击“保存并重启”后当前设置页立即失效并提示服务重启，主服务会按用户
 只带 profile 重新执行（继承当前工作目录和环境变量）；设置页会标记被命令行覆盖的字段并在保存前二次确认，确认保存后把当前生效值写入 profile。看不到
-页面时运行 `mirador instances` 查看在线实例的运行码、类型、根目录、主地址、设置页
-地址与配置目录，再用运行码生成链接。
+页面时运行 `mirador instances` 查看在线实例的运行码、类型、配置标识、根目录、主地址、
+设置页地址与配置目录，再用运行码生成链接。非 TTY（管道/脚本）保持 7 列 TSV 与完整路径，
+列顺序不变；设置页进程尚未启动时，设置页地址列显示 `未启动（mirador settings-link <运行码>）`。
+`--json` 输出包含完整路径、`settings_started`、`settings_origin` 与
+`settings_link_command` 的 JSON 数组，便于脚本读取。交互终端（TTY）下宽终端按列对齐显示，
+窄终端自动改为每个实例一组的多行摘要；过长的路径从中间截断显示 `…`，完整值可通过 `--json`
+或重定向输出获取；设置页未启动时还会提示 `mirador settings-link <运行码>` 下一步。
 设置页只显示独立的「设置」页头和表单，不展示全站顶栏；修改后可点「保存」先落盘并
 保持当前会话（重启后生效），或点「保存并重启」立即应用；保存前会校验地址解析、
 端口冲突/占用和 TLS 配置。

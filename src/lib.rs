@@ -11,6 +11,7 @@ pub mod file_icons;
 pub mod fsutil;
 mod html_escape;
 pub mod instance;
+pub mod instances_cli;
 pub mod offline;
 pub mod plugin;
 mod plugins;

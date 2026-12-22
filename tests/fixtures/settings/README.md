@@ -12,7 +12,7 @@ MIRADOR_CONFIG_DIR=/tmp/mirador-settings-config ./target/release/mirador instanc
 MIRADOR_CONFIG_DIR=/tmp/mirador-settings-config ./target/release/mirador settings-link <运行码>
 ```
 
-顶栏调色盘按钮右侧的 `info` 按钮打开实例信息浮层，显示实例类型、profile 名称与当前实例短运行码（不显示根目录或绝对路径）；`instances` 列出在线实例的运行码、类型、配置标识、根目录、端口与配置目录；`mirador settings-link <运行码>` 会打印 10 分钟内可重复打开的设置链接。不带 `--profile` 启动为临时实例，不创建实例配置文件，可在一个根目录下同时启动多个；主服务不监听设置页端口；只有运行 `settings-link` 才按需启动独立设置进程并打印
+顶栏调色盘按钮右侧的 `info` 按钮打开实例信息浮层，显示实例类型、profile 名称与当前实例短运行码（不显示根目录或绝对路径）；`instances` 列出在线实例的运行码、类型、配置标识、根目录、端口与配置目录；`mirador settings-link <运行码>` 会打印 10 分钟内可重复打开的设置链接。非 TTY 下 `instances` 保持 7 列完整 TSV，设置页未启动时设置页列显示 `未启动（mirador settings-link <运行码>）`；`--json` 输出完整字段；TTY 宽终端列对齐、窄终端多行摘要，长路径截断为 `…` 并提供完整值获取方式（`--json`/重定向）。不带 `--profile` 启动为临时实例，不创建实例配置文件，可在一个根目录下同时启动多个；主服务不监听设置页端口；只有运行 `settings-link` 才按需启动独立设置进程并打印
 
 链接，设置进程在独立端口/origin 提供页面（默认主端口 +2，可用 `--settings-port`
 并在 profile 设置页持久化），不再支持 `--url`。刷新、重新打开或多标签页可用，
@@ -24,6 +24,7 @@ MIRADOR_CONFIG_DIR=/tmp/mirador-settings-config ./target/release/mirador setting
 ## 人工复测
 
 1. 确认顶栏没有设置按钮；主站 `/settings?__mirador=settings` 应为 404，设置页运行在独立端口且页面不带全站顶栏。
+   终端里运行 `mirador instances`：宽终端应看到列对齐表格，窄终端（如 `COLUMNS=60`）应看到多行摘要与 `mirador settings-link <运行码>` 下一步；长路径被截断时可用 `mirador instances --json` 或重定向查看完整值；设置页尚未启动时状态不应为空。
 2. 不带 `--profile` 启动两个同 root 实例都应成功，运行码不同，`instances` 两者类型均为「临时」、配置标识为「无（内存配置）」、配置目录为「—」；基础配置目录下不应出现 `instances/`。
 3. 运行 `settings-link` 打开临时实例的设置链接，应进入只保留“设置”页头的独立设置页，横幅显示临时实例与内存来源；链接状态位于 `run/<运行码>.link.toml`，10 分钟内刷新、重新打开或重新粘贴同一链接都应有效。
 4. 临时实例设置页表单里不应有内联 profile 名称输入框；点击“保存”或“保存并重启”应弹出对话框要求填写 profile 名称，取消不发请求；不合法名称与已存在重名都应在对话框内直接报错，页面其余分组保持折叠且不顶部报错；确认新名称保存后应创建 `instances/<名称>/settings.toml`，横幅变为共享 profile，重启后继续使用该 profile。
