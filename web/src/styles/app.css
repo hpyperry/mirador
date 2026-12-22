@@ -3469,7 +3469,7 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
 .dir-head .head-col { min-width: 0; display: flex; align-items: center; }
 .dir-head .head-size, .dir-head .head-time { justify-content: flex-end; }
 .dir-head .head-actions { justify-content: flex-end; grid-column: 5; }
-.dir-sort { display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; margin: 0; border: 0; border-radius: var(--md-sys-shape-corner-small); background: transparent; color: inherit; font: inherit; }
+.dir-sort { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; margin: 0 -6px; border: 0; border-radius: var(--md-sys-shape-corner-small); background: transparent; color: inherit; font: inherit; }
 @media (hover: hover) {
   .dir-sort:hover { background: transparent; color: var(--md-sys-color-on-surface); }
 }
@@ -3748,8 +3748,8 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
 .markdown-body hr { border: 0; border-top: 1px solid var(--md-sys-color-outline-variant); margin: 24px 0; }
 .markdown-body .table-scroll { width: 100%; max-width: 100%; margin: 12px 0 18px; overflow-x: auto; border-radius: var(--md-sys-shape-corner-medium); background: var(--md-sys-color-surface-container-low); }
 .markdown-body .table-scroll > table,
-.markdown-body table { display: table; width: 100%; max-width: none; margin: 0; border-collapse: collapse; font: var(--md-sys-typescale-body-medium); }
-.markdown-body th, .markdown-body td { min-width: 4.5em; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--md-sys-color-outline-variant); text-align: left; vertical-align: top; overflow-wrap: anywhere; word-break: break-word; }
+.markdown-body table { display: table; width: max-content; min-width: 100%; max-width: none; margin: 0; border-collapse: collapse; table-layout: auto; font: var(--md-sys-typescale-body-medium); } /* 屏幕下短列/表头按内容保宽，长 URL 等不可断字段由 .table-scroll 横向滚动；打印兜底见 @media print */
+.markdown-body th, .markdown-body td { min-width: 4.5em; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--md-sys-color-outline-variant); text-align: left; vertical-align: top; overflow-wrap: break-word; word-break: normal; } .markdown-body th { white-space: nowrap; }
 .markdown-body thead th { background: var(--md-sys-color-surface-container); color: var(--md-sys-color-on-surface); font-weight: 500; }
 .markdown-body tr:nth-child(even) td { background: transparent; }
 .markdown-body tr:last-child td { border-bottom: 0; }
@@ -3873,7 +3873,7 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
   }
   .dir-head .head-size, .dir-head .head-time { display: flex; }
   .dir-head .head-actions { display: none; }
-  .dir-head .dir-sort { min-height: 32px; padding: 4px 2px; }
+  .dir-head .dir-sort { min-height: 32px; padding: 4px 4px; margin: 0 -4px; }
   .dir-row {
     grid-template-columns: 40px minmax(0, 1fr) auto;
     grid-template-rows: auto auto auto;
@@ -3929,13 +3929,13 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
 }
 @media print {
   html { color-scheme: light; }
-  html, body { background: #ffffff !important; color: var(--fg) !important; }
+  html, body { background: #ffffff !important; color: var(--fg) !important; padding: 0 !important; }
   .topbar, .gap-crumb, .nav-panel, .nav-scrim, .island-head, .toc-rail, .toc-island, .toc-inline, .media-viewer, .totop, .code-bar, .card-scrollbar { display: none !important; }
   .content-card { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: #ffffff !important; }
   .doc-prose .markdown-body, .markdown-body { max-width: none !important; padding: 0 !important; margin: 0 !important; }
   .markdown-body .table-scroll { overflow: visible !important; background: transparent !important; }
-  .markdown-body table { display: table !important; width: 100% !important; table-layout: fixed !important; }
-  .markdown-body th, .markdown-body td { border: 0 !important; border-bottom: 1px solid #cac4d0 !important; white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
+  .markdown-body table, .markdown-body .table-scroll > table { display: table !important; width: 100% !important; min-width: 0 !important; max-width: 100% !important; table-layout: fixed !important; overflow: visible !important; break-inside: auto; }
+  .markdown-body th, .markdown-body td { min-width: 0 !important; border: 0 !important; border-bottom: 1px solid #cac4d0 !important; white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; } .markdown-body th *, .markdown-body td * { white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
 }
 .markdown-body mark.find-hit { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
 .markdown-body mark.find-hit.is-active { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }

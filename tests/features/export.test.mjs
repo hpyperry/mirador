@@ -521,6 +521,113 @@ export default async function run(check) {
       }
     }
 
+    // #204A: the standalone HTML export skips every app.css @media print rule
+    // (collectExportCss), so its own extra @media print must carry the table
+    // fixed-layout + anywhere fallback. The offline package embeds app.css and
+    // must keep the same fallback. Verify both at file:// print media.
+    const tableMetrics = (target) => target.evaluate(`(() => {
+      const table = document.querySelector('.markdown-body table');
+      const scroll = table?.closest('.table-scroll');
+      const wrap = table?.closest('.markdown-body');
+      if (!table || !scroll || !wrap) return null;
+      const wr = wrap.getBoundingClientRect();
+      const tr = table.getBoundingClientRect();
+      const cells = Array.from(table.querySelectorAll('th, td'));
+      const ths = Array.from(table.querySelectorAll('thead th'));
+      const firstRow = Array.from(table.querySelectorAll('tbody tr:first-child td'));
+      return {
+        tableLayout: getComputedStyle(table).tableLayout,
+        overflowX: getComputedStyle(scroll).overflowX,
+        docOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        contentLeft: Math.round(wr.left),
+        contentWidth: Math.round(wr.width),
+        tableFits: tr.left >= wr.left - 1 && tr.right <= wr.right + 1,
+        cellsFit: cells.every((cell) => cell.scrollWidth <= cell.clientWidth + 1 && cell.getBoundingClientRect().right <= wr.right + 1),
+        thNormalWrap: ths.every((th) => getComputedStyle(th).whiteSpace === 'normal' && getComputedStyle(th).overflowWrap === 'anywhere'),
+        cellsAnywhere: cells.every((cell) => getComputedStyle(cell).overflowWrap === 'anywhere' && getComputedStyle(cell).wordBreak === 'break-word' && getComputedStyle(cell).minWidth === '0px'),
+        urlWrapped: firstRow[4].getBoundingClientRect().height > 60,
+      };
+    })()`);
+    const tablePage = await browser.openPage();
+    try {
+      await tablePage.setViewport(1440, 900);
+      await tablePage.goto(`${server.url}/jdbc-table.md`);
+      await tablePage.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 4000);
+      await installCapture(tablePage);
+      await tablePage.evaluate(`document.getElementById('export-html').click()`);
+      await tablePage.waitFor(`document.getElementById('export-menu')?.hidden === false`, 1000);
+      await tablePage.evaluate(`document.getElementById('export-single').click()`);
+      const tableStandalone = await waitCapture(tablePage, 10000);
+      const tableHtml = tableStandalone?.text || '';
+      check.eq('wide table single html export completes', Boolean(tableStandalone && tableStandalone.name.endsWith('.html') && tableStandalone.type.includes('text/html')), true);
+      check.includes('single html extra print carries table fixed layout', tableHtml, 'table-layout: fixed !important');
+      check.includes('single html extra print carries table anywhere wrapping', tableHtml, 'overflow-wrap: anywhere !important');
+      check.includes('single html extra print keeps table cells able to shrink', tableHtml, 'min-width: 0 !important');
+      const tableExportPath = join(tempDir, 'jdbc-table-export.html');
+      await writeFile(tableExportPath, tableHtml);
+      await tablePage.goto(`file://${tableExportPath}`);
+      const exportScreen = await tablePage.evaluate(`(() => {
+        const scroll = document.querySelector('.table-scroll');
+        const table = scroll?.querySelector('table');
+        const singleLine = (el) => { const range = document.createRange(); range.selectNodeContents(el); return new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0.5).map((r) => Math.round(r.top))).size === 1; };
+        const ths = Array.from(table?.querySelectorAll('thead th') || []);
+        return {
+          scrollable: Boolean(scroll && scroll.scrollWidth > scroll.clientWidth + 1),
+          overflowX: scroll ? getComputedStyle(scroll).overflowX : '',
+          shortHeadersSingle: ths.slice(0, 4).every((th) => singleLine(th) && getComputedStyle(th).whiteSpace === 'nowrap'),
+          docOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        };
+      })()`);
+      check.eq('exported html screen keeps the wide table inside table-scroll', exportScreen.scrollable && exportScreen.overflowX === 'auto' && exportScreen.shortHeadersSingle && exportScreen.docOverflow, true);
+      await tablePage.setViewport(688, 1000);
+      await tablePage.send('Emulation.setEmulatedMedia', { media: 'print' });
+      await tablePage.goto(`file://${tableExportPath}`);
+      const exportPrint = await tableMetrics(tablePage);
+      check.eq('exported html print: JDBC table uses fixed layout', exportPrint?.tableLayout, 'fixed');
+      check.eq('exported html print: table fills the printable content box without clipping cells', exportPrint.tableFits && exportPrint.cellsFit && exportPrint.docOverflow && exportPrint.contentWidth >= 680, true);
+      check.eq('exported html print: fixed table relaxes wrapping to anywhere', exportPrint.thNormalWrap && exportPrint.cellsAnywhere, true);
+      check.eq('exported html print: long JDBC URL wraps inside its column instead of clipping', exportPrint.urlWrapped, true);
+      check.eq('exported html print: table-scroll overflow becomes visible', exportPrint.overflowX, 'visible');
+      const exportPdf = await tablePage.send('Page.printToPDF', { printBackground: true, preferCSSPageSize: true });
+      const exportPdfBytes = Buffer.from(exportPdf.data, 'base64');
+      check.eq('exported html print produces a PDF', exportPdfBytes.subarray(0, 5).toString() === '%PDF-' && exportPdfBytes.length > 5000, true);
+      await tablePage.send('Emulation.setEmulatedMedia', { media: 'screen' });
+    } finally {
+      await tablePage.close();
+    }
+
+    const tableOfflinePrepare = await fetchText(`${server.url}/jdbc-table.md?__mirador=offline&prepare=1`, { headers: { Accept: 'application/json' } });
+    let tableOfflineData = null;
+    try { tableOfflineData = JSON.parse(tableOfflinePrepare.text); } catch { /* not json */ }
+    check.eq('offline package prepare for wide table returns token', Boolean(tableOfflineData?.token), true);
+    if (tableOfflineData?.token) {
+      const tableZipResponse = await fetch(`${server.url}/jdbc-table.md?__mirador=offline&token=${encodeURIComponent(tableOfflineData.token)}`);
+      const tableZipPath = join(tempDir, 'jdbc-table-offline.zip');
+      await writeFile(tableZipPath, Buffer.from(await tableZipResponse.arrayBuffer()));
+      const offlineCss = readZipEntry(tableZipPath, '_mirador/offline.css').replace(/\s+/g, '');
+      check.includes('offline package print css keeps table fixed layout', offlineCss, 'table-layout:fixed!important');
+      check.includes('offline package print css keeps anywhere wrapping', offlineCss, 'overflow-wrap:anywhere!important');
+      const tableOfflineDir = join(tempDir, 'jdbc-table-offline');
+      spawnSync('unzip', ['-q', tableZipPath, '-d', tableOfflineDir]);
+      const offlineTablePage = await browser.openPage();
+      try {
+        await offlineTablePage.setViewport(688, 1000);
+        await offlineTablePage.send('Emulation.setEmulatedMedia', { media: 'print' });
+        await offlineTablePage.goto(`file://${join(tableOfflineDir, 'index.html')}`);
+        const offlinePrint = await tableMetrics(offlineTablePage);
+        check.eq('offline package print: JDBC table uses fixed layout', offlinePrint?.tableLayout, 'fixed');
+        check.eq('offline package print: table fills the printable content box without clipping cells', offlinePrint.tableFits && offlinePrint.cellsFit && offlinePrint.docOverflow && offlinePrint.contentWidth >= 680, true);
+        check.eq('offline package print: fixed table relaxes wrapping to anywhere', offlinePrint.thNormalWrap && offlinePrint.cellsAnywhere, true);
+        check.eq('offline package print: long JDBC URL wraps inside its column instead of clipping', offlinePrint.urlWrapped, true);
+        check.eq('offline package print: table-scroll overflow becomes visible', offlinePrint.overflowX, 'visible');
+        const offlinePdf = await offlineTablePage.send('Page.printToPDF', { printBackground: true, preferCSSPageSize: true });
+        const offlinePdfBytes = Buffer.from(offlinePdf.data, 'base64');
+        check.eq('offline package print produces a PDF', offlinePdfBytes.subarray(0, 5).toString() === '%PDF-' && offlinePdfBytes.length > 5000, true);
+      } finally {
+        await offlineTablePage.close();
+      }
+    }
+
     // F-119: safe mode disables the offline option in the export menu.
     const safeServer = await startServer({ root: join(FIXTURES, 'export/root'), extraArgs: ['--safe'] });
     try {

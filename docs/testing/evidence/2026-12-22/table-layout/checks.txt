@@ -1,0 +1,34 @@
+# #204 checks — 2026-12-22
+
+## feature: layout export (Chrome for Testing 159.0.8154.112, --jobs 1)
+[layout] PASS=107 FAIL=0
+[export] PASS=154 FAIL=0
+FEATURE SUITES: 2 modules, PASS=261, FAIL=0 (31.7s)
+
+## web typecheck
+exit=0
+> tsc --noEmit
+
+
+## cargo fmt --all --check
+exit=0
+
+## cargo clippy --all-targets -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 17.48s
+EXIT:0
+
+## cargo test
+test result: ok. 194 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.40s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 138 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+## check-code-standards
+code standards: ok（生产文件80个、测试文件34个、生产函数1304个；超限文件8项、超限函数24项，与基线一致）
+## check-css-baseline
+css baseline: ok (3 stylesheets, Chromium 111+)
+## check-js-baseline
+js baseline: ok (target chrome111, API baseline 111+)
+## check-doc-links
+doc links: ok (613 checked)
