@@ -70,7 +70,7 @@ cargo build --release
 
 `--root` 可以是任意目录；默认只监听本机，需要局域网访问时把 `--host` 改成
 `0.0.0.0`。其余参数（`--profile`、`--trust`、`--safe`、`--max-preview`、
-`--export-max-bytes`、`--export-max-pages`、`--export-max-depth`、`--no-search`、
+`--export-max-bytes`、`--export-max-pages`、`--export-max-depth`、`--archive-max-depth`、`--no-search`、
 `--security-level`、`--tls-cert` / `--tls-key`（同端口明文 HTTP 自动 308 跳转
 HTTPS）等）见使用手册。
 命令行参数只覆盖本次运行；配置分为全局共享与 profile 两层，基础配置目录为 macOS

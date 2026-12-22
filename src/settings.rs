@@ -101,6 +101,8 @@ pub struct StoredSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format_max_concurrency: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_max_depth: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_search: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_cert: Option<String>,
@@ -151,10 +153,18 @@ pub struct EffectiveSettings {
     pub format_max_output_bytes: String,
     #[serde(default = "crate::limits::default_format_max_concurrency")]
     pub format_max_concurrency: usize,
+    /// Maximum archive nesting layers (outermost = 1). Defaults to 2 when an
+    /// older runtime record predates this field.
+    #[serde(default = "default_archive_max_depth")]
+    pub archive_max_depth: u32,
     pub no_search: bool,
     pub tls_cert: Option<PathBuf>,
     pub tls_key: Option<PathBuf>,
     pub verbose: bool,
+}
+
+fn default_archive_max_depth() -> u32 {
+    crate::cli::DEFAULT_ARCHIVE_MAX_DEPTH
 }
 
 impl EffectiveSettings {
@@ -185,6 +195,7 @@ impl EffectiveSettings {
             format_max_upload_bytes: cli.format_max_upload_bytes.clone(),
             format_max_output_bytes: cli.format_max_output_bytes.clone(),
             format_max_concurrency: cli.format_max_concurrency,
+            archive_max_depth: cli.archive_max_depth,
             no_search: cli.no_search,
             tls_cert: cli.tls_cert.clone(),
             tls_key: cli.tls_key.clone(),
@@ -219,6 +230,7 @@ impl EffectiveSettings {
             format_max_upload_bytes: Some(self.format_max_upload_bytes.clone()),
             format_max_output_bytes: Some(self.format_max_output_bytes.clone()),
             format_max_concurrency: Some(self.format_max_concurrency),
+            archive_max_depth: Some(self.archive_max_depth),
             no_search: Some(self.no_search),
             tls_cert: self
                 .tls_cert
@@ -403,6 +415,7 @@ pub fn explicit_flags(args: &[String]) -> HashSet<&'static str> {
             "--format-max-upload-bytes" => "format_max_upload_bytes",
             "--format-max-output-bytes" => "format_max_output_bytes",
             "--format-max-concurrency" => "format_max_concurrency",
+            "--archive-max-depth" => "archive_max_depth",
             "--no-search" => "no_search",
             "--trust" => "trust",
             "--untrusted" => "untrusted",
@@ -542,6 +555,12 @@ pub fn apply_stored(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&
     {
         cli.format_max_concurrency = value;
     }
+    if !explicit.contains("archive_max_depth")
+        && let Some(archive_max_depth) = stored.archive_max_depth
+        && (1..=5).contains(&archive_max_depth)
+    {
+        cli.archive_max_depth = archive_max_depth;
+    }
     if !explicit.contains("no_search")
         && let Some(no_search) = stored.no_search
     {
@@ -590,6 +609,7 @@ mod tests {
             settings_port: Some(9102),
             safe: Some(true),
             max_preview: Some("1K".to_string()),
+            archive_max_depth: Some(3),
             ..Default::default()
         };
         let mut explicit = HashSet::new();
@@ -601,6 +621,7 @@ mod tests {
         assert_eq!(cli.settings_port, Some(9102));
         assert!(cli.safe);
         assert_eq!(cli.max_preview, "1K");
+        assert_eq!(cli.archive_max_depth, 3);
         assert_eq!(
             EffectiveSettings::from_cli(&cli, std::path::Path::new("/tmp"))
                 .to_stored()

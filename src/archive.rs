@@ -1,8 +1,11 @@
 //! Read-only archive preview backed by a process-private extraction cache.
 //!
 //! The server exposes an archive as a virtual directory (`/a.zip/docs/x.md`).
-//! This module only detects archive paths, extracts them safely and caches the
-//! extracted tree. URL parsing and page rendering stay in `server.rs`.
+//! Nested archives (`/outer.zip/inner.zip/docs/x.md`) are entered lazily, one
+//! layer per path segment, up to the configured depth. This module only
+//! detects archive paths, extracts them safely and caches each extracted tree
+//! independently. Layer walking, the depth limit and page rendering stay in
+//! `server/browse.rs` and `server.rs`.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
@@ -183,6 +186,17 @@ impl SkippedEntries {
 
     pub fn is_empty(self) -> bool {
         self.total() == 0
+    }
+
+    /// Combine skip counters from every archive layer in a nested path so a
+    /// directory page reports the whole chain instead of only the innermost
+    /// archive.
+    pub fn merged(self, other: Self) -> Self {
+        Self {
+            symlinks: self.symlinks + other.symlinks,
+            hardlinks: self.hardlinks + other.hardlinks,
+            special: self.special + other.special,
+        }
     }
 
     /// User-visible notice rendered on archive directory pages. `None` when
@@ -1469,6 +1483,79 @@ mod tests {
         assert!(
             !stale.exists(),
             "unlocked stale archive temp root is removed"
+        );
+    }
+
+    #[test]
+    fn skipped_counters_merge_across_nested_layers() {
+        let outer = SkippedEntries {
+            symlinks: 1,
+            hardlinks: 0,
+            special: 0,
+        };
+        let inner = SkippedEntries {
+            symlinks: 1,
+            hardlinks: 2,
+            special: 1,
+        };
+        let total = outer.merged(inner);
+        assert_eq!(
+            total,
+            SkippedEntries {
+                symlinks: 2,
+                hardlinks: 2,
+                special: 1,
+            }
+        );
+        assert!(total.notice().unwrap().contains("已跳过 5 个"));
+    }
+
+    /// Extraction caches an inner layer just like a real archive path (the
+    /// cache key is the extracted file's path/mtime/size), and a changed
+    /// archive produces a new tree instead of serving stale content.
+    #[test]
+    fn extraction_cache_invalidates_when_inner_archive_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let zip_path = dir.path().join("inner.zip");
+        let write = |entries: &[(&str, &[u8])]| {
+            let file = fs::File::create(&zip_path).unwrap();
+            let mut writer = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            for (name, data) in entries {
+                writer.start_file(*name, options).unwrap();
+                writer.write_all(data).unwrap();
+            }
+            writer.finish().unwrap();
+        };
+        let request = |path: &Path| {
+            let metadata = fs::metadata(path).unwrap();
+            ArchiveRequest {
+                path: path.to_path_buf(),
+                archive_rel: "inner.zip".to_string(),
+                entry_rel: String::new(),
+                kind: ArchiveKind::Zip,
+                size: metadata.len(),
+                mtime: metadata.modified().unwrap(),
+            }
+        };
+        write(&[("a.txt", b"one")]);
+        let store = ArchiveStore::new();
+        let first = store.get(&request(&zip_path)).unwrap();
+        let second = store.get(&request(&zip_path)).unwrap();
+        assert!(
+            Arc::ptr_eq(&first, &second),
+            "unchanged inner layer reuses cache"
+        );
+        assert_eq!(fs::read_to_string(first.root.join("a.txt")).unwrap(), "one");
+
+        std::thread::sleep(Duration::from_millis(5));
+        write(&[("a.txt", b"changed-content")]);
+        let third = store.get(&request(&zip_path)).unwrap();
+        assert!(!Arc::ptr_eq(&first, &third), "changed archive re-extracts");
+        assert_eq!(
+            fs::read_to_string(third.root.join("a.txt")).unwrap(),
+            "changed-content"
         );
     }
 }

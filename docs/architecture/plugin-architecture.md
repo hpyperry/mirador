@@ -173,7 +173,7 @@ bundle 是插件分组；profile 是 bundle 的命名组合。组合只选择插
 | `markdown` | `.md`/`.markdown` 渲染管线（comrak、URL 重写、安全链接、表格/标题/任务列表/图片包裹、sourcepos、渲染缓存）；标记页 TOC 岛/代码条/行定位岛 | `render.rs`、markdown 相关 CSS、`toc`/`code`/`linetarget` 岛 | F-17、F-18（deprecated）、F-19、F-20、F-22–F-27、F-33、F-50–F-53、F-94 |
 | `source` | 源码页与 `?raw=1`、行号/锚点/高亮、大源码分块与调度、minimap、页内查找、Markdown 源码按行高亮、轻量源码模式、源码页操作与格式化入口宿主 | 源码页渲染、`source`/`minimap` 岛、hlworker | F-28–F-32、F-34、F-35、F-101、F-106–F-109、F-122 |
 | `media` | 目录与文档内图片/视频/音频媒体预览岛、目录翻页与快捷键、原字节/懒加载交互 | `media` 岛、目录 `data-media` 属性 | F-105、F-125 |
-| `archive` | 压缩包容器检测、虚拟路径、解压缓存、格式扩展、安全上限与文件名编码；真实目录优先、嵌套不递归、safe 隐藏 | `archive.rs`、存档错误页与目录视图 | F-81–F-85、F-92 |
+| `archive` | 压缩包容器检测、虚拟路径、解压缓存、格式扩展、安全上限与文件名编码；真实目录优先、按需逐层嵌套（`archive_max_depth` 默认 2、1–5）、safe 隐藏 | `archive.rs`、`server/browse.rs`、存档错误页与目录视图 | F-81–F-85、F-92、F-131–F-133 |
 | `html` | HTML 文件处理插件：可信根原文交接、未信任根第二 origin 重定向、子资源 MIME 判定、搜索/目录源码入口 | HTML 路由与 `fetch_kind` 逻辑；Trust/第二 origin 门禁仍由内核执行 | F-75、F-76、F-79 |
 | `export` | 导出 PNG/PDF、单文件 HTML、链接递归内嵌、图片离线内嵌、原始 HTML 行为与代码复制、离线包、导出选项菜单 | `export` 岛、`offline.rs`、导出内部路由 | F-95、F-104、F-112–F-115、F-119 |
 | `format` | 格式能力服务定义的消费者入口；内置 `format-prettier` 与独立 `format-prettier-java` Worker 提供者，外加系统工具探测与 manifest 命令提供者 | `src/plugins/format/`、`FormatProvider`、`web/src/format/worker-*.ts`、`formatworker-<id>.js`、源码页格式化视图 | F-123 |
@@ -204,8 +204,9 @@ bundle 是插件分组；profile 是 bundle 的命名组合。组合只选择插
 canonicalize/根夹紧/尾斜杠规则 → `--safe`/Trust/HTML 门禁 → 大小策略与 HTML
 第二 origin 判定 → 资产/内部路由或文件预览选择。插件只能在这一管线之后参与
 “如何预览/提供什么格式化能力”，不能改变路径解析、可见文件集合、Trust 响应、
-CSP 头或第二 origin 行为。压缩包容器段检测发生在预览处理器之前，嵌套包不递归；
-真实目录优先于同名压缩包虚拟路径。
+CSP 头或第二 origin 行为。压缩包容器段检测发生在预览处理器之前；嵌套包按路径段
+逐层进入，最多 `archive_max_depth` 层（默认 2），到上限按普通文件；真实目录优先于
+同名压缩包虚拟路径。
 
 ### 4.2 预览处理器优先级
 

@@ -236,20 +236,27 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 14. **SVG 直开**：`image/svg+xml` 响应必须带
     `Content-Security-Policy: sandbox allow-top-navigation-by-user-activation`；
     `<img>` 内嵌不受影响。
-15. **压缩包虚拟路径**：`/a.zip/docs/x.md`；真实目录优先；只有第一个压缩包段是容器，
-    嵌套包按普通文件下载，不递归。支持 ZIP 容器（`.zip`/`.jar`/`.epub`/`.cbz` 等
+15. **压缩包虚拟路径**：`/a.zip/docs/x.md`；真实目录优先；第一个真实压缩包段是最外层
+    容器（第 1 层），按需逐层进入嵌套压缩包：`/outer.zip/inner.zip/docs/x.md`，每层只在
+    被请求到时才解压，不自动递归整棵树。`--archive-max-depth` / `archive_max_depth`
+    （默认 2，最外层算第 1 层，可配 1–5；设置页同一字段）决定最多展开几层：到达上限的
+    目录页显示“最深嵌套层（N 层）”提示，更深层压缩包按普通文件内联/下载，`/…/deep.zip/`
+    与更深路径 404。支持 ZIP 容器（`.zip`/`.jar`/`.epub`/`.cbz` 等
     自然归档扩展名）、tar 家族（`.tar`/`.tar.gz`/`.tar.bz2`/`.tar.xz`）与 `.7z`；
     `.tar.zst`/RAR/单文件压缩流/Office 容器不在范围，按普通文件下载。压缩包检测发生
     在预览处理之前；包内条目遵循 `--max-preview` 轻量源码规则（Markdown 直接轻量源码、HTML 正常渲染/源码轻量）。
     压缩包虚拟目录与真实目录一样支持文件夹行打包下载（`?download=zip`/`prepare=1`/token，仅
-    `trusted && !safe`），从已解压缓存子树打包。
+    `trusted && !safe`），从已解压缓存子树打包；嵌套目录同理。
 16. **压缩包解压缓存**：进程私有 0700 临时根；按 (路径, mtime, size) 复用；
     默认上限 200 MB / 解压 1 GB / 2 万条 / 单条 100 MB / 缓存 4 GB（F-132：可用
     `--archive-*` / 设置页「资源限制」调整，必须 >0，0 不表示不限制）；拒绝加密、多卷、绝对路径、
     `..`、重复路径；软链接、硬链接、字符/块设备、FIFO 等不支持的条目安全跳过并统计
-    提示，不拒整包、绝不写出/跟随（7z 按 Unix `st_mode` 属性识别后跳过）。新增格式沿用同一上限；`.tar.xz` 必须用
+    提示，不拒整包、绝不写出/跟随（7z 按 Unix `st_mode` 属性识别后跳过）。**每层独立套用
+    同一预算与安全规则**，层级缓存键是解压后的真实路径 + mtime + size，并与外层共用
+    LRU/总量限额；祖先解压树的 `Arc<Extracted>` 在整次请求期间保持存活，避免驱逐删掉正在
+    读取的父目录。嵌套目录页的跳过提示合并已进入各层的计数。新增格式沿用同一上限；`.tar.xz` 必须用
     `XzReader::new_mem_limit` 限制 128 MiB 解码器内存，不要为 `.tar.zst` 引入第二套
-    zstd 解码器。`--safe` 下压缩包不可见。不要恢复“把临时目录直接暴露成站点路径”
+    zstd 解码器。`--safe` 下压缩包不可见（嵌套链路同样 404）。不要恢复“把临时目录直接暴露成站点路径”
     或“每次请求重新解压”。
 17. 文档与提交信息用中文，提交前缀 `feat:` / `fix:` / `docs:` / `refactor:` /
     `style:` / `test:`。
@@ -483,7 +490,10 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
   显示轻量源码，HTML 正常渲染而源码页轻量，源码/文本超限关闭语法高亮、minimap、
   页内查找与 `#L` 行锚点（仍输出全文、保留分块/复制/下载与显式 `?download=1`）。
   压缩包检测在预览处理之前，包内条目同规则。检测顺序不要反过来。
-- **嵌套压缩包**：只把第一个压缩包段当容器；包内 `.zip` 只当普通文件，不能再解压。
+- **嵌套压缩包**：第一个真实压缩包段是最外层；`/outer.zip/inner.zip/...` 按路径段逐层
+  进入，最多 `archive_max_depth`（默认 2，1–5）。到上限的压缩包按普通文件内联/下载
+  （目录页有“最深嵌套层”提示），不要再往深处解析；预算与安全逐层独立，不自动递归
+  解包；祖先 `Arc<Extracted>` 必须活到请求结束。`--safe` 下整条链路不可见。
 - **压缩包格式识别**：tar 别名（`.tbz2`/`.tbz`/`.txz`）先于 `.tar` 判断；ZIP 容器
   只认 `ZIP_CONTAINER_EXT` 白名单；`.tar.zst`、RAR、单文件流、Office 容器不要误加。
   标签：tar 别名归一为 `tar.bz2`/`tar.xz`，ZIP 容器显示扩展名（`JAR`/`EPUB`/`CBZ`）。

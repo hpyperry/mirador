@@ -154,6 +154,7 @@ pub async fn run_settings_process(
         effective.export_max_depth,
     )
     .with_limits(limits)
+    .with_archive_max_depth(effective.archive_max_depth)
     .with_listen_ports(record.main_port, Some(settings_port))
     .with_html_port(record.html_port)
     .with_runtime(runtime.clone())
@@ -567,6 +568,20 @@ pub(super) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
         .parse()
         .map_err(|_| "导出最大深度必须是整数".to_string())?;
     let limits = resource_limits_from_form(form)?;
+    let archive_max_depth = match form.get("archive_max_depth") {
+        Some(raw) => {
+            let value: u32 = raw
+                .trim()
+                .parse()
+                .map_err(|_| "压缩包最大嵌套深度必须是 1–5 的整数".to_string())?;
+            if !(1..=5).contains(&value) {
+                return Err("压缩包最大嵌套深度必须是 1–5 的整数".to_string());
+            }
+            value
+        }
+        // Older form payloads that predate the field keep the built-in default.
+        None => crate::cli::DEFAULT_ARCHIVE_MAX_DEPTH,
+    };
     let stored = StoredSettings {
         host: Some(host),
         port: Some(port),
@@ -593,6 +608,7 @@ pub(super) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
         format_max_upload_bytes: Some(limits.format_max_upload_bytes),
         format_max_output_bytes: Some(limits.format_max_output_bytes),
         format_max_concurrency: Some(limits.format_max_concurrency),
+        archive_max_depth: Some(archive_max_depth),
         no_search: Some(form_checkbox(form, "no_search")),
         tls_cert: None,
         tls_key: None,
@@ -1529,6 +1545,9 @@ fn settings_baseline(
         format_max_concurrency: stored
             .format_max_concurrency
             .or(Some(defaults.format_max_concurrency)),
+        archive_max_depth: stored
+            .archive_max_depth
+            .or(Some(defaults.archive_max_depth)),
         no_search: stored.no_search.or(Some(defaults.no_search)),
         tls_cert: stored.tls_cert.clone(),
         tls_key: stored.tls_key.clone(),
@@ -1813,6 +1832,13 @@ pub(super) fn build_override_displays(
         baseline.export_max_depth != Some(effective.export_max_depth),
         stored.export_max_depth.map(|value| value.to_string()),
         baseline.export_max_depth.map(|value| value.to_string()),
+    );
+    push(
+        "archive_max_depth",
+        has("archive_max_depth"),
+        baseline.archive_max_depth != Some(effective.archive_max_depth),
+        stored.archive_max_depth.map(|value| value.to_string()),
+        baseline.archive_max_depth.map(|value| value.to_string()),
     );
     let effective_cert = effective
         .tls_cert
@@ -2235,6 +2261,7 @@ async fn render_settings_page(
     let export_max_bytes_unit = value("export_max_bytes_unit", export_default_unit);
     let export_max_pages = value("export_max_pages", effective.export_max_pages.to_string());
     let export_max_depth = value("export_max_depth", effective.export_max_depth.to_string());
+    let archive_max_depth = value("archive_max_depth", effective.archive_max_depth.to_string());
     let tls_clear = settings_checked(form, "tls_clear", false);
     let tls_cert_path = value(
         "tls_cert_path",
@@ -2361,6 +2388,7 @@ async fn render_settings_page(
     let mark_export_max_bytes = mark_for("export_max_bytes");
     let mark_export_max_pages = mark_for("export_max_pages");
     let mark_export_max_depth = mark_for("export_max_depth");
+    let mark_archive_max_depth = mark_for("archive_max_depth");
     let mark_tls_cert = mark_for("tls_cert");
     let mark_tls_key = mark_for("tls_key");
     let mark_verbose = mark_for("verbose");
@@ -2627,6 +2655,8 @@ async fn render_settings_page(
          <input type=\"hidden\" name=\"max_preview\" value=\"{max_preview}\" data-label=\"预览上限（max-preview）\">\
          <div class=\"settings-size-field\"><input name=\"max_preview_value\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{max_preview_value}\" aria-label=\"预览上限数值\" required>\
          <select name=\"max_preview_unit\" aria-label=\"预览上限单位\"><option value=\"B\"{max_unit_b}>字节</option><option value=\"K\"{max_unit_k}>KB</option><option value=\"M\"{max_unit_m}>MB</option><option value=\"G\"{max_unit_g}>GB</option></select></div></label>\
+         <label class=\"settings-field\"><span>压缩包最大嵌套深度（1–5）{mark_archive_max_depth}</span><input name=\"archive_max_depth\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{archive_max_depth}\" required></label>\
+         <p class=\"settings-path\">最外层压缩包算第 1 层；默认 2 支持一层嵌套，可按需进入更深层（最多 5 层）。超过上限的压缩包按普通文件提供下载；内层压缩包只在打开时才解压。</p>\
          <label class=\"settings-check\"><input type=\"checkbox\" name=\"no_search\"{no_search}><span>关闭搜索{mark_no_search}</span></label>\
          <label class=\"settings-check\"><input type=\"checkbox\" name=\"trusted\"{trusted}><span>信任当前根目录{mark_trusted}</span></label>\
          <label class=\"settings-field\"><span>安全级别（0–3）{mark_security_level}</span><select name=\"security_level\">\
@@ -2704,6 +2734,7 @@ async fn render_settings_page(
         export_max_bytes = escape_html(&export_max_bytes),
         export_max_pages = escape_html(&export_max_pages),
         export_max_depth = escape_html(&export_max_depth),
+        archive_max_depth = escape_html(&archive_max_depth),
         current_tls = escape_html(&current_tls),
         tls_cert_path = escape_html(&tls_cert_path),
         tls_key_path = escape_html(&tls_key_path),
@@ -2725,6 +2756,7 @@ async fn render_settings_page(
         mark_export_max_bytes = mark_export_max_bytes,
         mark_export_max_pages = mark_export_max_pages,
         mark_export_max_depth = mark_export_max_depth,
+        mark_archive_max_depth = mark_archive_max_depth,
         mark_tls_cert = mark_tls_cert,
         mark_tls_key = mark_tls_key,
         mark_verbose = mark_verbose,
@@ -3644,6 +3676,9 @@ async fn settings_save(
             format_max_concurrency: stored
                 .format_max_concurrency
                 .unwrap_or(current.format_max_concurrency),
+            archive_max_depth: stored
+                .archive_max_depth
+                .unwrap_or(current.archive_max_depth),
             no_search: stored.no_search.unwrap_or(current.no_search),
             tls_cert: stored.tls_cert.as_ref().map(PathBuf::from),
             tls_key: stored.tls_key.as_ref().map(PathBuf::from),

@@ -1,11 +1,11 @@
 {
   "files": {
-    "src/archive.rs": 1474,
+    "src/archive.rs": 1561,
     "src/instance.rs": 1013,
     "src/offline.rs": 1579,
     "src/plugin.rs": 1941,
-    "src/server.rs": 6540,
-    "src/server/settings_ui.rs": 3702,
+    "src/server.rs": 7105,
+    "src/server/settings_ui.rs": 3737,
     "tests/features/settings.test.mjs": 1559,
     "web/src/islands/export.ts": 2417,
     "web/src/styles/app.css": 4985
@@ -14,14 +14,14 @@
     "src/offline.rs::build_zip": 259,
     "src/server.rs::handle_file": 157,
     "src/server.rs::render_page": 188,
-    "src/server.rs::run": 241,
+    "src/server.rs::run": 242,
     "src/server/page.rs::html_page": 264,
     "src/server/page.rs::icon": 158,
-    "src/server/settings_ui.rs::build_override_displays": 197,
+    "src/server/settings_ui.rs::build_override_displays": 204,
     "src/server/settings_ui.rs::plugin_card_html": 279,
-    "src/server/settings_ui.rs::render_settings_page": 679,
-    "src/server/settings_ui.rs::run_settings_process": 185,
-    "src/server/settings_ui.rs::settings_save": 651,
+    "src/server/settings_ui.rs::render_settings_page": 685,
+    "src/server/settings_ui.rs::run_settings_process": 186,
+    "src/server/settings_ui.rs::settings_save": 654,
     "src/server/source.rs::source_page": 236,
     "web/src/islands/cardscroll.ts::mountCardScrollbar": 203,
     "web/src/islands/export.ts::buildStandaloneHtml": 176,
@@ -29,7 +29,7 @@
     "web/src/islands/media.tsx::MediaViewer": 578,
     "web/src/islands/minimap.ts::mountMinimap": 482,
     "web/src/islands/nav.tsx::NavApp": 230,
-    "web/src/islands/settings.ts::mountSettings": 781,
+    "web/src/islands/settings.ts::mountSettings": 788,
     "web/src/islands/source.ts::mountSource": 191,
     "web/src/islands/toc.tsx::Toc": 234
   }
