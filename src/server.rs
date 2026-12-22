@@ -283,6 +283,9 @@ pub struct AppState {
     pub export_max_bytes: u64,
     pub export_max_pages: u32,
     pub export_max_depth: u32,
+    /// Maximum archive nesting layers, with the outermost archive counted as
+    /// layer 1 (default 2 = one nested archive; configurable 1..=5).
+    pub archive_max_depth: u32,
     pub trust: TrustState,
     pub verbose: bool,
     /// Port of the read-only HTML origin used for untrusted HTML. `None` means
@@ -351,6 +354,7 @@ impl AppState {
             export_max_bytes: DEFAULT_EXPORT_MAX_BYTES,
             export_max_pages: DEFAULT_EXPORT_MAX_PAGES,
             export_max_depth: DEFAULT_EXPORT_MAX_DEPTH,
+            archive_max_depth: crate::cli::DEFAULT_ARCHIVE_MAX_DEPTH,
             trust,
             verbose: false,
             html_port: None,
@@ -373,6 +377,11 @@ impl AppState {
         self.export_max_bytes = max_bytes;
         self.export_max_pages = max_pages;
         self.export_max_depth = max_depth;
+        self
+    }
+
+    pub fn with_archive_max_depth(mut self, max_depth: u32) -> Self {
+        self.archive_max_depth = max_depth;
         self
     }
 
@@ -831,6 +840,7 @@ pub async fn run(
         .with_verbose(cli.verbose)
         .with_tls(tls.is_some())
         .with_export_limits(export_max_bytes, cli.export_max_pages, cli.export_max_depth)
+        .with_archive_max_depth(cli.archive_max_depth)
         .with_plugins(plugins);
 
     let mut bound = None;
@@ -2965,6 +2975,12 @@ mod tests {
     fn archive_fixture() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
+        // A real nested ZIP for `sample.zip`, plus a deliberately corrupt one
+        // so nested extraction errors stay covered too.
+        let inner_path = root.join("inner-real.zip");
+        write_zip(&inner_path, &[("inner.txt", b"nested inner\n")]);
+        let inner_bytes = std::fs::read(&inner_path).unwrap();
+        std::fs::remove_file(&inner_path).unwrap();
         let entries: &[(&str, &[u8])] = &[
             ("docs/a.md", b"# Archive A\n\n![pic](pic.png)\n"),
             ("docs/pic.png", b"\x89PNG\r\n\x1a\n"),
@@ -2973,9 +2989,13 @@ mod tests {
                 b"<!doctype html><html><body><h1>Archive HTML</h1><link rel=\"stylesheet\" href=\"style.css\"></body></html>\n",
             ),
             ("docs/style.css", b"body { color: red; }\n"),
-            ("inner.zip", b"PK\x03\x04\x00not a real nested zip"),
+            ("inner.zip", &inner_bytes),
         ];
         write_zip(&root.join("sample.zip"), entries);
+        write_zip(
+            &root.join("broken-nested.zip"),
+            &[("broken.zip", b"PK\x03\x04\x00not a real nested zip")],
+        );
         write_tar_gz(&root.join("sample.tar.gz"), &[("docs/a.md", b"# Tar A\n")]);
         write_7z(&root.join("sample.7z"), &[("docs/a.md", b"# Seven A\n")]);
         for name in [
@@ -2986,6 +3006,11 @@ mod tests {
             "sample.jar",
             "sample.epub",
             "sample.cbz",
+            "nested.zip",
+            "nested-tar.zip",
+            "nested-links.zip",
+            "evil-nested.zip",
+            "nested-budget.zip",
         ] {
             std::fs::copy(
                 Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -4630,15 +4655,49 @@ mod tests {
                 .contains("attachment")
         );
 
+        // A nested archive behaves like the outer container: the bare URL
+        // redirects into its virtual root and `?download=1` downloads the
+        // inner archive bytes without extracting it.
         let (status, headers, _) = call(app.clone(), Method::GET, "/sample.zip/inner.zip").await;
+        assert_eq!(status, StatusCode::MOVED_PERMANENTLY);
+        assert_eq!(
+            headers.get(header::LOCATION).unwrap(),
+            "/sample.zip/inner.zip/"
+        );
+        let (status, _, body) = call(app.clone(), Method::GET, "/sample.zip/inner.zip/").await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("inner.txt"), "{html}");
+        assert!(html.contains("class=\"current\">inner.zip"), "{html}");
+        assert!(
+            html.contains("href=\"/sample.zip/inner.zip?download=1\""),
+            "{html}"
+        );
+        let (status, _, body) =
+            call(app.clone(), Method::GET, "/sample.zip/inner.zip/inner.txt").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8(body).unwrap().contains("nested inner"));
+        let (status, headers, body) =
+            call(app.clone(), Method::GET, "/sample.zip/inner.zip?download=1").await;
         assert_eq!(status, StatusCode::OK);
         assert!(
             headers
-                .get(header::CONTENT_TYPE)
+                .get(header::CONTENT_DISPOSITION)
                 .unwrap()
                 .to_str()
                 .unwrap()
-                .starts_with("application/zip")
+                .contains("attachment")
+        );
+        assert!(body.starts_with(b"PK"), "inner archive bytes");
+
+        // A corrupt inner archive reports a readable error instead of a
+        // generic 404.
+        let (status, _, body) =
+            call(app.clone(), Method::GET, "/broken-nested.zip/broken.zip/").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(
+            String::from_utf8(body).unwrap().contains("压缩包无法预览"),
+            "broken nested archive keeps the preview error page"
         );
 
         let (status, _, body) = call(app.clone(), Method::GET, "/sample.tar.gz/docs/a.md").await;
@@ -4734,7 +4793,8 @@ mod tests {
         );
         assert!(String::from_utf8_lossy(&body).contains("tar.xz"));
 
-        let (status, headers, _) = call(app.clone(), Method::GET, "/sample.tar/inner.zip").await;
+        let (status, headers, body) =
+            call(app.clone(), Method::GET, "/sample.tar/inner.zip?download=1").await;
         assert_eq!(status, StatusCode::OK);
         assert!(
             headers
@@ -4744,6 +4804,11 @@ mod tests {
                 .unwrap()
                 .starts_with("application/zip")
         );
+        assert!(body.starts_with(b"PK"), "tar-nested zip bytes");
+        let (status, _, body) =
+            call(app.clone(), Method::GET, "/sample.tar/inner.zip/inner.txt").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8(body).unwrap().contains("inner"));
 
         let (status, _, body) = call(app.clone(), Method::GET, "/sample.7z/docs/a.md").await;
         assert_eq!(status, StatusCode::OK);
@@ -4878,6 +4943,454 @@ mod tests {
         assert!(html.contains("<h1>Archive HTML</h1>"), "{html}");
         assert!(!html.contains("more-btn"), "{html}");
         assert!(!html.contains("<iframe"), "{html}");
+    }
+
+    #[tokio::test]
+    async fn archive_nested_layers_respect_depth_limit() {
+        let dir = archive_fixture();
+        let router = app(state(dir.path(), false, 0, 0));
+
+        // Default depth 2: outer + one nested archive.
+        let (status, headers, _) = call(router.clone(), Method::GET, "/nested.zip/inner.zip").await;
+        assert_eq!(status, StatusCode::MOVED_PERMANENTLY);
+        assert_eq!(
+            headers.get(header::LOCATION).unwrap(),
+            "/nested.zip/inner.zip/"
+        );
+        let (status, _, body) = call(router.clone(), Method::GET, "/nested.zip/inner.zip/").await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("note.md"), "{html}");
+        assert!(html.contains("deep.zip"), "{html}");
+        assert!(html.contains("href=\"/nested.zip/\""), "outer breadcrumb");
+        assert!(html.contains("class=\"current\">inner.zip"), "{html}");
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip?download=1\""),
+            "nested container download points at the inner archive"
+        );
+        assert!(html.contains("archive-depth-notice"), "{html}");
+        assert!(html.contains("最深嵌套层（2 层）"), "{html}");
+
+        let (status, _, body) =
+            call(router.clone(), Method::GET, "/nested.zip/inner.zip/note.md").await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("<article"), "nested markdown rendered");
+        assert!(html.contains("Inner note"), "{html}");
+        assert!(
+            html.contains("src=\"/nested.zip/inner.zip/pic.png\""),
+            "relative image rewritten inside nested archive"
+        );
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/deep.zip/deep.md\""),
+            "relative link rewritten inside nested archive"
+        );
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/docs/sub/b.md\""),
+            "{html}"
+        );
+
+        let (status, headers, _) =
+            call(router.clone(), Method::GET, "/nested.zip/inner.zip/pic.png").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("image/png")
+        );
+        let (status, headers, body) = call(
+            router.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/page.html",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+            "text/html"
+        );
+        assert!(
+            String::from_utf8(body)
+                .unwrap()
+                .contains("<h1>Nested HTML</h1>")
+        );
+
+        // Directories, breadcrumbs and folder download inside the nested layer.
+        let (status, _, body) =
+            call(router.clone(), Method::GET, "/nested.zip/inner.zip/docs/").await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/docs/sub/\""),
+            "{html}"
+        );
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/docs/sub/?download=zip\""),
+            "{html}"
+        );
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/\""),
+            "nested directory breadcrumb"
+        );
+        let (status, headers, body) = call(
+            router.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/docs/?download=zip",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .contains("application/zip")
+        );
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(body)).unwrap();
+        let names: Vec<String> = (0..archive.len())
+            .map(|index| archive.by_index(index).unwrap().name().unwrap().to_string())
+            .collect();
+        assert!(names.contains(&"docs/a.md".to_string()), "{names:?}");
+        assert!(names.contains(&"docs/sub/b.md".to_string()), "{names:?}");
+
+        // Level 3 is past the default limit: ordinary file, no deeper path.
+        let (status, headers, _) = call(
+            router.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("application/zip")
+        );
+        for uri in [
+            "/nested.zip/inner.zip/deep.zip/",
+            "/nested.zip/inner.zip/deep.zip/deep.md",
+        ] {
+            let (status, _, _) = call(router.clone(), Method::GET, uri).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        }
+
+        // Depth 3 enters deep.zip; deeper.zip becomes the boundary.
+        let depth3 = app(state(dir.path(), false, 0, 0).with_archive_max_depth(3));
+        let (status, _, body) = call(
+            depth3.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("deep.md"), "{html}");
+        assert!(html.contains("deeper.zip"), "{html}");
+        assert!(html.contains("最深嵌套层（3 层）"), "{html}");
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/deep.zip/deeper.zip?download=1\""),
+            "{html}"
+        );
+        let (status, _, body) = call(
+            depth3.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/deep.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("Deep markdown"), "{html}");
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/note.md\""),
+            "parent-relative link from the deep layer"
+        );
+        let (status, headers, _) = call(
+            depth3.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/deeper.zip",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("application/zip")
+        );
+        let (status, _, _) = call(
+            depth3,
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/deeper.zip/deeper.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // A tar.gz nested inside the outer ZIP uses the same lazy layer walk;
+        // a tar outer with a nested ZIP also walks into the inner ZIP.
+        let (status, _, body) =
+            call(router.clone(), Method::GET, "/nested-tar.zip/inner.tar.gz/").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8(body).unwrap().contains("inside.md"));
+        let (status, _, body) = call(
+            router.clone(),
+            Method::GET,
+            "/nested-tar.zip/inner.tar.gz/inside.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("Tar inside"), "{html}");
+        assert!(
+            html.contains("src=\"/nested-tar.zip/inner.tar.gz/pic.png\""),
+            "{html}"
+        );
+        let (status, _, _) = call(
+            router.clone(),
+            Method::GET,
+            "/nested-tar.zip/inner.tar.gz/pic.png",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, body) = call(
+            router.clone(),
+            Method::GET,
+            "/sample.tar/inner.zip/inner.txt",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8(body).unwrap().contains("inner"));
+
+        // Depth 5 reaches the deepest fixture layer; layer 6 is a file again.
+        let depth5 = app(state(dir.path(), false, 0, 0).with_archive_max_depth(5));
+        let (status, _, body) = call(
+            depth5.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/deeper.zip/deepest.zip/deepest.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            String::from_utf8(body)
+                .unwrap()
+                .contains("Deepest markdown")
+        );
+        let (status, headers, _) = call(
+            depth5.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/deeper.zip/deepest.zip/beyond.zip",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("application/zip")
+        );
+        let (status, _, _) = call(
+            depth5,
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/deeper.zip/deepest.zip/beyond.zip/beyond.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // Depth 1 keeps the old single-container behavior.
+        let depth1 = app(state(dir.path(), false, 0, 0).with_archive_max_depth(1));
+        let (status, headers, _) = call(depth1.clone(), Method::GET, "/nested.zip/inner.zip").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("application/zip")
+        );
+        let (status, _, _) = call(depth1.clone(), Method::GET, "/nested.zip/inner.zip/").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _, body) = call(depth1, Method::GET, "/nested.zip/").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            String::from_utf8(body)
+                .unwrap()
+                .contains("archive-depth-notice")
+        );
+    }
+
+    #[tokio::test]
+    async fn archive_nested_layers_keep_security_and_budget() {
+        let dir = archive_fixture();
+        let app = app(state(dir.path(), false, 0, 0));
+
+        // Every layer keeps the 100 MB single-entry budget.
+        let (status, _, body) = call(app.clone(), Method::GET, "/nested-budget.zip/big.tar/").await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("无法预览"), "{html}");
+        assert!(html.contains("100 MB"), "{html}");
+
+        // Traversal inside a nested archive is rejected; the outer archive
+        // itself still previews.
+        let (status, _, body) =
+            call(app.clone(), Method::GET, "/evil-nested.zip/inner-evil.zip/").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(String::from_utf8(body).unwrap().contains("越界路径"));
+        let (status, _, body) = call(app.clone(), Method::GET, "/evil-nested.zip/").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8(body).unwrap().contains("inner-evil.zip"));
+
+        // Skip/symlink policy applies per layer and the notice aggregates.
+        let (status, _, body) = call(app.clone(), Method::GET, "/nested-links.zip/").await;
+        assert_eq!(status, StatusCode::OK);
+        let outer = String::from_utf8(body).unwrap();
+        assert!(
+            outer.contains("已跳过 1 个不支持的链接或设备条目（软链接 1）"),
+            "{outer}"
+        );
+        let (status, _, body) = call(
+            app.clone(),
+            Method::GET,
+            "/nested-links.zip/inner-links.zip/",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let inner = String::from_utf8(body).unwrap();
+        assert!(
+            inner.contains("已跳过 3 个不支持的链接或设备条目（软链接 2、设备/FIFO 1）"),
+            "{inner}"
+        );
+        for uri in [
+            "/nested-links.zip/outer-link",
+            "/nested-links.zip/inner-links.zip/leak",
+            "/nested-links.zip/inner-links.zip/pipe",
+        ] {
+            let (status, _, _) = call(app.clone(), Method::GET, uri).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        }
+        let (status, _, body) = call(
+            app.clone(),
+            Method::GET,
+            "/nested-links.zip/inner-links.zip/ok.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            String::from_utf8(body)
+                .unwrap()
+                .contains("Safe inner entry")
+        );
+
+        // `..` anywhere in or after a nested archive is rejected.
+        for uri in [
+            "/nested.zip/inner.zip/../outer.md",
+            "/nested.zip/inner.zip/docs/../../note.md",
+            "/nested.zip/inner.zip/%2e%2e/outer.md",
+            "/nested.zip/../sample.zip/",
+        ] {
+            let (status, _, _) = call(app.clone(), Method::GET, uri).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn archive_nested_layers_keep_trust_and_safe_modes() {
+        let dir = archive_fixture();
+        let untrusted_app = app(state_untrusted(dir.path(), false, 0, 0));
+        let (status, _, body) = call(
+            untrusted_app.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/note.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("仍要打开"), "{html}");
+        let start = html.find("?open=").unwrap() + "?open=".len();
+        let end = html[start..].find('"').unwrap() + start;
+        let token = &html[start..end];
+        let (status, _, body) = call(
+            untrusted_app,
+            Method::GET,
+            &format!("/nested.zip/inner.zip/note.md?open={token}"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8(body).unwrap().contains("Inner note"));
+
+        let html_state = state_untrusted(dir.path(), false, 0, 0).with_html_port(Some(8001));
+        let html_app = app(html_state.clone());
+        let static_app = app_static(html_state);
+        let (status, headers, _) =
+            call(html_app, Method::GET, "/nested.zip/inner.zip/page.html").await;
+        assert_eq!(status, StatusCode::FOUND);
+        assert_eq!(
+            headers.get(header::LOCATION).unwrap().to_str().unwrap(),
+            "http://127.0.0.1:8001/nested.zip/inner.zip/page.html"
+        );
+        let (status, headers, body) = call(
+            static_app.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/page.html",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("text/html")
+        );
+        assert!(
+            String::from_utf8(body)
+                .unwrap()
+                .contains("<h1>Nested HTML</h1>")
+        );
+        let (status, headers, body) = call(
+            static_app.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/style.css",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("text/css")
+        );
+        assert_eq!(String::from_utf8(body).unwrap(), "body { color: blue; }\n");
+        let (status, _, _) = call(static_app.clone(), Method::GET, "/nested.zip/inner.zip/").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _, body) = call(static_app, Method::GET, "/nested.zip/inner.zip").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.starts_with(b"PK"), "static mirror of nested container");
+
+        let safe = app(state(dir.path(), true, 0, 0));
+        for uri in [
+            "/nested.zip/",
+            "/nested.zip/inner.zip",
+            "/nested.zip/inner.zip/note.md",
+            "/nested.zip/inner.zip/pic.png",
+        ] {
+            let (status, _, _) = call(safe.clone(), Method::GET, uri).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        }
     }
 
     #[tokio::test]
@@ -6347,5 +6860,57 @@ mod tests {
             .find(|entry| entry.field == "root")
             .unwrap();
         assert_eq!(root.baseline, "默认值：/srv/elsewhere");
+    }
+
+    #[test]
+    fn archive_max_depth_form_and_override_display() {
+        let mut form = HashMap::new();
+        form.insert("host".to_string(), "127.0.0.1".to_string());
+        form.insert("port".to_string(), "8080".to_string());
+        form.insert("port_tries".to_string(), "0".to_string());
+        let dir = fixture();
+        form.insert(
+            "root".to_string(),
+            std::fs::canonicalize(dir.path())
+                .unwrap()
+                .to_string_lossy()
+                .to_string(),
+        );
+        form.insert("max_preview_value".to_string(), "20".to_string());
+        form.insert("max_preview_unit".to_string(), "m".to_string());
+        form.insert("export_max_bytes_value".to_string(), "0".to_string());
+        form.insert("export_max_bytes_unit".to_string(), "G".to_string());
+        form.insert("export_max_pages".to_string(), "200".to_string());
+        form.insert("export_max_depth".to_string(), "16".to_string());
+        form.insert("archive_max_depth".to_string(), "3".to_string());
+        let stored = settings_from_form(&form).expect("valid archive depth");
+        assert_eq!(stored.archive_max_depth, Some(3));
+        for bad in ["0", "6", "", "abc", "-1"] {
+            form.insert("archive_max_depth".to_string(), bad.to_string());
+            let error = settings_from_form(&form).expect_err("invalid archive depth");
+            assert!(error.contains("1–5"), "{bad:?}: {error}");
+        }
+        // A payload from an older form omits the field: keep the default.
+        form.remove("archive_max_depth");
+        let stored = settings_from_form(&form).expect("missing archive depth defaults");
+        assert_eq!(stored.archive_max_depth, Some(2));
+
+        let cli = Cli::try_parse_from(["mirador", "--archive-max-depth", "3"]).unwrap();
+        assert_eq!(cli.archive_max_depth, 3);
+        let effective = EffectiveSettings::from_cli(&cli, Path::new("/srv/site"));
+        let overrides = build_override_displays(
+            &explicit(&["archive_max_depth"]),
+            &StoredSettings::default(),
+            &effective,
+            false,
+            0,
+            (None, None),
+            Some("/srv/site"),
+        );
+        let entry = overrides
+            .iter()
+            .find(|entry| entry.field == "archive_max_depth")
+            .expect("archive depth override display");
+        assert_eq!(entry.baseline, "默认值：2");
     }
 }

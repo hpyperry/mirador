@@ -355,6 +355,13 @@ export function mountSettings(): void {
       }
       return '';
     }
+    if (name === 'archive_max_depth') {
+      if (!value) return '压缩包最大嵌套深度不能为空';
+      if (!/^[0-9]+$/.test(value) || Number(value) < 1 || Number(value) > 5) {
+        return '压缩包最大嵌套深度必须是 1–5 的整数';
+      }
+      return '';
+    }
     if (name === 'tls_cert_path' || name === 'tls_key_path') {
       if (value && !isAbsPath(value)) return 'TLS 路径必须是服务器上的绝对路径';
       return '';

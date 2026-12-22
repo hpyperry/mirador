@@ -154,12 +154,13 @@
 | F-78 | SVG 直开 sandbox | `CSP: sandbox`；`<script>` 不执行；`<img>` 内嵌不受影响 | 服务端单测、feature 测试 | ✅ 自动 |
 | F-79 | HTML 搜索/目录入口 | 搜索正文行到 `?raw=1#L<n>`；目录行有源码入口 | 服务端单测、feature 测试 | ✅ 自动 |
 | F-80 | 触屏下载可见性 | `@media (hover: none)` 下目录行动作常显 | CSS/视觉 | ◐ 部分 |
-| F-81 | 压缩包虚拟路径 | `/a.zip/docs/x.md`；真实目录优先；嵌套包不递归；ZIP/tar 家族/7z 统一 | 服务端单测、feature 测试；[复测文档](../../tests/fixtures/archives/README.md) | ✅ 自动 |
+| F-81 | 压缩包虚拟路径 | `/a.zip/docs/x.md`；真实目录优先；第一个压缩包段是最外层（第 1 层），按需逐层进入嵌套包（`/outer.zip/inner.zip/docs/x.md`，默认最多 2 层，见 F-132）；ZIP/tar 家族/7z 统一 | 服务端单测、feature 测试；[复测文档](../../tests/fixtures/archives/README.md) | ✅ 自动 |
 | F-82 | 压缩包解压缓存 | 0700 临时根、单飞、mtime/size 失效、LRU 清理；驱逐跳过仍被请求持有的条目，命中先校验解压根目录，失效则重解压；锁中毒可恢复 | 单测 | ✅ 自动 |
-| F-83 | 压缩包安全与上限 | 加密/多卷/穿越/重复/炸弹拒绝；软链接、硬链接、字符/块设备、FIFO 等不支持的条目安全跳过并统计数量/类型，不拒整包、不写出不跟随，压缩包目录页提示“已跳过 N 个不支持的链接或设备条目”（7z 按 Unix `st_mode` 属性识别）；固定上限 200 MB / 1 GB / 2 万条 / 100 MB（与 `--max-preview` 无关）；超限错误页标题为“无法预览”并显示具体原因，不误报“页面不存在” | 服务端单测、feature 测试、浏览器；[复测文档](../../tests/fixtures/archives/README.md) | ◐ 部分（穿越/重复/嵌套/加密/CP437/体积上限/错误页标题/LRU/链接与设备跳过已测；多卷与炸弹组合未夹具覆盖） |
+| F-83 | 压缩包安全与上限 | 加密/多卷/穿越/重复/炸弹拒绝；软链接、硬链接、字符/块设备、FIFO 等不支持的条目安全跳过并统计数量/类型，不拒整包、不写出不跟随，压缩包目录页提示“已跳过 N 个不支持的链接或设备条目”（7z 按 Unix `st_mode` 属性识别）；固定上限 200 MB / 1 GB / 2 万条 / 100 MB（与 `--max-preview` 无关），嵌套每层独立套用同一预算，嵌套目录提示合并各层跳过计数；超限错误页标题为“无法预览”并显示具体原因，不误报“页面不存在” | 服务端单测、feature 测试、浏览器；[复测文档](../../tests/fixtures/archives/README.md) | ◐ 部分（穿越/重复/嵌套/加密/CP437/体积上限/错误页标题/LRU/链接与设备跳过/嵌套单条 100 MB 预算已测；多卷与炸弹组合未夹具覆盖） |
 | F-84 | 压缩包文件名编码 | UTF-8 → GBK → CP437 回退 | 单测 | ◐ 部分（GBK 单测；CP437 委托 zip） |
 | F-85 | 压缩包导航/搜索边界 | 导航只显示包文件；搜索不扫包内；`--safe` 不可见 | feature 测试 | ✅ 自动 |
-| F-131 | 压缩包虚拟目录打包下载 | 压缩包内目录列表的文件夹行与真实目录一致显示打包下载（`data-zip`、`?download=zip`、dirzip 遮罩/prepare/token）；仅 `trusted && !safe` 显示与可访问，safe 下压缩包不可见、untrusted 返回 403；从已解压缓存子树安全打包，前缀/下载文件名与目录名一致（嵌套目录 `sub/` 与 `sub.zip`），token 绑定虚拟目录、一次性、复用现有 TTL 与 256 MB 限额，路径校验拒绝 `..` 越界与跨目录 token；真实目录打包下载不变，压缩包单文件下载不受影响，`?download=1` 仍是原压缩包下载 | 服务端单测、feature 测试、浏览器；[复测文档](../../tests/fixtures/archives/README.md) | ✅ 自动 |
+| F-131 | 压缩包虚拟目录打包下载 | 压缩包内目录列表的文件夹行与真实目录一致显示打包下载（`data-zip`、`?download=zip`、dirzip 遮罩/prepare/token）；仅 `trusted && !safe` 显示与可访问，safe 下压缩包不可见、untrusted 返回 403；从已解压缓存子树安全打包，前缀/下载文件名与目录名一致（嵌套目录 `sub/` 与 `sub.zip`），token 绑定虚拟目录、一次性、复用现有 TTL 与 256 MB 限额，路径校验拒绝 `..` 越界与跨目录 token；真实目录打包下载不变，压缩包单文件下载不受影响，`?download=1` 仍是原压缩包下载；嵌套目录同样支持（token 绑定嵌套虚拟目录，如 `/outer.zip/inner.zip/docs`） | 服务端单测、feature 测试、浏览器；[复测文档](../../tests/fixtures/archives/README.md) | ✅ 自动 |
+| F-132 | 嵌套压缩包与 `archive-max-depth` | `/outer.zip/inner.zip/...` 按路径段逐层进入，最外层算第 1 层；`--archive-max-depth` / 设置页 `archive_max_depth` 默认 2、可配 1–5；只在请求到该层时解压，不自动递归；到上限的压缩包按普通文件内联（`application/zip`）并可 `?download=1` 下载，目录页提示“最深嵌套层（N 层）”，`/…/deep.zip/` 与更深路径 404；嵌套内 Markdown 相对链接/图片、HTML（trusted 原文 / untrusted 第二 origin）、媒体、单文件下载、目录与文件夹打包下载、面包屑（含各层虚拟根链接与 `../` 回链）均复用既有管线；每层独立套用 200 MB/1 GB/2 万条/100 MB 预算与加密/穿越/重复/链接跳过规则；嵌套缓存按解压后路径+mtime+size 复用并计入 LRU，祖先树在请求期间保持存活；目录页在极限层提示，`--safe` 下整条链路 404；嵌套路径 `..` 400 | 服务端单测、feature 测试、浏览器；[复测文档](../../tests/fixtures/archives/README.md) | ✅ 自动 |
 | F-86 | 导航容错 | 初始树与 `dir` 响应都跳过读不了的目录/条目并标 `partial: true`，导航浮岛显示提示；被请求目录本身不可读 500；根目录不可读 500 | 服务端单测 | ✅ 自动 |
 | F-96 | HTML 第二 origin 端口/回退 | 默认实际主端口 + 1，冲突时最多 10 个候选端口；`--html-port` 覆盖；全部占用时回退源码页并提示；压缩包内 HTML 同走第二 origin | 服务端单测、feature 测试；[复测文档](../../tests/fixtures/html/README.md) | ✅ 自动 |
 
@@ -187,7 +188,7 @@
 
 | ID | 功能 | 验收要点 | 测试映射 | 状态 |
 |---|---|---|---|---|
-| F-92 | 压缩包格式扩展 | tar 家族：`.tar`、`.tar.gz`/`.tgz`、`.tar.bz2`/`.tbz2`/`.tbz`、`.tar.xz`/`.txz`；ZIP 容器：`.jar`/`.war`/`.ear`/`.apk`/`.aar`/`.whl`/`.nupkg`/`.vsix`/`.xpi`/`.ipa`/`.aab`/`.epub`/`.cbz`/`.kmz`；包内 `.xhtml`/`.xht`/`.mf` 走源码页；tar 标签归一、ZIP 容器用扩展名标签；纯 Rust 解码，xz 内存上限 128 MiB；不做 `.tar.zst`/RAR/单文件流/Office 容器；嵌套不递归，沿用现有上限与 safe 隐藏 | 服务端单测、feature 测试；[复测文档](../../tests/fixtures/archives/README.md) | ✅ 自动 |
+| F-92 | 压缩包格式扩展 | tar 家族：`.tar`、`.tar.gz`/`.tgz`、`.tar.bz2`/`.tbz2`/`.tbz`、`.tar.xz`/`.txz`；ZIP 容器：`.jar`/`.war`/`.ear`/`.apk`/`.aar`/`.whl`/`.nupkg`/`.vsix`/`.xpi`/`.ipa`/`.aab`/`.epub`/`.cbz`/`.kmz`；包内 `.xhtml`/`.xht`/`.mf` 走源码页；tar 标签归一、ZIP 容器用扩展名标签；纯 Rust 解码，xz 内存上限 128 MiB；不做 `.tar.zst`/RAR/单文件流/Office 容器；嵌套按 F-132 逐层按需进入，沿用现有上限与 safe 隐藏 | 服务端单测、feature 测试；[复测文档](../../tests/fixtures/archives/README.md) | ✅ 自动 |
 
 ## O. 浏览器兼容基线
 

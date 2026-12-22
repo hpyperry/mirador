@@ -5,6 +5,10 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 
+/// Default maximum archive nesting layers: outermost archive = layer 1, so 2
+/// allows one nested archive to be entered. Configurable to 1..=5.
+pub const DEFAULT_ARCHIVE_MAX_DEPTH: u32 = 2;
+
 /// Single-binary offline read-only directory and workspace browser.
 #[derive(Debug, Clone, Parser)]
 #[command(
@@ -60,6 +64,14 @@ pub struct Cli {
     /// 单文件 HTML 导出链接递归最大层数（根文档为第 0 层）；0 = 不限制
     #[arg(long = "export-max-depth", default_value_t = 16)]
     pub export_max_depth: u32,
+
+    /// 压缩包最大嵌套层数（最外层算第 1 层，默认 2 = 支持一层嵌套）；1–5
+    #[arg(
+        long = "archive-max-depth",
+        default_value_t = DEFAULT_ARCHIVE_MAX_DEPTH,
+        value_parser = clap::value_parser!(u32).range(1..=5)
+    )]
+    pub archive_max_depth: u32,
 
     /// 关闭全文搜索页
     #[arg(long = "no-search")]
@@ -196,6 +208,8 @@ mod tests {
         assert_eq!(cli.export_max_bytes_value().unwrap(), 8 * 1024 * 1024);
         assert_eq!(cli.export_max_pages, 200);
         assert_eq!(cli.export_max_depth, 16);
+        assert_eq!(cli.archive_max_depth, DEFAULT_ARCHIVE_MAX_DEPTH);
+        assert_eq!(cli.archive_max_depth, 2);
         assert!(
             Cli::try_parse_from(["mirador", "--export-max-bytes", "bad"])
                 .unwrap()
@@ -238,6 +252,21 @@ mod tests {
     }
 
     #[test]
+    fn archive_max_depth_is_range_checked() {
+        for depth in 1..=5 {
+            let cli = Cli::try_parse_from(["mirador", "--archive-max-depth", &depth.to_string()])
+                .unwrap();
+            assert_eq!(cli.archive_max_depth, depth);
+        }
+        for bad in ["0", "6", "abc", "-1", "1.5"] {
+            assert!(
+                Cli::try_parse_from(["mirador", "--archive-max-depth", bad]).is_err(),
+                "{bad:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
     fn security_level_is_range_checked() {
         assert!(Cli::try_parse_from(["mirador", "--security-level", "3"]).is_ok());
         assert!(Cli::try_parse_from(["mirador", "--security-level", "4"]).is_err());
@@ -253,6 +282,7 @@ mod tests {
         assert_eq!(cli.export_max_bytes, "50M");
         assert_eq!(cli.export_max_pages, 200);
         assert_eq!(cli.export_max_depth, 16);
+        assert_eq!(cli.archive_max_depth, 2);
         assert!(cli.root.is_none());
         assert!(cli.profile.is_none());
         assert!(!cli.safe);
