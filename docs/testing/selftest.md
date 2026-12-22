@@ -10,11 +10,11 @@
 | 项 | 值 |
 |---|---|
 | 日期 | 2026-12-22 |
-| 分支 / commit | `docs/4.1.0-feedback-qa`（被测代码 `d4db1ba`；#197–#210 已合入，QA 只改 `docs/testing`） |
+| 分支 / commit | `release/4.1.0`（基于 main `bf64720`；4.1.0 版本 + QA 报告） |
 | 平台 | macOS arm64 |
 | Rust / Node | rustc 1.96.0 / Node v22.22.3 |
 | 浏览器 | Chrome for Testing 159.0.8154.112（headless） |
-| 被测二进制 | `/tmp/mirador-410-integration/target/release/mirador`（`mirador 4.0.0`，含全部反馈修复；版本号待 release #212 收口） |
+| 被测二进制 | `target/release/mirador`（`mirador 4.1.0`，含全部反馈修复与版本收口） |
 
 ## 命令与结果
 
@@ -31,7 +31,7 @@ bash tests/run-all.sh
   代码规模门禁（生产文件 87 个 / 测试文件 41 个 / 生产函数 1496 个；超限文件 9 项、超限函数 22 项，与基线一致）、
   TTY Trust 10 项、源码页性能 4 项预算（100 KB 152ms、1 MB 85ms、10 MB 154ms、1 MB Rust 105ms；预算
   1500/1500/3000/1500ms）、artifact 冒烟 7 项全部通过。
-- 全量命令输出：`ALL LOCAL CHECKS PASSED`（exit 0）；日志 `/tmp/run-all-wave3.log`，摘要
+- 全量命令输出：`ALL LOCAL CHECKS PASSED`（exit 0）；日志 `/tmp/run-all-release.log`，摘要
   [`docs/testing/evidence/2026-12-22/qa-feedback/full-run-summary.txt`](evidence/2026-12-22/qa-feedback/full-run-summary.txt)。
 - 全量后集成 QA：`docs/testing/evidence/2026-12-22/qa-feedback/capture.mjs` 用集成二进制 + 真实 headless Chrome
   重跑搜索/分批、设置实际端口与根目录编辑、格式化内容保持、嵌套压缩包、`instances` TTY/`--json`，
