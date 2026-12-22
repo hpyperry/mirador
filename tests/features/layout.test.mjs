@@ -483,11 +483,12 @@ export default async function run(check) {
         background: style.backgroundColor,
         width: box.width, height: box.height,
         textLeft: text.left,
+        textWidth: text.width,
         radius: parseFloat(style.borderTopLeftRadius),
       };
     })()`);
     check.eq('dir sort hover shows the state layer on the padded button', hoverShown && dirHover.matches && dirHover.opacity > 0.05, true);
-    check.eq('dir sort hover state layer covers the expanded button box', dirHover.top === '0px' && dirHover.right === '0px' && dirHover.bottom === '0px' && dirHover.left === '0px' && dirHover.width > 44 && dirHover.height >= 28, true);
+    check.eq('dir sort hover state layer covers the expanded button box', dirHover.top === '0px' && dirHover.right === '0px' && dirHover.bottom === '0px' && dirHover.left === '0px' && Math.abs(dirHover.width - dirGeometry.size.button.width) <= 0.6 && Math.abs(dirHover.height - dirGeometry.size.button.height) <= 0.6 && dirHover.width >= dirHover.textWidth + 8 && dirHover.height >= 26, true);
     check.eq('dir sort hover keeps the button background transparent and text in place', dirHover.background === 'rgba(0, 0, 0, 0)' && Math.abs(dirHover.textLeft - dirGeometry.size.text.left) <= 0.5, true);
     await page.evaluate(`document.querySelector('.dir-sort[data-sort="size"]').click()`);
     check.eq('dir sort still sorts after the hover geometry fix', await page.waitFor(`document.querySelector('.dir-head .head-size')?.getAttribute('aria-sort') === 'ascending'`, 1500), true);
