@@ -4,7 +4,8 @@ version = "4.0.0"
 edition = "2024"
 rust-version = "1.93"
 description = "Single-binary offline read-only directory and workspace browser"
-license = "MIT"
+license-file = "LICENSE"
+publish = false
 
 [dependencies]
 anyhow = "1"
