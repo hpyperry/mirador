@@ -18,7 +18,6 @@
     "src/server/browse.rs::list_dir_with": 222,
     "src/server/page.rs::html_page": 264,
     "src/server/page.rs::icon": 158,
-    "src/server/search.rs::search_files": 156,
     "src/server/settings_ui.rs::build_override_displays": 196,
     "src/server/settings_ui.rs::plugin_card_html": 279,
     "src/server/settings_ui.rs::render_settings_page": 587,

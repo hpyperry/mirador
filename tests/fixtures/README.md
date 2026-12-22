@@ -6,7 +6,7 @@
 |---|---|---|---|
 | markdown | [Markdown 渲染与安全链接](markdown/README.md) | `node tests/run-feature.mjs markdown` | F-17 / F-18 / F-19 / F-20 / F-21 / F-22 / F-23 / F-24 / F-25 / F-27 / F-40 / F-104 |
 | directory | [目录列表、排序、图标、下载与返回位置](directory/README.md) | `node tests/run-feature.mjs directory` | F-02 / F-03 / F-09 / F-10 / F-11 / F-12 / F-13 / F-14 / F-15 / F-16 / F-118 / F-120 / F-130 |
-| search | [文件名/正文搜索、分批与行定位](search/README.md) | `node tests/run-feature.mjs search` | F-36 / F-37 / F-38 / F-39 / F-40 / F-41 / F-42 / F-43 / F-44 / F-99 / F-124 / F-130 |
+| search | [文件夹名/文件名/正文搜索、分批与行定位](search/README.md) | `node tests/run-feature.mjs search` | F-36 / F-37 / F-38 / F-39 / F-40 / F-41 / F-42 / F-43 / F-44 / F-99 / F-124 / F-130 |
 | source | [源码页、行锚点、分块、临时格式化与轻量模式](source/README.md) | `node tests/run-feature.mjs source` | F-28 / F-29 / F-30 / F-31 / F-32 / F-33 / F-34 / F-35 / F-101 / F-106 / F-107 / F-108 / F-109 / F-122 / F-123 / F-130 |
 | encoding | [文件编码检测与 charset 标签](encoding/README.md) | `node tests/run-feature.mjs encoding` | F-89 / F-90 |
 | layout | [外壳布局、TOC、主题、响应式与阅读排版](layout/README.md) | `node tests/run-feature.mjs layout` | F-45 / F-50 / F-51 / F-52 / F-54 / F-55 / F-56 / F-57 / F-94 / F-98 / F-100 / F-105? / F-110 / F-111 / F-121 / F-130 |

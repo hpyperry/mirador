@@ -114,10 +114,13 @@ pub(super) async fn search(
 pub(super) struct SearchResults {
     pub(super) groups: Vec<SearchGroup>,
     files: usize,
+    folders: usize,
     hits: usize,
     pub(super) more: bool,
     pub(super) next_cursor: usize,
     scanned: usize,
+    from_cursor: bool,
+    pub(super) truncated: bool,
 }
 
 /// Search scans in bounded batches: a large work tree must never block the
@@ -137,6 +140,26 @@ pub(super) struct SearchGroup {
     name_hit: bool,
     in_scope: bool,
     hits: Vec<SearchHit>,
+    truncated: bool,
+}
+
+impl SearchGroup {
+    fn count(&self) -> usize {
+        self.hits.len() + usize::from(self.name_hit)
+    }
+
+    /// Ranking order within a scope: folder name, then the real file basename,
+    /// then content-only matches. Ancestor directory names never promote a file
+    /// into the basename tier (#198).
+    fn match_rank(&self) -> u8 {
+        if self.kind == SearchKind::Folder {
+            0
+        } else if self.name_hit {
+            1
+        } else {
+            2
+        }
+    }
 }
 
 struct SearchHit {
@@ -146,6 +169,7 @@ struct SearchHit {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SearchKind {
+    Folder,
     Doc,
     Text,
     File,
@@ -154,6 +178,7 @@ enum SearchKind {
 impl SearchKind {
     fn label(self) -> &'static str {
         match self {
+            SearchKind::Folder => "文件夹",
             SearchKind::Doc => "文档",
             SearchKind::Text => "源码",
             SearchKind::File => "文件",
@@ -162,17 +187,28 @@ impl SearchKind {
 
     fn icon(self) -> &'static str {
         match self {
+            SearchKind::Folder => icon("folder"),
             SearchKind::Doc => icon("file"),
             SearchKind::Text => icon("code"),
             SearchKind::File => icon("file"),
         }
     }
 
+    fn badge(self) -> &'static str {
+        match self {
+            SearchKind::Folder => "folder",
+            SearchKind::Doc => "doc",
+            SearchKind::Text => "text",
+            SearchKind::File => "file",
+        }
+    }
+
     fn rank(self) -> u8 {
         match self {
-            SearchKind::Doc => 0,
-            SearchKind::Text => 1,
-            SearchKind::File => 2,
+            SearchKind::Folder => 0,
+            SearchKind::Doc => 1,
+            SearchKind::Text => 2,
+            SearchKind::File => 3,
         }
     }
 }
@@ -205,6 +241,123 @@ fn search_page_form(q: &str, dir: Option<&str>, content_search: bool) -> String 
     )
 }
 
+fn search_meta_badge(key: &str, icon_name: &str, label: &str) -> String {
+    format!(
+        "<span class=\"badge\" data-meta=\"{key}\">{}<span class=\"badge-label\">{}</span></span>",
+        icon(icon_name),
+        escape_html(label)
+    )
+}
+
+/// Search page header. Totals are only presented as exact when the whole scan
+/// finished without truncation and started at the beginning; a partial batch or
+/// a cursor page shows "已显示 …" counts instead of pretending they are totals.
+fn search_result_head(q: &str, results: &SearchResults, form: &str) -> String {
+    let exact = !results.more && !results.truncated && !results.from_cursor;
+    let prefix = if exact { "" } else { "已显示 " };
+    let mut meta = search_meta_badge(
+        "files",
+        "folder",
+        &format!("{prefix}{} 个文件", results.files),
+    );
+    if results.folders > 0 {
+        meta.push_str(&search_meta_badge(
+            "folders",
+            "folder",
+            &format!("{prefix}{} 个文件夹", results.folders),
+        ));
+    }
+    meta.push_str(&search_meta_badge(
+        "hits",
+        "format_list_bulleted",
+        &format!("{prefix}{} 条结果", results.hits),
+    ));
+    format!(
+        "<header class=\"page-head search-head\"><div class=\"head-inner page-head-inner has-aside\">\
+         <div class=\"grow\"><h1>搜索 “{}”</h1>\
+         <div class=\"page-meta\" data-search-exact=\"{}\">{meta}</div></div>{form}</div></header>",
+        escape_html(q),
+        if exact { "1" } else { "0" },
+    )
+}
+
+/// Split the displayed path so the client can highlight basename and directory
+/// segments independently without touching icons or badges. Folder results keep
+/// a trailing slash so they read as directories.
+fn split_result_path(group: &SearchGroup) -> (String, String) {
+    let (dir, name) = match group.path.rsplit_once('/') {
+        Some((dir, name)) => (format!("{dir}/"), name.to_string()),
+        None => (String::new(), group.path.clone()),
+    };
+    let name = if group.kind == SearchKind::Folder {
+        format!("{name}/")
+    } else {
+        name
+    };
+    (dir, name)
+}
+
+fn search_group_html(group: &SearchGroup) -> String {
+    let (dir, name) = split_result_path(group);
+    let display = format!("{dir}{name}");
+    let href = match group.kind {
+        SearchKind::Folder => format!("/{}/", encode_path(&group.path)),
+        _ => format!("/{}", encode_path(&group.path)),
+    };
+    let match_kind = match group.kind {
+        SearchKind::Folder => "folder",
+        _ if group.name_hit => "name",
+        _ => "content",
+    };
+    let count = group.count();
+    let count_label = if group.truncated {
+        format!("{count}+ 条结果")
+    } else {
+        format!("{count} 条结果")
+    };
+    let truncated_attr = if group.truncated {
+        " data-truncated=\"1\""
+    } else {
+        ""
+    };
+    let mut html = format!(
+        "<section class=\"result-group\" data-kind=\"{}\" data-match=\"{match_kind}\" data-hits=\"{count}\"{truncated_attr}>\
+         <a class=\"result-head\" href=\"{}\" aria-label=\"打开 {}\">\
+         <span class=\"path\">{}<span class=\"result-path\"><span class=\"result-dir\">{}</span><span class=\"result-name\">{}</span></span></span>\
+         <span class=\"badge badge-{}\">{}</span><span class=\"badge\">{}</span></a>",
+        group.kind.badge(),
+        escape_html(&href),
+        escape_html(&display),
+        group.kind.icon(),
+        escape_html(&dir),
+        escape_html(&name),
+        group.kind.badge(),
+        group.kind.label(),
+        escape_html(&count_label),
+    );
+    for hit in &group.hits {
+        let href = match group.kind {
+            SearchKind::Doc => format!("/{}#L{}", encode_path(&group.path), hit.line),
+            SearchKind::Text if html_plugin::is_html_rel(&group.path) => {
+                format!("/{}?raw=1#L{}", encode_path(&group.path), hit.line)
+            }
+            _ => format!("/{}#L{}", encode_path(&group.path), hit.line),
+        };
+        let href = escape_html(&href);
+        html.push_str(&format!(
+            "<a class=\"hit\" href=\"{href}\" aria-label=\"打开 {} 第 {} 行\">\
+             <div class=\"hit-top\"><span>第 {} 行</span></div>\
+             <p class=\"hit-snippet\">{}</p></a>",
+            escape_html(&group.path),
+            hit.line,
+            hit.line,
+            escape_html(&hit.text)
+        ));
+    }
+    html.push_str("</section>");
+    html
+}
+
 fn render_search(
     q: &str,
     dir: Option<&str>,
@@ -229,24 +382,31 @@ fn render_search(
             head = head.render()
         );
     }
-    let head = PageHead::new("search-head", crumbs, format!("搜索 “{q}”"))
-        .meta(PageMeta::with_icon(
-            "folder",
-            format!("{} 个文件", results.files),
-        ))
-        .meta(PageMeta::with_icon(
-            "format_list_bulleted",
-            format!("{} 条结果", results.hits),
-        ))
-        .aside(form);
+    let exact = !results.more && !results.truncated && !results.from_cursor;
+    let head = search_result_head(q, results, &form);
     let mut body = format!(
-        "<div class=\"content-card\">{}<div class=\"page-body\">",
-        head.render()
+        "<div class=\"content-card\">{head}<div class=\"page-body\" data-search-state=\"{}\"{}{}{}>",
+        if exact { "exact" } else { "partial" },
+        if results.more {
+            " data-search-more=\"1\""
+        } else {
+            ""
+        },
+        if results.truncated {
+            " data-search-truncated=\"1\""
+        } else {
+            ""
+        },
+        if results.from_cursor {
+            " data-search-from-cursor=\"1\""
+        } else {
+            ""
+        },
     );
     if results.groups.is_empty() {
         if results.more {
             body.push_str(&format!(
-                "<div class=\"empty-state\">{}<div>已扫描前 {} 个文件，暂未找到；可以继续搜索或换更短的关键词。</div></div>",
+                "<div class=\"empty-state\">{}<div>本批已扫描 {} 个文件，暂未找到；可以继续搜索或换更短的关键词。</div></div>",
                 icon("search"),
                 results.scanned
             ));
@@ -258,49 +418,7 @@ fn render_search(
         }
     } else {
         for group in &results.groups {
-            let count = group.hits.len() + usize::from(group.name_hit);
-            body.push_str(&format!(
-                "<section class=\"result-group\"><a class=\"result-head\" href=\"/{}\" aria-label=\"打开 {}\">\
-                 <span class=\"path\">{}<span>{}</span></span>\
-                 <span class=\"badge badge-{}\">{}</span>\
-                 <span class=\"badge\">{} 条结果</span></a>",
-                escape_html(&encode_path(&group.path)),
-                escape_html(&group.path),
-                group.kind.icon(),
-                escape_html(&group.path),
-                match group.kind {
-                    SearchKind::Doc => "doc",
-                    SearchKind::Text => "text",
-                    SearchKind::File => "file",
-                },
-                group.kind.label(),
-                count
-            ));
-            for hit in &group.hits {
-                let href = match group.kind {
-                    SearchKind::Doc => {
-                        format!("/{}#L{}", encode_path(&group.path), hit.line)
-                    }
-                    SearchKind::Text if html_plugin::is_html_rel(&group.path) => {
-                        format!("/{}?raw=1#L{}", encode_path(&group.path), hit.line)
-                    }
-                    SearchKind::Text => {
-                        format!("/{}#L{}", encode_path(&group.path), hit.line)
-                    }
-                    SearchKind::File => format!("/{}", encode_path(&group.path)),
-                };
-                let href = escape_html(&href);
-                body.push_str(&format!(
-                    "<a class=\"hit\" href=\"{href}\" aria-label=\"打开 {} 第 {} 行\">\
-                     <div class=\"hit-top\"><span>第 {} 行</span></div>\
-                     <p class=\"hit-snippet\">{}</p></a>",
-                    escape_html(&group.path),
-                    hit.line,
-                    hit.line,
-                    escape_html(&hit.text)
-                ));
-            }
-            body.push_str("</section>");
+            body.push_str(&search_group_html(group));
         }
     }
     if results.more {
@@ -317,8 +435,14 @@ fn render_search(
                 results.next_cursor
             ),
         };
+        let truncated_attr = if results.truncated {
+            " data-search-truncated=\"1\""
+        } else {
+            ""
+        };
         body.push_str(&format!(
-            "<div class=\"search-more-wrap\"><p class=\"search-note\">已扫描前 {} 个文件，当前显示这一批结果。</p>\
+            "<div class=\"search-more-wrap\" data-search-more=\"1\"{truncated_attr}>\
+             <p class=\"search-note\">本批已扫描 {} 个文件，还有更多文件尚未搜索。</p>\
              <a class=\"action search-more\" href=\"{}\">{}<span>继续搜索</span></a></div>",
             results.scanned,
             escape_html(&more_href),
@@ -402,6 +526,129 @@ fn decode_search_cursor(cursor: usize, has_scope: bool) -> (u8, usize) {
     }
 }
 
+fn search_folder_group(
+    entry: &walkdir::DirEntry,
+    root: &Path,
+    needle: &str,
+    in_scope: bool,
+) -> Option<SearchGroup> {
+    if entry.depth() == 0 || !entry.file_type().is_dir() {
+        return None;
+    }
+    let name = entry.file_name().to_string_lossy().to_lowercase();
+    if !name.contains(needle) {
+        return None;
+    }
+    let rel = entry
+        .path()
+        .strip_prefix(root)
+        .unwrap_or(entry.path())
+        .to_string_lossy()
+        .replace('\\', "/");
+    Some(SearchGroup {
+        path: rel,
+        kind: SearchKind::Folder,
+        name_hit: true,
+        in_scope,
+        hits: Vec::new(),
+        truncated: false,
+    })
+}
+
+/// Scan one file: basename hits (including binary/oversized files) and content
+/// hits for searchable text. `truncated` records dropped matches so the page
+/// never presents capped counts as exact totals.
+#[allow(clippy::too_many_arguments)]
+fn search_file_group(
+    entry: &walkdir::DirEntry,
+    root: &Path,
+    needle: &str,
+    max_preview: u64,
+    content_search: bool,
+    in_scope: bool,
+    total_hits: &mut usize,
+    truncated: &mut bool,
+) -> Option<SearchGroup> {
+    let rel = entry
+        .path()
+        .strip_prefix(root)
+        .unwrap_or(entry.path())
+        .to_string_lossy()
+        .replace('\\', "/");
+    let ext = entry
+        .path()
+        .extension()
+        .and_then(OsStr::to_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let is_doc = content_search && (ext == "md" || ext == "markdown");
+    let text_candidate = content_search && (is_doc || search_text_candidate(entry.path()));
+    let kind = if is_doc {
+        SearchKind::Doc
+    } else if text_candidate {
+        SearchKind::Text
+    } else {
+        SearchKind::File
+    };
+    let name_hit = entry
+        .file_name()
+        .to_string_lossy()
+        .to_lowercase()
+        .contains(needle);
+    let mut hits = Vec::new();
+    let mut file_truncated = false;
+    if text_candidate
+        && (max_preview == 0
+            || entry
+                .metadata()
+                .map(|meta| meta.len() <= max_preview)
+                .unwrap_or(false))
+    {
+        let Ok(bytes) = std::fs::read(entry.path()) else {
+            return None;
+        };
+        let decoded = encoding::decode(&bytes, true)?;
+        for (index, line) in decoded.text.lines().enumerate() {
+            if !line.to_lowercase().contains(needle) {
+                continue;
+            }
+            if *total_hits >= SEARCH_MAX_HITS {
+                *truncated = true;
+                break;
+            }
+            if hits.len() >= SEARCH_HITS_PER_FILE {
+                file_truncated = true;
+                break;
+            }
+            let snippet: String = line.trim().chars().take(240).collect();
+            hits.push(SearchHit {
+                line: index + 1,
+                text: snippet,
+            });
+            *total_hits += 1;
+            if *total_hits >= SEARCH_MAX_HITS {
+                *truncated = true;
+                break;
+            }
+        }
+    }
+    if file_truncated {
+        *truncated = true;
+    }
+    if name_hit || !hits.is_empty() {
+        Some(SearchGroup {
+            path: rel,
+            kind,
+            name_hit,
+            in_scope,
+            hits,
+            truncated: file_truncated,
+        })
+    } else {
+        None
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn search_files(
     root: &Path,
@@ -417,12 +664,14 @@ pub(super) fn search_files(
     let scope_rel = scope_raw.and_then(|raw| search_scope_rel(root, raw));
     let scope_dir = scope_rel.as_ref().map(|rel| root.join(rel));
     let has_scope = scope_dir.is_some();
+    let from_cursor = cursor > 0;
     let (mut phase, mut local) = decode_search_cursor(cursor, has_scope);
     let mut groups: Vec<SearchGroup> = Vec::new();
     let mut total_hits = 0usize;
     let mut scanned = 0usize;
     let mut consumed = local;
     let mut stopped_early = false;
+    let mut truncated = false;
     let mut last_phase = phase;
 
     'phases: while phase <= 1 {
@@ -460,6 +709,17 @@ pub(super) fn search_files(
                 break;
             }
             consumed = index + 1;
+            if entry.file_type().is_dir() {
+                if let Some(group) = search_folder_group(&entry, root, &needle, phase == 0) {
+                    groups.push(group);
+                    if groups.len() >= SEARCH_MAX_GROUPS {
+                        stopped_early = true;
+                        exhausted = false;
+                        break;
+                    }
+                }
+                continue;
+            }
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -467,64 +727,18 @@ pub(super) fn search_files(
                 continue;
             }
             scanned += 1;
-            let rel = entry
-                .path()
-                .strip_prefix(root)
-                .unwrap_or(entry.path())
-                .to_string_lossy()
-                .replace('\\', "/");
-            let ext = entry
-                .path()
-                .extension()
-                .and_then(OsStr::to_str)
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let is_doc = content_search && (ext == "md" || ext == "markdown");
-            let text_candidate = content_search && (is_doc || search_text_candidate(entry.path()));
-            let kind = if is_doc {
-                SearchKind::Doc
-            } else if text_candidate {
-                SearchKind::Text
-            } else {
-                SearchKind::File
-            };
-            let name_hit = rel.to_lowercase().contains(&needle);
-            let mut hits = Vec::new();
-            if text_candidate
-                && (max_preview == 0
-                    || entry
-                        .metadata()
-                        .map(|meta| meta.len() <= max_preview)
-                        .unwrap_or(false))
-            {
-                let Ok(bytes) = std::fs::read(entry.path()) else {
-                    continue;
-                };
-                let Some(decoded) = encoding::decode(&bytes, true) else {
-                    continue;
-                };
-                for (index, line) in decoded.text.lines().enumerate() {
-                    if line.to_lowercase().contains(&needle) {
-                        let snippet: String = line.trim().chars().take(240).collect();
-                        hits.push(SearchHit {
-                            line: index + 1,
-                            text: snippet,
-                        });
-                        total_hits += 1;
-                        if hits.len() >= SEARCH_HITS_PER_FILE || total_hits >= SEARCH_MAX_HITS {
-                            break;
-                        }
-                    }
-                }
-            }
-            if name_hit || !hits.is_empty() {
-                groups.push(SearchGroup {
-                    path: rel,
-                    kind,
-                    name_hit,
-                    in_scope: phase == 0,
-                    hits,
-                });
+            let group = search_file_group(
+                &entry,
+                root,
+                &needle,
+                max_preview,
+                content_search,
+                phase == 0,
+                &mut total_hits,
+                &mut truncated,
+            );
+            if let Some(group) = group {
+                groups.push(group);
                 if groups.len() >= SEARCH_MAX_GROUPS || total_hits >= SEARCH_MAX_HITS {
                     stopped_early = true;
                     exhausted = false;
@@ -544,19 +758,26 @@ pub(super) fn search_files(
     groups.sort_by(|a, b| {
         b.in_scope
             .cmp(&a.in_scope)
-            .then_with(|| b.name_hit.cmp(&a.name_hit))
+            .then_with(|| a.match_rank().cmp(&b.match_rank()))
             .then_with(|| a.kind.rank().cmp(&b.kind.rank()))
             .then_with(|| a.path.to_lowercase().cmp(&b.path.to_lowercase()))
     });
-    let files = groups.len();
-    let name_hits = groups.iter().filter(|group| group.name_hit).count();
+    let folders = groups
+        .iter()
+        .filter(|group| group.kind == SearchKind::Folder)
+        .count();
+    let files = groups.len() - folders;
+    let hits = groups.iter().map(SearchGroup::count).sum();
     SearchResults {
         groups,
         files,
-        hits: total_hits + name_hits,
+        folders,
+        hits,
         more: stopped_early,
         next_cursor,
         scanned,
+        from_cursor,
+        truncated,
     }
 }
 
