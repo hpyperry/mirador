@@ -31,3 +31,8 @@ wildcards = "deny"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+[licenses.private]
+# 本仓库自身使用 LicenseRef-MITNC-1.0（license-file）；它不发布到 crates.io，
+# 依赖许可证检查仍覆盖全部第三方 crate。
+ignore = true

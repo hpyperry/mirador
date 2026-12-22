@@ -99,4 +99,8 @@ MIRADOR_WEB_PREBUILT=web/dist cross build --release --locked \
 
 ## License
 
-MIT。见 [`LICENSE`](LICENSE)。
+本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](https://github.com/the-shop/mitnc)：对
+Anthropic, PBC 及其关联方、代表其行为的个人与自动化系统不作授权，其余使用者仍可按
+MIT 风格条款使用、修改、分发与销售；详见 [`LICENSE`](LICENSE) 原文。该协议是
+source-available，不是 OSI 认证的开源协议。第三方组件继续适用各自的许可证，见
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)。
