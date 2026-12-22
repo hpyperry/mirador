@@ -10,7 +10,12 @@ export const settingsSelected = (html, name) => (new RegExp(`<select name="${nam
 export const settingsFormValues = (html, overrides = {}) => ({
   csrf: settingsCsrf(html), host: '127.0.0.1', security_level: settingsSelected(html, 'security_level') || '0',
   ...(settingsChecked(html, 'trusted') ? { trusted: 'on' } : {}),
-  ...Object.fromEntries(['port', 'port_tries', 'html_port', 'settings_port', 'root', 'max_preview', 'export_max_bytes', 'export_max_pages', 'export_max_depth'].map((name) => [name, settingsField(html, name)])),
+  ...Object.fromEntries([
+    'port', 'port_tries', 'html_port', 'settings_port', 'root', 'max_preview', 'export_max_bytes', 'export_max_pages', 'export_max_depth',
+    'archive_max_bytes', 'archive_max_extracted_bytes', 'archive_max_entries', 'archive_max_entry_bytes', 'archive_cache_bytes',
+    'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file',
+    'folder_zip_max_bytes', 'format_max_upload_bytes', 'format_max_output_bytes', 'format_max_concurrency',
+  ].map((name) => [name, settingsField(html, name)])),
   ...overrides,
 });
 

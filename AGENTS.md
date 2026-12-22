@@ -244,7 +244,8 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     压缩包虚拟目录与真实目录一样支持文件夹行打包下载（`?download=zip`/`prepare=1`/token，仅
     `trusted && !safe`），从已解压缓存子树打包。
 16. **压缩包解压缓存**：进程私有 0700 临时根；按 (路径, mtime, size) 复用；
-    包 200 MB / 解压 1 GB / 2 万条 / 单条 100 MB；拒绝加密、多卷、绝对路径、
+    默认上限 200 MB / 解压 1 GB / 2 万条 / 单条 100 MB / 缓存 4 GB（F-132：可用
+    `--archive-*` / 设置页「资源限制」调整，必须 >0，0 不表示不限制）；拒绝加密、多卷、绝对路径、
     `..`、重复路径；软链接、硬链接、字符/块设备、FIFO 等不支持的条目安全跳过并统计
     提示，不拒整包、绝不写出/跟随（7z 按 Unix `st_mode` 属性识别后跳过）。新增格式沿用同一上限；`.tar.xz` 必须用
     `XzReader::new_mem_limit` 限制 128 MiB 解码器内存，不要为 `.tar.zst` 引入第二套

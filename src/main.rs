@@ -105,6 +105,7 @@ async fn main() -> anyhow::Result<()> {
     let root = cli.resolve_root()?;
     let max_preview = cli.max_preview_bytes()?;
     let export_max_bytes = cli.export_max_bytes_value()?;
+    let limits = cli.limits()?;
     let tls = match cli.tls_files()? {
         None => None,
         Some((cert, key)) => Some(server::load_tls(cert, key)?),
@@ -134,6 +135,7 @@ async fn main() -> anyhow::Result<()> {
         root.clone(),
         max_preview,
         export_max_bytes,
+        limits,
         trust,
         tls,
         effective,

@@ -28,6 +28,7 @@ cargo build --release
 7. 搜索扩展名未知的 `notes.foo` 命中正文并跳到源码行；`blob.dat` 等二进制不返回正文命中；带 `dir=nested` 时 `nested/child.md` 排在其余目录之前。
 8. 390px 下打开带关键词的结果页，确认页头标题、统计徽标与搜索框左对齐且无横向溢出；继续搜索区仍居中纵向排列。
 9. 自动测试会在临时副本中生成 45 个文件（末尾 5 个 basename 含 `batchneedle`）与 7 行命中的 `manyhits.md`，验证首批 40 组、“继续搜索”追加与高亮、完成后的精确总数、单文件 5 条截断的 `已显示`/`5+ 条结果`、无 JS cursor 页与窄屏布局。
+10. 资源限制（F-132）：用 `--search-scan-files 1` / `--search-max-hits 2` / `--search-max-groups` / `--search-hits-per-file 2` 启动 `limits` 夹具做搜索，确认单批扫描文件数、结果组数/条数与单文件条数分别生效，部分批次只显示“已显示 …”且保留“继续搜索”；0 或超过防误配边界（如 `--search-scan-files 0`、`--search-max-groups 0`）会拒绝启动。设置页修改后需重启生效，见 [limits 夹具](../limits/README.md)。
 
 ## 清理
 

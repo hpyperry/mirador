@@ -16,11 +16,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const MAX_ARCHIVE_BYTES: u64 = 200 * 1024 * 1024;
-const MAX_EXTRACTED_BYTES: u64 = 1024 * 1024 * 1024;
-const MAX_ENTRIES: usize = 20_000;
-const MAX_ENTRY_BYTES: u64 = 100 * 1024 * 1024;
-const MAX_CACHE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+use crate::limits::{ArchiveLimits, size_label};
+
 const STALE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 const OWNER_LOCK_FILE: &str = ".mirador-owner.lock";
 /// XZ blocks declare their own dictionary size. Cap the decoder allocation so
@@ -275,6 +272,7 @@ struct StoreInner {
     cache: Mutex<CacheState>,
     extract_lock: Mutex<()>,
     tick: AtomicU64,
+    limits: ArchiveLimits,
 }
 
 #[derive(Clone)]
@@ -321,12 +319,19 @@ struct TempRoot {
 
 impl ArchiveStore {
     pub fn new() -> Self {
+        Self::with_limits(ArchiveLimits::default())
+    }
+
+    /// Build a store with explicit archive limits. Limits come from the
+    /// effective CLI/profile configuration and are fixed for this process.
+    pub fn with_limits(limits: ArchiveLimits) -> Self {
         Self {
             inner: Arc::new(StoreInner {
                 temp: Mutex::new(None),
                 cache: Mutex::new(CacheState::default()),
                 extract_lock: Mutex::new(()),
                 tick: AtomicU64::new(1),
+                limits,
             }),
         }
     }
@@ -334,8 +339,12 @@ impl ArchiveStore {
     /// Extract an archive once and return the cached tree. This is blocking;
     /// callers run it inside `spawn_blocking`.
     pub fn get(&self, request: &ArchiveRequest) -> Result<Arc<Extracted>, ArchiveError> {
-        if request.size > MAX_ARCHIVE_BYTES {
-            return Err(ArchiveError::too_large("压缩包超过 200 MB 上限"));
+        let limits = self.inner.limits;
+        if request.size > limits.max_bytes {
+            return Err(ArchiveError::too_large(format!(
+                "压缩包超过 {} 上限",
+                size_label(limits.max_bytes)
+            )));
         }
         let key = CacheKey::new(request);
         let tick = self.inner.tick.fetch_add(1, Ordering::Relaxed);
@@ -366,7 +375,7 @@ impl ArchiveStore {
         }
         create_private_dir(&dest)?;
 
-        let extracted = match extract_archive(request, &dest) {
+        let extracted = match extract_archive(request, &dest, limits) {
             Ok(meta) => meta,
             Err(error) => {
                 fs::remove_dir_all(&dest).ok();
@@ -389,7 +398,7 @@ impl ArchiveStore {
             let mut cache = lock_recover(&self.inner.cache);
             cache.total_bytes = cache.total_bytes.saturating_add(entry.bytes);
             cache.entries.insert(key, entry.clone());
-            evict(&mut cache);
+            evict(&mut cache, limits.cache_bytes);
         }
         Ok(entry)
     }
@@ -420,8 +429,8 @@ impl ArchiveStore {
     }
 }
 
-fn evict(cache: &mut CacheState) {
-    while cache.total_bytes > MAX_CACHE_BYTES && cache.entries.len() > 1 {
+fn evict(cache: &mut CacheState, max_cache_bytes: u64) {
+    while cache.total_bytes > max_cache_bytes && cache.entries.len() > 1 {
         let victim = cache
             .entries
             .iter()
@@ -510,13 +519,24 @@ struct Budget {
     entries: usize,
     seen: HashSet<String>,
     skipped: SkippedEntries,
+    limits: ArchiveLimits,
 }
 
 impl Budget {
+    fn with_limits(limits: ArchiveLimits) -> Self {
+        Self {
+            limits,
+            ..Self::default()
+        }
+    }
+
     fn add_entry(&mut self, rel: &Path) -> Result<(), ArchiveError> {
         self.entries += 1;
-        if self.entries > MAX_ENTRIES {
-            return Err(ArchiveError::too_large("压缩包条目超过 20000 个"));
+        if self.entries > self.limits.max_entries {
+            return Err(ArchiveError::too_large(format!(
+                "压缩包条目超过 {} 个",
+                self.limits.max_entries
+            )));
         }
         let key = if cfg!(windows) {
             rel.to_string_lossy().to_lowercase()
@@ -538,8 +558,12 @@ impl Budget {
     }
 }
 
-fn extract_archive(request: &ArchiveRequest, dest: &Path) -> Result<ExtractedMeta, ArchiveError> {
-    let mut budget = Budget::default();
+fn extract_archive(
+    request: &ArchiveRequest,
+    dest: &Path,
+    limits: ArchiveLimits,
+) -> Result<ExtractedMeta, ArchiveError> {
+    let mut budget = Budget::with_limits(limits);
     match request.kind {
         ArchiveKind::Zip => extract_zip(&request.path, dest, &mut budget)?,
         ArchiveKind::Tar => extract_tar(&request.path, dest, &mut budget)?,
@@ -609,11 +633,17 @@ fn write_file(
     mtime: Option<SystemTime>,
     budget: &mut Budget,
 ) -> Result<(), ArchiveError> {
-    if declared > MAX_ENTRY_BYTES {
-        return Err(ArchiveError::too_large("压缩包单个条目超过 100 MB 上限"));
+    if declared > budget.limits.max_entry_bytes {
+        return Err(ArchiveError::too_large(format!(
+            "压缩包单个条目超过 {} 上限",
+            size_label(budget.limits.max_entry_bytes)
+        )));
     }
-    if budget.bytes.saturating_add(declared) > MAX_EXTRACTED_BYTES {
-        return Err(ArchiveError::too_large("压缩包解压后超过 1 GB 上限"));
+    if budget.bytes.saturating_add(declared) > budget.limits.max_extracted_bytes {
+        return Err(ArchiveError::too_large(format!(
+            "压缩包解压后超过 {} 上限",
+            size_label(budget.limits.max_extracted_bytes)
+        )));
     }
     let target = root.join(rel);
     if let Some(parent) = target.parent() {
@@ -622,15 +652,21 @@ fn write_file(
     }
     let mut file = fs::File::create(&target)
         .map_err(|error| ArchiveError::new(format!("无法写入解压文件: {error}")))?;
-    let mut limited = reader.take(MAX_ENTRY_BYTES + 1);
+    let mut limited = reader.take(budget.limits.max_entry_bytes.saturating_add(1));
     let written = io::copy(&mut limited, &mut file)
         .map_err(|error| ArchiveError::new(format!("解压写入失败: {error}")))?;
-    if written > MAX_ENTRY_BYTES {
-        return Err(ArchiveError::too_large("压缩包单个条目超过 100 MB 上限"));
+    if written > budget.limits.max_entry_bytes {
+        return Err(ArchiveError::too_large(format!(
+            "压缩包单个条目超过 {} 上限",
+            size_label(budget.limits.max_entry_bytes)
+        )));
     }
     budget.bytes = budget.bytes.saturating_add(written);
-    if budget.bytes > MAX_EXTRACTED_BYTES {
-        return Err(ArchiveError::too_large("压缩包解压后超过 1 GB 上限"));
+    if budget.bytes > budget.limits.max_extracted_bytes {
+        return Err(ArchiveError::too_large(format!(
+            "压缩包解压后超过 {} 上限",
+            size_label(budget.limits.max_extracted_bytes)
+        )));
     }
     if let Some(mtime) = mtime {
         let _ = file.set_times(fs::FileTimes::new().set_modified(mtime));
@@ -837,8 +873,8 @@ fn extract_7z(path: &Path, dest: &Path, budget: &mut Budget) -> Result<(), Archi
     let file =
         fs::File::open(path).map_err(|error| ArchiveError::new(format!("无法打开 7z: {error}")))?;
     let limits = sevenz_rust2::ExtractLimits::new()
-        .max_total_size(MAX_EXTRACTED_BYTES)
-        .max_entries(MAX_ENTRIES)
+        .max_total_size(budget.limits.max_extracted_bytes)
+        .max_entries(budget.limits.max_entries)
         .max_memory_kb(SEVEN_Z_MEM_LIMIT_KB);
     let result = sevenz_rust2::decompress_with_extract_fn_and_limits(
         file,
@@ -948,17 +984,18 @@ mod tests {
     #[test]
     fn budget_rejects_entry_and_total_limits() {
         let dir = tempfile::tempdir().unwrap();
+        let limits = ArchiveLimits::default();
         let mut budget = Budget::default();
         let over_entry = write_file(
             dir.path(),
             Path::new("big.bin"),
             &mut io::empty(),
-            MAX_ENTRY_BYTES + 1,
+            limits.max_entry_bytes + 1,
             None,
             &mut budget,
         );
         assert!(over_entry.is_err());
-        budget.bytes = MAX_EXTRACTED_BYTES;
+        budget.bytes = limits.max_extracted_bytes;
         let over_total = write_file(
             dir.path(),
             Path::new("one.bin"),
@@ -968,6 +1005,105 @@ mod tests {
             &mut budget,
         );
         assert!(over_total.is_err());
+    }
+
+    fn zip_request(path: &Path) -> ArchiveRequest {
+        let metadata = fs::metadata(path).unwrap();
+        ArchiveRequest {
+            path: path.to_path_buf(),
+            archive_rel: path.file_name().unwrap().to_string_lossy().into_owned(),
+            entry_rel: String::new(),
+            kind: ArchiveKind::Zip,
+            size: metadata.len(),
+            mtime: metadata.modified().unwrap(),
+        }
+    }
+
+    fn write_two_entry_zip(path: &Path) {
+        let file = fs::File::create(path).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, data) in [("a.txt", &b"hello"[..]), ("b.txt", &b"world"[..])] {
+            writer.start_file(name, options).unwrap();
+            writer.write_all(data).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn configured_archive_limits_are_enforced() {
+        let dir = tempfile::tempdir().unwrap();
+        let zip_a = dir.path().join("two-a.zip");
+        let zip_b = dir.path().join("two-b.zip");
+        write_two_entry_zip(&zip_a);
+        write_two_entry_zip(&zip_b);
+        let request_a = zip_request(&zip_a);
+        let request_b = zip_request(&zip_b);
+
+        let error = ArchiveStore::with_limits(ArchiveLimits {
+            max_bytes: 1,
+            ..Default::default()
+        })
+        .get(&request_a)
+        .unwrap_err();
+        assert!(
+            error.too_large && error.message.contains("压缩包超过 1 字节 上限"),
+            "{error}"
+        );
+
+        let error = ArchiveStore::with_limits(ArchiveLimits {
+            max_entries: 1,
+            ..Default::default()
+        })
+        .get(&request_a)
+        .unwrap_err();
+        assert!(error.message.contains("超过 1 个"), "{error}");
+
+        let error = ArchiveStore::with_limits(ArchiveLimits {
+            max_entry_bytes: 3,
+            ..Default::default()
+        })
+        .get(&request_a)
+        .unwrap_err();
+        assert!(
+            error.message.contains("单个条目超过 3 字节 上限"),
+            "{error}"
+        );
+
+        let error = ArchiveStore::with_limits(ArchiveLimits {
+            max_extracted_bytes: 6,
+            ..Default::default()
+        })
+        .get(&request_a)
+        .unwrap_err();
+        assert!(error.message.contains("解压后超过 6 字节 上限"), "{error}");
+
+        let extracted = ArchiveStore::with_limits(ArchiveLimits {
+            max_bytes: request_a.size,
+            max_extracted_bytes: 10,
+            max_entries: 2,
+            max_entry_bytes: 5,
+            ..Default::default()
+        })
+        .get(&request_a)
+        .unwrap();
+        assert_eq!(extracted.entries, 2);
+        assert_eq!(extracted.bytes, 10);
+
+        // Cache budget is honored: with a 12-byte budget, extracting a second
+        // 10-byte archive evicts the first one's tree.
+        let store = ArchiveStore::with_limits(ArchiveLimits {
+            cache_bytes: 12,
+            ..Default::default()
+        });
+        let first = store.get(&request_a).unwrap();
+        drop(first);
+        let second = store.get(&request_b).unwrap();
+        assert_eq!(second.bytes, 10);
+        let cache = store.inner.cache.lock().unwrap();
+        assert_eq!(cache.entries.len(), 1);
+        assert!(cache.total_bytes <= 12, "{}", cache.total_bytes);
     }
 
     #[test]
@@ -984,7 +1120,8 @@ mod tests {
             mtime_nanos: 0,
             size: 1,
         };
-        let bytes = MAX_CACHE_BYTES / 2 + 1;
+        let max_cache_bytes = ArchiveLimits::default().cache_bytes;
+        let bytes = max_cache_bytes / 2 + 1;
         cache.entries.insert(
             key("old.zip"),
             Arc::new(Extracted {
@@ -1008,9 +1145,9 @@ mod tests {
             }),
         );
         cache.total_bytes = bytes * 2;
-        evict(&mut cache);
+        evict(&mut cache, max_cache_bytes);
         assert_eq!(cache.entries.len(), 1);
-        assert!(cache.total_bytes <= MAX_CACHE_BYTES);
+        assert!(cache.total_bytes <= max_cache_bytes);
         assert!(!old_root.exists());
         assert!(new_root.exists());
     }
@@ -1040,7 +1177,8 @@ mod tests {
             mtime_nanos: 0,
             size: 1,
         };
-        let bytes = MAX_CACHE_BYTES / 2 + 1;
+        let max_cache_bytes = ArchiveLimits::default().cache_bytes;
+        let bytes = max_cache_bytes / 2 + 1;
         let old = Arc::new(Extracted {
             root: old_root.clone(),
             bytes,
@@ -1064,7 +1202,7 @@ mod tests {
             }),
         );
         cache.total_bytes = bytes * 2;
-        evict(&mut cache);
+        evict(&mut cache, max_cache_bytes);
         assert!(cache.entries.contains_key(&key("old.zip")));
         assert!(!cache.entries.contains_key(&key("new.zip")));
         assert!(old_root.exists());

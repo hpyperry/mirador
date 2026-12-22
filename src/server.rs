@@ -36,6 +36,7 @@ use crate::encoding;
 use crate::file_icons;
 use crate::html_escape::{escape_html, escape_html_into};
 use crate::instance::{self, RuntimeContext};
+use crate::limits::Limits;
 use crate::plugin::{
     self, ActionKind, FormatEngine, IslandKind, PluginHost, PreviewKind, ServiceKind,
 };
@@ -204,7 +205,6 @@ const SOURCE_CHUNK_LINES: usize = 500;
 const DEFAULT_EXPORT_MAX_BYTES: u64 = 50 * 1024 * 1024;
 const DEFAULT_EXPORT_MAX_PAGES: u32 = 200;
 const DEFAULT_EXPORT_MAX_DEPTH: u32 = 16;
-const MAX_FORMATTER_UPLOAD_BYTES: usize = 256 * 1024 * 1024;
 
 /// The standalone HTML preview runs in an opaque origin: scripts may execute,
 /// but they cannot read the mirador origin, local files or storage.
@@ -283,6 +283,8 @@ pub struct AppState {
     pub export_max_bytes: u64,
     pub export_max_pages: u32,
     pub export_max_depth: u32,
+    /// User-tunable resource limits (#207), fixed for this process run.
+    pub limits: Limits,
     pub trust: TrustState,
     pub verbose: bool,
     /// Port of the read-only HTML origin used for untrusted HTML. `None` means
@@ -313,7 +315,6 @@ struct ZipToken {
 
 const ZIP_TOKEN_TTL: Duration = Duration::from_secs(600);
 const MAX_ZIP_TOKENS: usize = 8;
-const MAX_ZIP_TEMP_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_OPEN_TOKENS: usize = 1024;
 
 #[derive(Debug, Clone)]
@@ -351,6 +352,7 @@ impl AppState {
             export_max_bytes: DEFAULT_EXPORT_MAX_BYTES,
             export_max_pages: DEFAULT_EXPORT_MAX_PAGES,
             export_max_depth: DEFAULT_EXPORT_MAX_DEPTH,
+            limits: Limits::default(),
             trust,
             verbose: false,
             html_port: None,
@@ -373,6 +375,14 @@ impl AppState {
         self.export_max_bytes = max_bytes;
         self.export_max_pages = max_pages;
         self.export_max_depth = max_depth;
+        self
+    }
+
+    /// Apply validated resource limits and rebuild the archive cache store
+    /// with the matching archive budget.
+    pub fn with_limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
+        self.archives = ArchiveStore::with_limits(limits.archive);
         self
     }
 
@@ -434,7 +444,8 @@ impl AppState {
         path: tempfile::TempPath,
         size: u64,
     ) -> Option<String> {
-        if size > MAX_ZIP_TEMP_BYTES {
+        let max_bytes = self.limits.folder_zip.max_bytes;
+        if size > max_bytes {
             return None;
         }
         let token = random_nonce();
@@ -442,7 +453,7 @@ impl AppState {
         let mut tokens = self.zip_tokens.lock().unwrap();
         tokens.retain(|_, entry| entry.expires > now);
         while tokens.len() >= MAX_ZIP_TOKENS
-            || tokens.values().map(|entry| entry.size).sum::<u64>() + size > MAX_ZIP_TEMP_BYTES
+            || tokens.values().map(|entry| entry.size).sum::<u64>() + size > max_bytes
         {
             let Some(oldest) = tokens
                 .iter()
@@ -812,12 +823,13 @@ pub async fn run(
     root: PathBuf,
     max_preview: u64,
     export_max_bytes: u64,
+    limits: Limits,
     trust: TrustState,
     tls: Option<tokio_rustls::TlsAcceptor>,
     effective: EffectiveSettings,
     instance_ctx: Arc<RuntimeContext>,
 ) -> anyhow::Result<RunOutcome> {
-    let plugins = Arc::new(PluginHost::load());
+    let plugins = Arc::new(PluginHost::load().with_format_limits(limits.format));
     if !plugins.diagnostics.is_empty() {
         for diagnostic in &plugins.diagnostics {
             eprintln!("mirador: 插件：{diagnostic}");
@@ -831,6 +843,7 @@ pub async fn run(
         .with_verbose(cli.verbose)
         .with_tls(tls.is_some())
         .with_export_limits(export_max_bytes, cli.export_max_pages, cli.export_max_depth)
+        .with_limits(limits)
         .with_plugins(plugins);
 
     let mut bound = None;
@@ -1737,7 +1750,22 @@ async fn directory_zip(
     let root = path.to_path_buf();
     let prefix = folder.clone();
     match tokio::task::spawn_blocking(move || build_dir_zip(&root, &prefix)).await {
-        Ok(Ok(temp)) => stream_temp_zip(temp, &format!("{folder}.zip"), is_head).await,
+        Ok(Ok(temp)) => {
+            let temp_path: &Path = temp.as_ref();
+            let size = std::fs::metadata(temp_path)
+                .map(|meta| meta.len())
+                .unwrap_or(0);
+            if size > state.limits.folder_zip.max_bytes {
+                return error_page(
+                    state,
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "文件夹过大，无法打包下载",
+                    is_head,
+                )
+                .await;
+            }
+            stream_temp_zip(temp, &format!("{folder}.zip"), is_head).await
+        }
         Ok(Err(error)) => {
             eprintln!("directory_zip: 打包失败: {error}");
             error_page(
@@ -2053,7 +2081,14 @@ async fn format_source(
             "文件超过预览上限，无法格式化",
         );
     }
-    match plugin::execute_format_provider(&provider, &request.content, &request.filename).await {
+    match plugin::execute_format_provider(
+        &state.plugins,
+        &provider,
+        &request.content,
+        &request.filename,
+    )
+    .await
+    {
         Ok(formatted) => text_response(StatusCode::OK, formatted),
         Err(error) => text_response(StatusCode::UNPROCESSABLE_ENTITY, error),
     }
@@ -2719,12 +2754,13 @@ fn format_size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::search::{SEARCH_MAX_GROUPS, search_files};
+    use super::search::search_files;
     use super::settings_ui::{
         build_override_displays, remove_managed_tls_files, settings_from_form, split_size_display,
     };
     use super::source::source_language_label;
     use super::*;
+    use crate::limits::SearchLimits;
     use axum::body::to_bytes;
     use axum::http::{HeaderMap, Request};
     use clap::Parser;
@@ -5563,8 +5599,9 @@ mod tests {
             )
             .unwrap();
         }
-        let first = search_files(dir.path(), "needle", 0, false, None, 0, true);
-        assert_eq!(first.groups.len(), SEARCH_MAX_GROUPS);
+        let limits = SearchLimits::default();
+        let first = search_files(dir.path(), "needle", 0, false, None, 0, true, limits);
+        assert_eq!(first.groups.len(), limits.max_groups);
         assert!(first.more, "first batch should stop at the group limit");
         assert!(first.next_cursor > 0);
         let second = search_files(
@@ -5575,10 +5612,40 @@ mod tests {
             None,
             first.next_cursor,
             true,
+            limits,
         );
         assert_eq!(second.groups.len(), 5);
         assert!(!second.more, "second batch should reach the end");
         assert_eq!(first.groups.len() + second.groups.len(), 45);
+    }
+
+    #[tokio::test]
+    async fn configured_search_limits_bound_groups_hits_and_per_file() {
+        let dir = tempfile::tempdir().unwrap();
+        for index in 0..10 {
+            std::fs::write(
+                dir.path().join(format!("doc-{index:02}.md")),
+                "needle one\nneedle two\nneedle three\n",
+            )
+            .unwrap();
+        }
+        let search = SearchLimits {
+            max_groups: 3,
+            max_hits: 5,
+            hits_per_file: 2,
+            ..SearchLimits::default()
+        };
+        let app = app(state(dir.path(), false, 0, 0).with_limits(Limits {
+            search,
+            ..Default::default()
+        }));
+        let (status, _, body) = call(app, Method::GET, "/search?__mirador=search&q=needle").await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("data-search-more=\"1\""), "{html}");
+        assert!(html.contains("data-search-truncated=\"1\""), "{html}");
+        assert!(html.contains("已显示 3 个文件"), "{html}");
+        assert!(html.contains("已显示 5 条结果"), "{html}");
     }
 
     #[tokio::test]
@@ -6132,7 +6199,7 @@ mod tests {
                     "doc.md",
                     "big.zip".to_string(),
                     temp_path,
-                    MAX_ZIP_TEMP_BYTES + 1
+                    state.limits.folder_zip.max_bytes + 1
                 )
                 .is_none()
         );
@@ -6253,6 +6320,128 @@ mod tests {
         form.insert("max_preview_unit".to_string(), "T".to_string());
         let error = settings_from_form(&form).expect_err("invalid unit");
         assert!(error.contains("单位必须是 B/K/M/G"), "{error}");
+    }
+
+    #[test]
+    fn resource_limit_form_fields_parse_default_and_validate() {
+        let dir = fixture();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let mut form = HashMap::new();
+        form.insert("host".to_string(), "127.0.0.1".to_string());
+        form.insert("port".to_string(), "8080".to_string());
+        form.insert("port_tries".to_string(), "0".to_string());
+        form.insert("root".to_string(), root.to_string_lossy().to_string());
+        form.insert("max_preview".to_string(), "20M".to_string());
+        form.insert("export_max_bytes".to_string(), "50M".to_string());
+        form.insert("export_max_pages".to_string(), "200".to_string());
+        form.insert("export_max_depth".to_string(), "16".to_string());
+
+        // Older/partial forms without the resource limits still parse with
+        // the built-in defaults (#207).
+        let defaults = settings_from_form(&form).expect("missing limits use defaults");
+        assert_eq!(defaults.search_max_groups, Some(40));
+        assert_eq!(defaults.limits().unwrap(), Limits::default());
+
+        form.insert("archive_max_bytes".to_string(), "150M".to_string());
+        form.insert("archive_max_entries".to_string(), "1234".to_string());
+        form.insert("search_scan_files".to_string(), "1800".to_string());
+        form.insert("search_scan_time_ms".to_string(), "900".to_string());
+        form.insert("folder_zip_max_bytes".to_string(), "128M".to_string());
+        form.insert("format_max_output_bytes".to_string(), "16M".to_string());
+        form.insert("format_max_concurrency".to_string(), "3".to_string());
+        let stored = settings_from_form(&form).expect("valid resource limits");
+        let limits = stored.limits().unwrap();
+        assert_eq!(limits.archive.max_bytes, 150 * 1024 * 1024);
+        assert_eq!(limits.archive.max_entries, 1234);
+        assert_eq!(limits.search.scan_files, 1800);
+        assert_eq!(limits.search.scan_time_ms, 900);
+        assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
+        assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
+        assert_eq!(limits.format.max_concurrency, 3);
+
+        form.insert("archive_max_bytes".to_string(), "0".to_string());
+        let error = settings_from_form(&form).expect_err("zero archive limit rejected");
+        assert!(error.contains("压缩包最大体积上限必须大于 0"), "{error}");
+        form.insert("archive_max_bytes".to_string(), "150M".to_string());
+        form.insert("format_max_concurrency".to_string(), "17".to_string());
+        let error = settings_from_form(&form).expect_err("out-of-range concurrency rejected");
+        assert!(error.contains("格式化并发数不能超过 16"), "{error}");
+    }
+
+    #[test]
+    fn override_display_marks_cli_resource_limits_against_defaults() {
+        let stored = StoredSettings::default();
+        let mut cli = Cli::try_parse_from([
+            "mirador",
+            "--search-max-groups",
+            "7",
+            "--archive-max-bytes",
+            "10M",
+            "--format-max-concurrency",
+            "4",
+        ])
+        .unwrap();
+        cli.search_max_groups = 7;
+        let effective = EffectiveSettings::from_cli(&cli, Path::new("/srv/site"));
+        let overrides = build_override_displays(
+            &explicit(&[
+                "search_max_groups",
+                "archive_max_bytes",
+                "format_max_concurrency",
+                "search_max_hits",
+            ]),
+            &stored,
+            &effective,
+            false,
+            0,
+            (None, None),
+            Some("/srv/site"),
+        );
+        assert_eq!(
+            overrides
+                .iter()
+                .map(|entry| entry.field)
+                .collect::<Vec<_>>(),
+            [
+                "archive_max_bytes",
+                "search_max_groups",
+                "format_max_concurrency"
+            ]
+        );
+        let find = |field: &str| overrides.iter().find(|entry| entry.field == field).unwrap();
+        assert_eq!(find("search_max_groups").baseline, "默认值：40");
+        assert_eq!(find("archive_max_bytes").baseline, "默认值：200M");
+        assert_eq!(find("format_max_concurrency").baseline, "默认值：2");
+    }
+
+    #[test]
+    fn configured_folder_zip_limit_is_enforced_by_tokens() {
+        let dir = fixture();
+        let state = AppState::new(
+            std::fs::canonicalize(dir.path()).unwrap(),
+            false,
+            false,
+            0,
+            TrustState::new(true, 0),
+        )
+        .with_limits(Limits {
+            folder_zip: crate::limits::FolderZipLimits { max_bytes: 4 },
+            ..Default::default()
+        });
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let temp_path = file.into_temp_path();
+        assert!(
+            state
+                .store_zip_token("doc.md", "ok.zip".to_string(), temp_path, 4)
+                .is_some()
+        );
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let temp_path = file.into_temp_path();
+        assert!(
+            state
+                .store_zip_token("doc.md", "big.zip".to_string(), temp_path, 5)
+                .is_none()
+        );
     }
 
     #[test]
