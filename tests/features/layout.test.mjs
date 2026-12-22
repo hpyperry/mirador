@@ -427,6 +427,9 @@ export default async function run(check) {
     await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: metaPoint.x, y: metaPoint.y, button: 'middle', buttons: 0, clickCount: 1 });
     await new Promise((r) => setTimeout(r, 280));
     check.eq('middle click is not intercepted by the loading overlay', await page.evaluate(`location.pathname === '/doc.md' && document.querySelector('.loading-overlay') === null`), true);
+    // 新标签页（target=_blank / 修饰键 / 中键）会把原标签页设为后台；
+    // 后台页的 CSS 过渡与部分计时会被节流，后续 hover/loading 断言前切回前台。
+    await page.send('Page.bringToFront');
 
     // A slow external origin is never intercepted.
     const slowExternal = createServer((req, res) => {
@@ -509,6 +512,7 @@ export default async function run(check) {
     check.eq("reduced motion still reveals the loading overlay", Boolean(motionShow && motionShow.text.includes("正在加载")), true);
     check.eq("reduced motion disables loading overlay, card and spinner animation", Boolean(motionSettled && motionSettled.overlayAnimation === "none" && motionSettled.cardAnimation === "none" && motionSettled.spinnerAnimation === "none" && motionSettled.overlayOpacity === "1"), true, JSON.stringify(motionShow));
     await motionPage.close();
+    await page.send('Page.bringToFront');
 
     // #204A: 5-column JDBC table — short columns and headers keep their content
     // width on screen; the long URL column scrolls inside .table-scroll.
