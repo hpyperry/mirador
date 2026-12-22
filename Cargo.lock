@@ -913,6 +913,7 @@ dependencies = [
  "directories",
  "encoding_rs",
  "flate2",
+ "libc",
  "lzma-rust2",
  "mime_guess",
  "percent-encoding",

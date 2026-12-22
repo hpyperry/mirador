@@ -7,6 +7,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import https from 'node:https';
 import net from 'node:net';
+import { fileURLToPath } from 'node:url';
 
 export default async function run(check) {
   const server = await startServer({ root: join(FIXTURES, 'settings/root') });
@@ -1262,6 +1263,90 @@ export default async function run(check) {
   } finally {
     await browser.close();
     await server.stop();
+  }
+  // `instances` output: stable TSV for non-TTY, full-value JSON, aligned TTY
+  // table on wide terminals and a wrapped summary on narrow ones. The settings
+  // page process is deliberately not started here.
+  const instancesCliDir = await mkdtemp(join(tmpdir(), 'mirador-instances-cli-'));
+  const { mkdir } = await import('node:fs/promises');
+  const longRoot = join(instancesCliDir, 'workspace', 'instances', 'root');
+  await mkdir(longRoot, { recursive: true });
+  await writeFile(join(longRoot, 'hello.txt'), 'hello\n');
+  const instancesServer = await startServer({
+    root: longRoot,
+    mode: 'trusted',
+    configDir: instancesCliDir,
+    noSettings: true,
+  });
+  try {
+    const runtime = (await readRuntimeRecords(instancesCliDir)).find((record) => record.code === instancesServer.runtimeCode);
+    const canonicalRoot = runtime?.root || await realpath(longRoot);
+    const cliEnv = { ...process.env, MIRADOR_CONFIG_DIR: instancesCliDir };
+    const plain = spawnSync(instancesServer.binary, ['instances'], { env: cliEnv, encoding: 'utf8' });
+    check.eq('instances non-tty still succeeds', plain.status, 0);
+    const plainLines = plain.stdout.trimEnd().split('\n');
+    check.eq('instances non-tty keeps header plus one row', plainLines.length, 2);
+    check.eq('instances non-tty keeps header columns', plainLines[0], '运行码\t类型\t配置标识\t根目录\t主地址\t设置页地址\t配置目录');
+    const plainFields = plainLines[1].split('\t');
+    check.eq('instances non-tty keeps seven columns', plainFields.length, 7);
+    check.eq('instances non-tty keeps full long root', plainFields[3], canonicalRoot);
+    check.eq('instances non-tty shows settings not started with next step', plainFields[5], `未启动（mirador settings-link ${instancesServer.runtimeCode}）`);
+    check.eq('instances non-tty keeps ephemeral config markers', `${plainFields[2]}|${plainFields[6]}`, '无（内存配置）|—');
+
+    const jsonRun = spawnSync(instancesServer.binary, ['instances', '--json'], { env: cliEnv, encoding: 'utf8' });
+    check.eq('instances --json succeeds', jsonRun.status, 0);
+    let jsonRows = [];
+    try { jsonRows = JSON.parse(jsonRun.stdout); } catch { jsonRows = []; }
+    const jsonRow = jsonRows.find((row) => row.code === instancesServer.runtimeCode) || {};
+    check.eq('instances --json returns full long root', jsonRow.root, canonicalRoot);
+    check.eq('instances --json marks settings not started', jsonRow.settings_started, false);
+    check.eq('instances --json omits empty settings origin', jsonRow.settings_origin, '');
+    check.eq('instances --json provides settings next step', jsonRow.settings_link_command, `mirador settings-link ${instancesServer.runtimeCode}`);
+    check.eq('instances --json keeps ephemeral kind and markers', `${jsonRow.kind}|${jsonRow.kind_label}|${jsonRow.config_id}|${jsonRow.config_dir}`, 'ephemeral|临时|无（内存配置）|—');
+
+    if (hasCommand('expect')) {
+      const ttyScript = fileURLToPath(new URL('../instances-tty.exp', import.meta.url));
+      const runInstancesTty = (columns) => spawnSync('expect', [ttyScript], {
+        env: { ...process.env, BIN: instancesServer.binary, CONFIG_DIR: instancesCliDir, COLUMNS: String(columns) },
+        encoding: 'utf8',
+        timeout: 20000,
+      });
+      const ttyWidth = (line) => [...line].reduce((total, char) => total + (char.codePointAt(0) >= 0x2e80 ? 2 : 1), 0);
+      const cleanTty = (raw) => (raw || '').replaceAll('\r', '').split('\n').filter((line) => !line.startsWith('spawn env ')).join('\n');
+      const narrowRun = runInstancesTty(60);
+      const narrow = cleanTty(narrowRun.stdout);
+      check.eq('instances tty narrow exits cleanly', narrowRun.status, 0);
+      check.includes('instances tty narrow uses summary layout', narrow, `运行码 ${instancesServer.runtimeCode} · 临时`);
+      check.includes('instances tty narrow shows root label', narrow, '根目录');
+      check.includes('instances tty narrow shows settings label', narrow, '设置页地址');
+      check.includes('instances tty narrow marks not started', narrow, '未启动');
+      check.includes('instances tty narrow prints next step', narrow, `mirador settings-link ${instancesServer.runtimeCode}`);
+      check.includes('instances tty narrow truncates long root', narrow, '…');
+      check.eq('instances tty narrow omits full long root', narrow.includes(canonicalRoot), false);
+      check.includes('instances tty narrow hints at json full values', narrow, '--json');
+      check.eq('instances tty narrow keeps every line within width', narrow.split('\n').filter((line) => line.trim().length > 0).every((line) => ttyWidth(line) <= 60), true);
+
+      const mediumRun = runInstancesTty(120);
+      const medium = cleanTty(mediumRun.stdout);
+      check.eq('instances tty medium exits cleanly', mediumRun.status, 0);
+      check.includes('instances tty medium uses table header', medium, '设置页地址');
+      check.includes('instances tty medium truncates long root', medium, '…');
+      check.eq('instances tty medium omits full long root', medium.includes(canonicalRoot), false);
+      check.includes('instances tty medium tells the next step', medium, `设置页未启动：运行 mirador settings-link ${instancesServer.runtimeCode}`);
+      check.includes('instances tty medium hints at json full values', medium, '--json');
+      check.eq('instances tty medium keeps every line within width', medium.split('\n').filter((line) => line.trim().length > 0).every((line) => ttyWidth(line) <= 120), true);
+
+      const wideRun = runInstancesTty(300);
+      const wide = cleanTty(wideRun.stdout);
+      check.eq('instances tty wide exits cleanly', wideRun.status, 0);
+      check.includes('instances tty wide stays a table', wide, '运行码');
+      check.includes('instances tty wide shows full long root', wide, canonicalRoot);
+      check.includes('instances tty wide marks not started in cell', wide, '未启动');
+      check.includes('instances tty wide prints next step', wide, `mirador settings-link ${instancesServer.runtimeCode}`);
+    }
+  } finally {
+    await instancesServer.stop();
+    await rm(instancesCliDir, { recursive: true, force: true }).catch(() => {});
   }
   const offline = spawnSync(server.binary, ['settings-link', server.runtimeCode], {
     env: { ...process.env, MIRADOR_CONFIG_DIR: server.configDir },

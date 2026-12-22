@@ -10,7 +10,6 @@
     "web/src/styles/app.css": 4980
   },
   "functions": {
-    "src/main.rs::main": 173,
     "src/offline.rs::build_zip": 259,
     "src/server.rs::handle_file": 157,
     "src/server.rs::render_page": 188,
