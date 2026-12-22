@@ -5,6 +5,16 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 
+use crate::limits::{
+    ArchiveLimits, FolderZipLimits, FormatLimits, Limits, SearchLimits, TEXT_ARCHIVE_CACHE_BYTES,
+    TEXT_ARCHIVE_MAX_BYTES, TEXT_ARCHIVE_MAX_ENTRY_BYTES, TEXT_ARCHIVE_MAX_EXTRACTED_BYTES,
+    TEXT_FOLDER_ZIP_MAX_BYTES, TEXT_FORMAT_MAX_OUTPUT_BYTES, TEXT_FORMAT_MAX_UPLOAD_BYTES,
+};
+
+/// Default maximum archive nesting layers: outermost archive = layer 1, so 2
+/// allows one nested archive to be entered. Configurable to 1..=5.
+pub const DEFAULT_ARCHIVE_MAX_DEPTH: u32 = 2;
+
 /// Single-binary offline read-only directory and workspace browser.
 #[derive(Debug, Clone, Parser)]
 #[command(
@@ -61,6 +71,70 @@ pub struct Cli {
     #[arg(long = "export-max-depth", default_value_t = 16)]
     pub export_max_depth: u32,
 
+    /// 压缩包最大嵌套层数（最外层算第 1 层，默认 2 = 支持一层嵌套）；1–5
+    #[arg(
+        long = "archive-max-depth",
+        default_value_t = DEFAULT_ARCHIVE_MAX_DEPTH,
+        value_parser = clap::value_parser!(u32).range(1..=5)
+    )]
+    pub archive_max_depth: u32,
+
+    /// 压缩包文件大小上限；支持 K/M/G；必须大于 0（0 不表示不限制）
+    #[arg(long = "archive-max-bytes", default_value = TEXT_ARCHIVE_MAX_BYTES)]
+    pub archive_max_bytes: String,
+
+    /// 压缩包解压后总量上限；支持 K/M/G；必须大于 0（0 不表示不限制）
+    #[arg(long = "archive-max-extracted-bytes", default_value = TEXT_ARCHIVE_MAX_EXTRACTED_BYTES)]
+    pub archive_max_extracted_bytes: String,
+
+    /// 压缩包最多条目数；必须大于 0（0 不表示不限制）
+    #[arg(long = "archive-max-entries", default_value_t = 20000)]
+    pub archive_max_entries: usize,
+
+    /// 压缩包单条目大小上限；支持 K/M/G；必须大于 0（0 不表示不限制）
+    #[arg(long = "archive-max-entry-bytes", default_value = TEXT_ARCHIVE_MAX_ENTRY_BYTES)]
+    pub archive_max_entry_bytes: String,
+
+    /// 压缩包解压缓存总量上限；支持 K/M/G；必须大于 0（0 不表示不限制）
+    #[arg(long = "archive-cache-bytes", default_value = TEXT_ARCHIVE_CACHE_BYTES)]
+    pub archive_cache_bytes: String,
+
+    /// 搜索单批最多扫描的文件数
+    #[arg(long = "search-scan-files", default_value_t = 2000)]
+    pub search_scan_files: usize,
+
+    /// 搜索单批扫描时间上限（毫秒）
+    #[arg(long = "search-scan-time-ms", default_value_t = 1200)]
+    pub search_scan_time_ms: u64,
+
+    /// 搜索结果最多返回的组数
+    #[arg(long = "search-max-groups", default_value_t = 40)]
+    pub search_max_groups: usize,
+
+    /// 搜索结果最多返回的条数
+    #[arg(long = "search-max-hits", default_value_t = 200)]
+    pub search_max_hits: usize,
+
+    /// 搜索单个文件最多返回的条数
+    #[arg(long = "search-hits-per-file", default_value_t = 5)]
+    pub search_hits_per_file: usize,
+
+    /// 文件夹打包下载的临时 zip 上限；支持 K/M/G；必须大于 0（0 不表示不限制）
+    #[arg(long = "folder-zip-max-bytes", default_value = TEXT_FOLDER_ZIP_MAX_BYTES)]
+    pub folder_zip_max_bytes: String,
+
+    /// 设置页上传格式化器可执行文件的大小上限；支持 K/M/G；必须大于 0
+    #[arg(long = "format-max-upload-bytes", default_value = TEXT_FORMAT_MAX_UPLOAD_BYTES)]
+    pub format_max_upload_bytes: String,
+
+    /// 系统格式化器的输出上限；支持 K/M/G；必须大于 0（0 不表示不限制）
+    #[arg(long = "format-max-output-bytes", default_value = TEXT_FORMAT_MAX_OUTPUT_BYTES)]
+    pub format_max_output_bytes: String,
+
+    /// 系统格式化器的最大并发数（1–16）
+    #[arg(long = "format-max-concurrency", default_value_t = 2)]
+    pub format_max_concurrency: usize,
+
     /// 关闭全文搜索页
     #[arg(long = "no-search")]
     pub no_search: bool,
@@ -101,7 +175,11 @@ pub enum Commands {
         code: String,
     },
     /// 列出本机正在运行的 mirador 实例
-    Instances,
+    Instances {
+        /// 以 JSON 输出完整字段（路径不截断，含设置页状态），便于脚本解析
+        #[arg(long)]
+        json: bool,
+    },
     /// 内部：按需运行的设置页服务进程
     #[command(hide = true, name = "__settings-serve")]
     SettingsServe {
@@ -134,6 +212,49 @@ impl Cli {
     /// Parse `--export-max-bytes` into bytes. Supports bare bytes, K, M, G; 0 = unlimited.
     pub fn export_max_bytes_value(&self) -> Result<u64> {
         parse_size_for(&self.export_max_bytes, "--export-max-bytes")
+    }
+
+    /// Parse and validate the resource limits (#207). Unlike `--max-preview`
+    /// and `--export-max-*`, zero is rejected instead of meaning unlimited.
+    pub fn limits(&self) -> Result<Limits> {
+        let limits = Limits {
+            archive: ArchiveLimits {
+                max_bytes: parse_size_for(&self.archive_max_bytes, "--archive-max-bytes")?,
+                max_extracted_bytes: parse_size_for(
+                    &self.archive_max_extracted_bytes,
+                    "--archive-max-extracted-bytes",
+                )?,
+                max_entries: self.archive_max_entries,
+                max_entry_bytes: parse_size_for(
+                    &self.archive_max_entry_bytes,
+                    "--archive-max-entry-bytes",
+                )?,
+                cache_bytes: parse_size_for(&self.archive_cache_bytes, "--archive-cache-bytes")?,
+            },
+            search: SearchLimits {
+                scan_files: self.search_scan_files,
+                scan_time_ms: self.search_scan_time_ms,
+                max_groups: self.search_max_groups,
+                max_hits: self.search_max_hits,
+                hits_per_file: self.search_hits_per_file,
+            },
+            folder_zip: FolderZipLimits {
+                max_bytes: parse_size_for(&self.folder_zip_max_bytes, "--folder-zip-max-bytes")?,
+            },
+            format: FormatLimits {
+                max_upload_bytes: parse_size_for(
+                    &self.format_max_upload_bytes,
+                    "--format-max-upload-bytes",
+                )?,
+                max_output_bytes: parse_size_for(
+                    &self.format_max_output_bytes,
+                    "--format-max-output-bytes",
+                )?,
+                max_concurrency: self.format_max_concurrency,
+            },
+        };
+        limits.validate().map_err(anyhow::Error::msg)?;
+        Ok(limits)
     }
 
     /// TLS needs both certificate and private key; one without the other is an error.
@@ -192,6 +313,8 @@ mod tests {
         assert_eq!(cli.export_max_bytes_value().unwrap(), 8 * 1024 * 1024);
         assert_eq!(cli.export_max_pages, 200);
         assert_eq!(cli.export_max_depth, 16);
+        assert_eq!(cli.archive_max_depth, DEFAULT_ARCHIVE_MAX_DEPTH);
+        assert_eq!(cli.archive_max_depth, 2);
         assert!(
             Cli::try_parse_from(["mirador", "--export-max-bytes", "bad"])
                 .unwrap()
@@ -234,6 +357,21 @@ mod tests {
     }
 
     #[test]
+    fn archive_max_depth_is_range_checked() {
+        for depth in 1..=5 {
+            let cli = Cli::try_parse_from(["mirador", "--archive-max-depth", &depth.to_string()])
+                .unwrap();
+            assert_eq!(cli.archive_max_depth, depth);
+        }
+        for bad in ["0", "6", "abc", "-1", "1.5"] {
+            assert!(
+                Cli::try_parse_from(["mirador", "--archive-max-depth", bad]).is_err(),
+                "{bad:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
     fn security_level_is_range_checked() {
         assert!(Cli::try_parse_from(["mirador", "--security-level", "3"]).is_ok());
         assert!(Cli::try_parse_from(["mirador", "--security-level", "4"]).is_err());
@@ -249,6 +387,23 @@ mod tests {
         assert_eq!(cli.export_max_bytes, "50M");
         assert_eq!(cli.export_max_pages, 200);
         assert_eq!(cli.export_max_depth, 16);
+        assert_eq!(cli.archive_max_bytes, "200M");
+        assert_eq!(cli.archive_max_extracted_bytes, "1G");
+        assert_eq!(cli.archive_max_entries, 20000);
+        assert_eq!(cli.archive_max_entry_bytes, "100M");
+        assert_eq!(cli.archive_cache_bytes, "4G");
+        assert_eq!(cli.search_scan_files, 2000);
+        assert_eq!(cli.search_scan_time_ms, 1200);
+        assert_eq!(cli.search_max_groups, 40);
+        assert_eq!(cli.search_max_hits, 200);
+        assert_eq!(cli.search_hits_per_file, 5);
+        assert_eq!(cli.folder_zip_max_bytes, "256M");
+        assert_eq!(cli.format_max_upload_bytes, "256M");
+        assert_eq!(cli.format_max_output_bytes, "32M");
+        assert_eq!(cli.format_max_concurrency, 2);
+        let limits = cli.limits().unwrap();
+        assert_eq!(limits, crate::limits::Limits::default());
+        assert_eq!(cli.archive_max_depth, 2);
         assert!(cli.root.is_none());
         assert!(cli.profile.is_none());
         assert!(!cli.safe);
@@ -270,6 +425,97 @@ mod tests {
             })
         );
         let instances = Cli::try_parse_from(["mirador", "instances"]).unwrap();
-        assert_eq!(instances.command, Some(Commands::Instances));
+        assert_eq!(instances.command, Some(Commands::Instances { json: false }));
+        let instances_json = Cli::try_parse_from(["mirador", "instances", "--json"]).unwrap();
+        assert_eq!(
+            instances_json.command,
+            Some(Commands::Instances { json: true })
+        );
+    }
+
+    #[test]
+    fn resource_limit_flags_parse_and_validate() {
+        let cli = Cli::try_parse_from([
+            "mirador",
+            "--archive-max-bytes",
+            "150M",
+            "--archive-max-extracted-bytes",
+            "2G",
+            "--archive-max-entries",
+            "1234",
+            "--archive-max-entry-bytes",
+            "50M",
+            "--archive-cache-bytes",
+            "3G",
+            "--search-scan-files",
+            "1800",
+            "--search-scan-time-ms",
+            "900",
+            "--search-max-groups",
+            "25",
+            "--search-max-hits",
+            "150",
+            "--search-hits-per-file",
+            "4",
+            "--folder-zip-max-bytes",
+            "128M",
+            "--format-max-upload-bytes",
+            "100M",
+            "--format-max-output-bytes",
+            "16M",
+            "--format-max-concurrency",
+            "3",
+        ])
+        .unwrap();
+        let limits = cli.limits().unwrap();
+        assert_eq!(limits.archive.max_bytes, 150 * 1024 * 1024);
+        assert_eq!(limits.archive.max_extracted_bytes, 2 * 1024 * 1024 * 1024);
+        assert_eq!(limits.archive.max_entries, 1234);
+        assert_eq!(limits.archive.max_entry_bytes, 50 * 1024 * 1024);
+        assert_eq!(limits.archive.cache_bytes, 3 * 1024 * 1024 * 1024);
+        assert_eq!(limits.search.scan_files, 1800);
+        assert_eq!(limits.search.scan_time_ms, 900);
+        assert_eq!(limits.search.max_groups, 25);
+        assert_eq!(limits.search.max_hits, 150);
+        assert_eq!(limits.search.hits_per_file, 4);
+        assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
+        assert_eq!(limits.format.max_upload_bytes, 100 * 1024 * 1024);
+        assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
+        assert_eq!(limits.format.max_concurrency, 3);
+    }
+
+    #[test]
+    fn resource_limits_reject_zero_and_out_of_range_values() {
+        for (args, expected) in [
+            (vec!["--archive-max-bytes", "0"], "压缩包最大体积"),
+            (
+                vec!["--archive-max-extracted-bytes", "0"],
+                "压缩包解压后总量",
+            ),
+            (vec!["--archive-max-entries", "0"], "压缩包最多条目数"),
+            (vec!["--archive-max-entry-bytes", "0"], "压缩包单条目大小"),
+            (vec!["--archive-cache-bytes", "0"], "压缩包解压缓存"),
+            (vec!["--search-scan-files", "0"], "搜索单批最多扫描文件数"),
+            (vec!["--search-scan-time-ms", "0"], "搜索单批扫描时间上限"),
+            (vec!["--search-max-groups", "0"], "搜索结果最多组数"),
+            (vec!["--search-max-hits", "0"], "搜索结果最多条数"),
+            (vec!["--search-hits-per-file", "0"], "搜索单文件最多条数"),
+            (vec!["--folder-zip-max-bytes", "0"], "文件夹打包临时 zip"),
+            (vec!["--format-max-upload-bytes", "0"], "格式化器上传"),
+            (vec!["--format-max-output-bytes", "0"], "格式化输出"),
+            (vec!["--format-max-concurrency", "0"], "格式化并发数"),
+            (vec!["--format-max-concurrency", "17"], "格式化并发数"),
+            (
+                vec!["--search-scan-files", "10000001"],
+                "搜索单批最多扫描文件数",
+            ),
+            (vec!["--archive-max-bytes", "bad"], "archive-max-bytes"),
+        ] {
+            let mut argv = vec!["mirador"];
+            argv.extend(args.iter().copied());
+            let cli = Cli::try_parse_from(argv).unwrap();
+            let error = cli.limits().expect_err("invalid limits must be rejected");
+            assert!(error.to_string().contains(expected), "{args:?}: {error}");
+        }
     }
 }

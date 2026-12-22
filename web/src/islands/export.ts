@@ -3,6 +3,7 @@ import { abortAfter, showToast } from '../utils';
 import { bindHelpTip, createInfoGlyph, type HelpTipHandle } from '../help-tip';
 import { resolvedPalette, resolvedTheme } from '../theme';
 import { pushLayer } from '../ui/layers';
+import { showLoading, type LoadingHandle } from '../ui/loading';
 import { openModal, type ModalHandle } from '../ui/modal';
 import { highlightInWorker } from '../worker-highlight';
 
@@ -1561,18 +1562,18 @@ async function buildStandaloneHtml(
   const extra = `
 ${fontFaces}
 html, body { height: auto; overflow: visible; }
-html { background: var(--surface); }
-body { margin: 0; background: var(--surface); color: var(--fg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html { background: var(--surface); } body { margin: 0; background: var(--surface); color: var(--fg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body > .doc-prose { padding: 0 16px 48px; }
 .doc-prose .markdown-body { max-width: min(1200px, calc(100vw - 32px)); margin: 0 auto; padding: 25px 30px 40px; }
 html.no-export-js .copy-btn { display: none; }
 @media print {
   @page { margin: 16mm 14mm; }
-  html { color-scheme: light; }
-  html, body { background: #ffffff !important; color: var(--fg) !important; }
-  .code-bar, .copy-btn { display: none; }
-  body > .doc-prose { padding: 0; }
+  html { color-scheme: light; } html, body { background: #ffffff !important; color: var(--fg) !important; }
+  .code-bar, .copy-btn { display: none; } body > .doc-prose { padding: 0; }
   .doc-prose .markdown-body { max-width: none; padding: 0; }
+  /* 单文件导出不含 app.css 的 @media print；这里补齐表格打印兜底，避免宽表裁列/横向溢出。 */
+  .markdown-body .table-scroll { overflow: visible !important; background: transparent !important; } .markdown-body table, .markdown-body .table-scroll > table { display: table !important; width: 100% !important; min-width: 0 !important; max-width: 100% !important; table-layout: fixed !important; overflow: visible !important; break-inside: auto; }
+  .markdown-body th, .markdown-body td { min-width: 0 !important; white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; } .markdown-body th *, .markdown-body td * { white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
 }`;
 
   const html = `<!doctype html><html lang="zh-CN" class="no-export-js" data-theme="${theme}" data-palette="${palette}">` +
@@ -2213,58 +2214,35 @@ export function mountExport(): void {
   const buttons = [pngButton, pdfButton, htmlButton].filter(Boolean) as HTMLButtonElement[];
   const exportMenu = htmlButton ? createExportMenu(htmlButton) : null;
   let busy = false;
-  let bar: HTMLElement | null = null;
-  let fill: HTMLElement | null = null;
+  let progressHandle: LoadingHandle | null = null;
 
   const updateProgress: Progress = (value, label, options) => {
-    if (!bar || !fill) return;
-    const text = bar.querySelector<HTMLElement>('.export-progress-label');
+    if (!progressHandle) return;
     if (options?.indeterminate) {
-      bar.classList.add('is-indeterminate');
-      bar.removeAttribute('aria-valuenow');
-      bar.setAttribute('aria-valuetext', label);
-      if (text) text.textContent = `${label}…`;
-      fill.style.width = '';
+      progressHandle.setMessage(`${label}…`);
+      progressHandle.setProgress({ indeterminate: true, label: '导出进度' });
       return;
     }
-    bar.classList.remove('is-indeterminate');
-    bar.removeAttribute('aria-valuetext');
     const pct = Math.round(Math.max(0, Math.min(1, value)) * 100);
-    bar.setAttribute('aria-valuenow', String(pct));
-    if (text) text.textContent = `${label}… ${pct}%`;
-    fill.style.width = `${pct}%`;
+    progressHandle.setMessage(`${label}… ${pct}%`);
+    progressHandle.setProgress({ value, label: '导出进度' });
   };
 
   const startProgress = (label: string): void => {
-    if (!bar) {
-      bar = document.createElement('div');
-      bar.className = 'export-progress';
-      bar.setAttribute('role', 'progressbar');
-      bar.setAttribute('aria-valuemin', '0');
-      bar.setAttribute('aria-valuemax', '100');
-      bar.setAttribute('aria-label', '导出进度');
-      const text = document.createElement('div');
-      text.className = 'export-progress-label';
-      const track = document.createElement('div');
-      track.className = 'export-progress-track';
-      fill = document.createElement('div');
-      fill.className = 'export-progress-fill';
-      track.appendChild(fill);
-      bar.append(text, track);
-      document.body.appendChild(bar);
+    if (!progressHandle) {
+      progressHandle = showLoading({
+        message: label,
+        dock: 'bottom',
+        progress: { value: 0, label: '导出进度' },
+      });
     }
-    bar.hidden = false;
     updateProgress(0, label);
     for (const button of buttons) button.disabled = true;
   };
 
   const endProgress = (): void => {
-    if (bar) {
-      const node = bar;
-      bar = null;
-      fill = null;
-      node.remove();
-    }
+    progressHandle?.close();
+    progressHandle = null;
     for (const button of buttons) {
       if (!button.classList.contains('is-done')) button.disabled = false;
     }

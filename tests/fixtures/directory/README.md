@@ -19,6 +19,15 @@ cargo build --release
 3. 检查中文目录与空格目录、`a#b.md`、无扩展名文本、二进制与图片/PDF 类型表现。
 4. 打开 `/sub/`，确认目录始终列目录、不自动寻找 `index.html`；点击文件后从面包屑返回目录高亮来源行。
 5. 在可信根下点击文件夹行下载 zip；检查 `/sample.pdf`、`/image.png` 原字节内联与 `/sample.rs` 等下载。
+6. 空目录空态（自动测试在临时根中生成，不改动本夹具）：
+   ```bash
+   mkdir -p /tmp/mirador-empty-root/empty /tmp/mirador-empty-root/parent/child-empty \
+     /tmp/mirador-empty-root/filtered/.hidden /tmp/mirador-empty-root/filtered/node_modules
+   printf 'hidden\n' > /tmp/mirador-empty-root/filtered/.hidden/keep.md
+   printf 'skip\n' > /tmp/mirador-empty-root/filtered/node_modules/x.js
+   ./target/release/mirador --root /tmp/mirador-empty-root --trust --port 8004 --port-tries 0
+   ```
+   打开 `/empty/`：图标 + “这个目录是空的” + “这里还没有文件或子目录。” + 主要操作“返回上一级”（父目录 `/`）；`/parent/child-empty/` 同时有“返回上一级”和“返回首页”；根目录没有返回入口。打开 `/filtered/`：显示“没有可显示的内容”，说明隐藏/跳过目录被过滤，不能声称目录为空。用只含 `note.txt` 的临时根加 `--safe` 启动，根目录应显示安全模式过滤后的空态而不是“这个目录是空的”。有内容的目录（如 `/`、`/sub/`）表头、排序与行操作保持不变。
 
 ## 清理
 

@@ -4,7 +4,8 @@ version = "4.0.0"
 edition = "2024"
 rust-version = "1.93"
 description = "Single-binary offline read-only directory and workspace browser"
-license = "MIT"
+license-file = "LICENSE"
+publish = false
 
 [dependencies]
 anyhow = "1"
@@ -36,6 +37,8 @@ toml = "1"
 walkdir = "3"
 zip = { version = "9", default-features = false, features = ["deflate-flate2", "bzip2", "zstd", "lzma", "deflate64", "time"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

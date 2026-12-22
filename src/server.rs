@@ -36,6 +36,7 @@ use crate::encoding;
 use crate::file_icons;
 use crate::html_escape::{escape_html, escape_html_into};
 use crate::instance::{self, RuntimeContext};
+use crate::limits::Limits;
 use crate::plugin::{
     self, ActionKind, FormatEngine, IslandKind, PluginHost, PreviewKind, ServiceKind,
 };
@@ -54,6 +55,7 @@ mod http;
 mod nav;
 mod page;
 mod search;
+mod settings_runtime;
 mod settings_ui;
 mod source;
 use browse::{handle_archive, list_dir};
@@ -203,7 +205,6 @@ const SOURCE_CHUNK_LINES: usize = 500;
 const DEFAULT_EXPORT_MAX_BYTES: u64 = 50 * 1024 * 1024;
 const DEFAULT_EXPORT_MAX_PAGES: u32 = 200;
 const DEFAULT_EXPORT_MAX_DEPTH: u32 = 16;
-const MAX_FORMATTER_UPLOAD_BYTES: usize = 256 * 1024 * 1024;
 
 /// The standalone HTML preview runs in an opaque origin: scripts may execute,
 /// but they cannot read the mirador origin, local files or storage.
@@ -211,9 +212,27 @@ const MAX_FORMATTER_UPLOAD_BYTES: usize = 256 * 1024 * 1024;
 /// click, but embedded `<script>` elements do not run.
 const SVG_SANDBOX_CSP: &str = "sandbox allow-top-navigation-by-user-activation";
 
+/// Actual listener and root values of the running process. These are fixed at
+/// startup: a save-only edit moves `RuntimeSnapshot.effective` forward for the
+/// next start but must never change what this process is serving.
+#[derive(Clone)]
+pub struct RunningState {
+    pub root: PathBuf,
+    pub main_port: u16,
+    pub html_port: Option<u16>,
+    pub settings_port: Option<u16>,
+}
+
 #[derive(Clone)]
 pub struct RuntimeSnapshot {
+    /// Settings-page snapshot for the next start. It begins as the launch
+    /// configuration and follows save-only edits.
     pub effective: EffectiveSettings,
+    /// Configuration this process was launched with (CLI overrides applied).
+    /// Used to tell an actual fallback port from a saved but unapplied edit.
+    pub startup: EffectiveSettings,
+    /// What the process is actually serving right now; save-only never touches it.
+    pub running: RunningState,
     pub trusted: bool,
     pub security_level: u8,
     pub listening_tls: bool,
@@ -264,6 +283,11 @@ pub struct AppState {
     pub export_max_bytes: u64,
     pub export_max_pages: u32,
     pub export_max_depth: u32,
+    /// User-tunable resource limits (#207), fixed for this process run.
+    pub limits: Limits,
+    /// Maximum archive nesting layers, with the outermost archive counted as
+    /// layer 1 (default 2 = one nested archive; configurable 1..=5).
+    pub archive_max_depth: u32,
     pub trust: TrustState,
     pub verbose: bool,
     /// Port of the read-only HTML origin used for untrusted HTML. `None` means
@@ -294,7 +318,6 @@ struct ZipToken {
 
 const ZIP_TOKEN_TTL: Duration = Duration::from_secs(600);
 const MAX_ZIP_TOKENS: usize = 8;
-const MAX_ZIP_TEMP_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_OPEN_TOKENS: usize = 1024;
 
 #[derive(Debug, Clone)]
@@ -332,6 +355,8 @@ impl AppState {
             export_max_bytes: DEFAULT_EXPORT_MAX_BYTES,
             export_max_pages: DEFAULT_EXPORT_MAX_PAGES,
             export_max_depth: DEFAULT_EXPORT_MAX_DEPTH,
+            limits: Limits::default(),
+            archive_max_depth: crate::cli::DEFAULT_ARCHIVE_MAX_DEPTH,
             trust,
             verbose: false,
             html_port: None,
@@ -354,6 +379,19 @@ impl AppState {
         self.export_max_bytes = max_bytes;
         self.export_max_pages = max_pages;
         self.export_max_depth = max_depth;
+        self
+    }
+
+    /// Apply validated resource limits and rebuild the archive cache store
+    /// with the matching archive budget.
+    pub fn with_limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
+        self.archives = ArchiveStore::with_limits(limits.archive);
+        self
+    }
+
+    pub fn with_archive_max_depth(mut self, max_depth: u32) -> Self {
+        self.archive_max_depth = max_depth;
         self
     }
 
@@ -415,7 +453,8 @@ impl AppState {
         path: tempfile::TempPath,
         size: u64,
     ) -> Option<String> {
-        if size > MAX_ZIP_TEMP_BYTES {
+        let max_bytes = self.limits.folder_zip.max_bytes;
+        if size > max_bytes {
             return None;
         }
         let token = random_nonce();
@@ -423,7 +462,7 @@ impl AppState {
         let mut tokens = self.zip_tokens.lock().unwrap();
         tokens.retain(|_, entry| entry.expires > now);
         while tokens.len() >= MAX_ZIP_TOKENS
-            || tokens.values().map(|entry| entry.size).sum::<u64>() + size > MAX_ZIP_TEMP_BYTES
+            || tokens.values().map(|entry| entry.size).sum::<u64>() + size > max_bytes
         {
             let Some(oldest) = tokens
                 .iter()
@@ -793,12 +832,13 @@ pub async fn run(
     root: PathBuf,
     max_preview: u64,
     export_max_bytes: u64,
+    limits: Limits,
     trust: TrustState,
     tls: Option<tokio_rustls::TlsAcceptor>,
     effective: EffectiveSettings,
     instance_ctx: Arc<RuntimeContext>,
 ) -> anyhow::Result<RunOutcome> {
-    let plugins = Arc::new(PluginHost::load());
+    let plugins = Arc::new(PluginHost::load().with_format_limits(limits.format));
     if !plugins.diagnostics.is_empty() {
         for diagnostic in &plugins.diagnostics {
             eprintln!("mirador: 插件：{diagnostic}");
@@ -808,26 +848,12 @@ pub async fn run(
         .ok()
         .and_then(|dir| std::fs::canonicalize(dir).ok())
         .map(|dir| dir.to_string_lossy().to_string());
-    let runtime = Arc::new(RuntimeSettings {
-        snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
-            effective,
-            trusted: trust.trusted,
-            security_level: trust.security_level,
-            listening_tls: tls.is_some(),
-            default_root: default_root.clone(),
-        })),
-        csrf: random_nonce(),
-        settings_sessions: Arc::new(Mutex::new(HashMap::new())),
-        restart: Arc::new(tokio::sync::Notify::new()),
-        instance: instance_ctx.clone(),
-        save_lock: Arc::new(tokio::sync::Mutex::new(())),
-    });
-    let restart_signal = runtime.restart.clone();
     let mut state = AppState::new(root, cli.safe, cli.no_search, max_preview, trust)
         .with_verbose(cli.verbose)
         .with_tls(tls.is_some())
         .with_export_limits(export_max_bytes, cli.export_max_pages, cli.export_max_depth)
-        .with_runtime(runtime.clone())
+        .with_limits(limits)
+        .with_archive_max_depth(cli.archive_max_depth)
         .with_plugins(plugins);
 
     let mut bound = None;
@@ -839,7 +865,11 @@ pub async fn run(
         let addr = format_addr(&cli.host, port);
         match tokio::net::TcpListener::bind(&addr).await {
             Ok(listener) => {
-                bound = Some((listener, port));
+                let actual = listener
+                    .local_addr()
+                    .map(|addr| addr.port())
+                    .unwrap_or(port);
+                bound = Some((listener, actual));
                 break;
             }
             Err(err) => last_err = Some(err),
@@ -865,6 +895,29 @@ pub async fn run(
     state = state
         .with_html_port(html_port)
         .with_listen_ports(port, None);
+    let runtime = Arc::new(RuntimeSettings {
+        snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
+            startup: effective.clone(),
+            effective,
+            running: RunningState {
+                root: state.root.clone(),
+                main_port: port,
+                html_port,
+                settings_port: None,
+            },
+            trusted: trust.trusted,
+            security_level: trust.security_level,
+            listening_tls: tls.is_some(),
+            default_root: default_root.clone(),
+        })),
+        csrf: random_nonce(),
+        settings_sessions: Arc::new(Mutex::new(HashMap::new())),
+        restart: Arc::new(tokio::sync::Notify::new()),
+        instance: instance_ctx.clone(),
+        save_lock: Arc::new(tokio::sync::Mutex::new(())),
+    });
+    let restart_signal = runtime.restart.clone();
+    state = state.with_runtime(runtime.clone());
 
     let app = app(state.clone());
     let html_app = html_listener.as_ref().map(|_| app_static(state.clone()));
@@ -1707,7 +1760,22 @@ async fn directory_zip(
     let root = path.to_path_buf();
     let prefix = folder.clone();
     match tokio::task::spawn_blocking(move || build_dir_zip(&root, &prefix)).await {
-        Ok(Ok(temp)) => stream_temp_zip(temp, &format!("{folder}.zip"), is_head).await,
+        Ok(Ok(temp)) => {
+            let temp_path: &Path = temp.as_ref();
+            let size = std::fs::metadata(temp_path)
+                .map(|meta| meta.len())
+                .unwrap_or(0);
+            if size > state.limits.folder_zip.max_bytes {
+                return error_page(
+                    state,
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "文件夹过大，无法打包下载",
+                    is_head,
+                )
+                .await;
+            }
+            stream_temp_zip(temp, &format!("{folder}.zip"), is_head).await
+        }
         Ok(Err(error)) => {
             eprintln!("directory_zip: 打包失败: {error}");
             error_page(
@@ -2023,7 +2091,14 @@ async fn format_source(
             "文件超过预览上限，无法格式化",
         );
     }
-    match plugin::execute_format_provider(&provider, &request.content, &request.filename).await {
+    match plugin::execute_format_provider(
+        &state.plugins,
+        &provider,
+        &request.content,
+        &request.filename,
+    )
+    .await
+    {
         Ok(formatted) => text_response(StatusCode::OK, formatted),
         Err(error) => text_response(StatusCode::UNPROCESSABLE_ENTITY, error),
     }
@@ -2689,12 +2764,13 @@ fn format_size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::search::{SEARCH_MAX_GROUPS, search_files};
+    use super::search::search_files;
     use super::settings_ui::{
         build_override_displays, remove_managed_tls_files, settings_from_form, split_size_display,
     };
     use super::source::source_language_label;
     use super::*;
+    use crate::limits::SearchLimits;
     use axum::body::to_bytes;
     use axum::http::{HeaderMap, Request};
     use clap::Parser;
@@ -2935,6 +3011,12 @@ mod tests {
     fn archive_fixture() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
+        // A real nested ZIP for `sample.zip`, plus a deliberately corrupt one
+        // so nested extraction errors stay covered too.
+        let inner_path = root.join("inner-real.zip");
+        write_zip(&inner_path, &[("inner.txt", b"nested inner\n")]);
+        let inner_bytes = std::fs::read(&inner_path).unwrap();
+        std::fs::remove_file(&inner_path).unwrap();
         let entries: &[(&str, &[u8])] = &[
             ("docs/a.md", b"# Archive A\n\n![pic](pic.png)\n"),
             ("docs/pic.png", b"\x89PNG\r\n\x1a\n"),
@@ -2943,9 +3025,13 @@ mod tests {
                 b"<!doctype html><html><body><h1>Archive HTML</h1><link rel=\"stylesheet\" href=\"style.css\"></body></html>\n",
             ),
             ("docs/style.css", b"body { color: red; }\n"),
-            ("inner.zip", b"PK\x03\x04\x00not a real nested zip"),
+            ("inner.zip", &inner_bytes),
         ];
         write_zip(&root.join("sample.zip"), entries);
+        write_zip(
+            &root.join("broken-nested.zip"),
+            &[("broken.zip", b"PK\x03\x04\x00not a real nested zip")],
+        );
         write_tar_gz(&root.join("sample.tar.gz"), &[("docs/a.md", b"# Tar A\n")]);
         write_7z(&root.join("sample.7z"), &[("docs/a.md", b"# Seven A\n")]);
         for name in [
@@ -2956,6 +3042,11 @@ mod tests {
             "sample.jar",
             "sample.epub",
             "sample.cbz",
+            "nested.zip",
+            "nested-tar.zip",
+            "nested-links.zip",
+            "evil-nested.zip",
+            "nested-budget.zip",
         ] {
             std::fs::copy(
                 Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -3026,12 +3117,20 @@ mod tests {
         let links_dir = tempfile::tempdir().unwrap();
         let first = settings_link::generate_in_dir(links_dir.path()).unwrap();
         let link_path = settings_link::link_path_in(links_dir.path());
+        let effective = crate::settings::EffectiveSettings::from_cli(
+            &Cli::try_parse_from(["mirador"]).unwrap(),
+            &root,
+        );
         let runtime = Arc::new(RuntimeSettings {
             snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
-                effective: crate::settings::EffectiveSettings::from_cli(
-                    &Cli::try_parse_from(["mirador"]).unwrap(),
-                    &root,
-                ),
+                startup: effective.clone(),
+                effective,
+                running: RunningState {
+                    root: root.clone(),
+                    main_port: 0,
+                    html_port: None,
+                    settings_port: None,
+                },
                 trusted: true,
                 security_level: 0,
                 listening_tls: false,
@@ -4452,7 +4551,6 @@ mod tests {
         let html = String::from_utf8(body).unwrap();
         assert!(html.contains("download=zip"), "{html}");
         assert!(html.contains("data-zip=\"1\""), "{html}");
-        assert!(html.contains("id=\"zip-overlay\""), "{html}");
 
         let untrusted = app(state_untrusted(dir.path(), false, 0, 0));
         let (status, _, _) = call(untrusted.clone(), Method::GET, "/sub/?download=zip").await;
@@ -4460,7 +4558,7 @@ mod tests {
         let (_, _, body) = call(untrusted, Method::GET, "/").await;
         let html = String::from_utf8(body).unwrap();
         assert!(!html.contains("download=zip"), "{html}");
-        assert!(!html.contains("id=\"zip-overlay\""), "{html}");
+        assert!(!html.contains("data-zip"), "{html}");
 
         let safe = app(state(dir.path(), true, 0, 0));
         let (status, _, _) = call(safe.clone(), Method::GET, "/sub/?download=zip").await;
@@ -4472,16 +4570,6 @@ mod tests {
         )
         .await;
         assert!(body.starts_with(b"PK"));
-    }
-
-    #[tokio::test]
-    async fn archive_directories_have_no_folder_zip() {
-        let dir = archive_fixture();
-        let app = app(state(dir.path(), false, 0, 0));
-        let (status, _, body) = call(app, Method::GET, "/sample.zip/").await;
-        assert_eq!(status, StatusCode::OK);
-        let html = String::from_utf8(body).unwrap();
-        assert!(!html.contains("data-zip"), "{html}");
     }
 
     #[tokio::test]
@@ -4602,15 +4690,49 @@ mod tests {
                 .contains("attachment")
         );
 
+        // A nested archive behaves like the outer container: the bare URL
+        // redirects into its virtual root and `?download=1` downloads the
+        // inner archive bytes without extracting it.
         let (status, headers, _) = call(app.clone(), Method::GET, "/sample.zip/inner.zip").await;
+        assert_eq!(status, StatusCode::MOVED_PERMANENTLY);
+        assert_eq!(
+            headers.get(header::LOCATION).unwrap(),
+            "/sample.zip/inner.zip/"
+        );
+        let (status, _, body) = call(app.clone(), Method::GET, "/sample.zip/inner.zip/").await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("inner.txt"), "{html}");
+        assert!(html.contains("class=\"current\">inner.zip"), "{html}");
+        assert!(
+            html.contains("href=\"/sample.zip/inner.zip?download=1\""),
+            "{html}"
+        );
+        let (status, _, body) =
+            call(app.clone(), Method::GET, "/sample.zip/inner.zip/inner.txt").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8(body).unwrap().contains("nested inner"));
+        let (status, headers, body) =
+            call(app.clone(), Method::GET, "/sample.zip/inner.zip?download=1").await;
         assert_eq!(status, StatusCode::OK);
         assert!(
             headers
-                .get(header::CONTENT_TYPE)
+                .get(header::CONTENT_DISPOSITION)
                 .unwrap()
                 .to_str()
                 .unwrap()
-                .starts_with("application/zip")
+                .contains("attachment")
+        );
+        assert!(body.starts_with(b"PK"), "inner archive bytes");
+
+        // A corrupt inner archive reports a readable error instead of a
+        // generic 404.
+        let (status, _, body) =
+            call(app.clone(), Method::GET, "/broken-nested.zip/broken.zip/").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(
+            String::from_utf8(body).unwrap().contains("压缩包无法预览"),
+            "broken nested archive keeps the preview error page"
         );
 
         let (status, _, body) = call(app.clone(), Method::GET, "/sample.tar.gz/docs/a.md").await;
@@ -4706,7 +4828,8 @@ mod tests {
         );
         assert!(String::from_utf8_lossy(&body).contains("tar.xz"));
 
-        let (status, headers, _) = call(app.clone(), Method::GET, "/sample.tar/inner.zip").await;
+        let (status, headers, body) =
+            call(app.clone(), Method::GET, "/sample.tar/inner.zip?download=1").await;
         assert_eq!(status, StatusCode::OK);
         assert!(
             headers
@@ -4716,6 +4839,11 @@ mod tests {
                 .unwrap()
                 .starts_with("application/zip")
         );
+        assert!(body.starts_with(b"PK"), "tar-nested zip bytes");
+        let (status, _, body) =
+            call(app.clone(), Method::GET, "/sample.tar/inner.zip/inner.txt").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8(body).unwrap().contains("inner"));
 
         let (status, _, body) = call(app.clone(), Method::GET, "/sample.7z/docs/a.md").await;
         assert_eq!(status, StatusCode::OK);
@@ -4850,6 +4978,454 @@ mod tests {
         assert!(html.contains("<h1>Archive HTML</h1>"), "{html}");
         assert!(!html.contains("more-btn"), "{html}");
         assert!(!html.contains("<iframe"), "{html}");
+    }
+
+    #[tokio::test]
+    async fn archive_nested_layers_respect_depth_limit() {
+        let dir = archive_fixture();
+        let router = app(state(dir.path(), false, 0, 0));
+
+        // Default depth 2: outer + one nested archive.
+        let (status, headers, _) = call(router.clone(), Method::GET, "/nested.zip/inner.zip").await;
+        assert_eq!(status, StatusCode::MOVED_PERMANENTLY);
+        assert_eq!(
+            headers.get(header::LOCATION).unwrap(),
+            "/nested.zip/inner.zip/"
+        );
+        let (status, _, body) = call(router.clone(), Method::GET, "/nested.zip/inner.zip/").await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("note.md"), "{html}");
+        assert!(html.contains("deep.zip"), "{html}");
+        assert!(html.contains("href=\"/nested.zip/\""), "outer breadcrumb");
+        assert!(html.contains("class=\"current\">inner.zip"), "{html}");
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip?download=1\""),
+            "nested container download points at the inner archive"
+        );
+        assert!(html.contains("archive-depth-notice"), "{html}");
+        assert!(html.contains("最深嵌套层（2 层）"), "{html}");
+
+        let (status, _, body) =
+            call(router.clone(), Method::GET, "/nested.zip/inner.zip/note.md").await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("<article"), "nested markdown rendered");
+        assert!(html.contains("Inner note"), "{html}");
+        assert!(
+            html.contains("src=\"/nested.zip/inner.zip/pic.png\""),
+            "relative image rewritten inside nested archive"
+        );
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/deep.zip/deep.md\""),
+            "relative link rewritten inside nested archive"
+        );
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/docs/sub/b.md\""),
+            "{html}"
+        );
+
+        let (status, headers, _) =
+            call(router.clone(), Method::GET, "/nested.zip/inner.zip/pic.png").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("image/png")
+        );
+        let (status, headers, body) = call(
+            router.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/page.html",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+            "text/html"
+        );
+        assert!(
+            String::from_utf8(body)
+                .unwrap()
+                .contains("<h1>Nested HTML</h1>")
+        );
+
+        // Directories, breadcrumbs and folder download inside the nested layer.
+        let (status, _, body) =
+            call(router.clone(), Method::GET, "/nested.zip/inner.zip/docs/").await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/docs/sub/\""),
+            "{html}"
+        );
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/docs/sub/?download=zip\""),
+            "{html}"
+        );
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/\""),
+            "nested directory breadcrumb"
+        );
+        let (status, headers, body) = call(
+            router.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/docs/?download=zip",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .contains("application/zip")
+        );
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(body)).unwrap();
+        let names: Vec<String> = (0..archive.len())
+            .map(|index| archive.by_index(index).unwrap().name().unwrap().to_string())
+            .collect();
+        assert!(names.contains(&"docs/a.md".to_string()), "{names:?}");
+        assert!(names.contains(&"docs/sub/b.md".to_string()), "{names:?}");
+
+        // Level 3 is past the default limit: ordinary file, no deeper path.
+        let (status, headers, _) = call(
+            router.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("application/zip")
+        );
+        for uri in [
+            "/nested.zip/inner.zip/deep.zip/",
+            "/nested.zip/inner.zip/deep.zip/deep.md",
+        ] {
+            let (status, _, _) = call(router.clone(), Method::GET, uri).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        }
+
+        // Depth 3 enters deep.zip; deeper.zip becomes the boundary.
+        let depth3 = app(state(dir.path(), false, 0, 0).with_archive_max_depth(3));
+        let (status, _, body) = call(
+            depth3.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("deep.md"), "{html}");
+        assert!(html.contains("deeper.zip"), "{html}");
+        assert!(html.contains("最深嵌套层（3 层）"), "{html}");
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/deep.zip/deeper.zip?download=1\""),
+            "{html}"
+        );
+        let (status, _, body) = call(
+            depth3.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/deep.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("Deep markdown"), "{html}");
+        assert!(
+            html.contains("href=\"/nested.zip/inner.zip/note.md\""),
+            "parent-relative link from the deep layer"
+        );
+        let (status, headers, _) = call(
+            depth3.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/deeper.zip",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("application/zip")
+        );
+        let (status, _, _) = call(
+            depth3,
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/deeper.zip/deeper.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // A tar.gz nested inside the outer ZIP uses the same lazy layer walk;
+        // a tar outer with a nested ZIP also walks into the inner ZIP.
+        let (status, _, body) =
+            call(router.clone(), Method::GET, "/nested-tar.zip/inner.tar.gz/").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8(body).unwrap().contains("inside.md"));
+        let (status, _, body) = call(
+            router.clone(),
+            Method::GET,
+            "/nested-tar.zip/inner.tar.gz/inside.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("Tar inside"), "{html}");
+        assert!(
+            html.contains("src=\"/nested-tar.zip/inner.tar.gz/pic.png\""),
+            "{html}"
+        );
+        let (status, _, _) = call(
+            router.clone(),
+            Method::GET,
+            "/nested-tar.zip/inner.tar.gz/pic.png",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, body) = call(
+            router.clone(),
+            Method::GET,
+            "/sample.tar/inner.zip/inner.txt",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8(body).unwrap().contains("inner"));
+
+        // Depth 5 reaches the deepest fixture layer; layer 6 is a file again.
+        let depth5 = app(state(dir.path(), false, 0, 0).with_archive_max_depth(5));
+        let (status, _, body) = call(
+            depth5.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/deeper.zip/deepest.zip/deepest.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            String::from_utf8(body)
+                .unwrap()
+                .contains("Deepest markdown")
+        );
+        let (status, headers, _) = call(
+            depth5.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/deeper.zip/deepest.zip/beyond.zip",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("application/zip")
+        );
+        let (status, _, _) = call(
+            depth5,
+            Method::GET,
+            "/nested.zip/inner.zip/deep.zip/deeper.zip/deepest.zip/beyond.zip/beyond.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // Depth 1 keeps the old single-container behavior.
+        let depth1 = app(state(dir.path(), false, 0, 0).with_archive_max_depth(1));
+        let (status, headers, _) = call(depth1.clone(), Method::GET, "/nested.zip/inner.zip").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("application/zip")
+        );
+        let (status, _, _) = call(depth1.clone(), Method::GET, "/nested.zip/inner.zip/").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _, body) = call(depth1, Method::GET, "/nested.zip/").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            String::from_utf8(body)
+                .unwrap()
+                .contains("archive-depth-notice")
+        );
+    }
+
+    #[tokio::test]
+    async fn archive_nested_layers_keep_security_and_budget() {
+        let dir = archive_fixture();
+        let app = app(state(dir.path(), false, 0, 0));
+
+        // Every layer keeps the 100 MB single-entry budget.
+        let (status, _, body) = call(app.clone(), Method::GET, "/nested-budget.zip/big.tar/").await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("无法预览"), "{html}");
+        assert!(html.contains("100 MB"), "{html}");
+
+        // Traversal inside a nested archive is rejected; the outer archive
+        // itself still previews.
+        let (status, _, body) =
+            call(app.clone(), Method::GET, "/evil-nested.zip/inner-evil.zip/").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(String::from_utf8(body).unwrap().contains("越界路径"));
+        let (status, _, body) = call(app.clone(), Method::GET, "/evil-nested.zip/").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8(body).unwrap().contains("inner-evil.zip"));
+
+        // Skip/symlink policy applies per layer and the notice aggregates.
+        let (status, _, body) = call(app.clone(), Method::GET, "/nested-links.zip/").await;
+        assert_eq!(status, StatusCode::OK);
+        let outer = String::from_utf8(body).unwrap();
+        assert!(
+            outer.contains("已跳过 1 个不支持的链接或设备条目（软链接 1）"),
+            "{outer}"
+        );
+        let (status, _, body) = call(
+            app.clone(),
+            Method::GET,
+            "/nested-links.zip/inner-links.zip/",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let inner = String::from_utf8(body).unwrap();
+        assert!(
+            inner.contains("已跳过 3 个不支持的链接或设备条目（软链接 2、设备/FIFO 1）"),
+            "{inner}"
+        );
+        for uri in [
+            "/nested-links.zip/outer-link",
+            "/nested-links.zip/inner-links.zip/leak",
+            "/nested-links.zip/inner-links.zip/pipe",
+        ] {
+            let (status, _, _) = call(app.clone(), Method::GET, uri).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        }
+        let (status, _, body) = call(
+            app.clone(),
+            Method::GET,
+            "/nested-links.zip/inner-links.zip/ok.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            String::from_utf8(body)
+                .unwrap()
+                .contains("Safe inner entry")
+        );
+
+        // `..` anywhere in or after a nested archive is rejected.
+        for uri in [
+            "/nested.zip/inner.zip/../outer.md",
+            "/nested.zip/inner.zip/docs/../../note.md",
+            "/nested.zip/inner.zip/%2e%2e/outer.md",
+            "/nested.zip/../sample.zip/",
+        ] {
+            let (status, _, _) = call(app.clone(), Method::GET, uri).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn archive_nested_layers_keep_trust_and_safe_modes() {
+        let dir = archive_fixture();
+        let untrusted_app = app(state_untrusted(dir.path(), false, 0, 0));
+        let (status, _, body) = call(
+            untrusted_app.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/note.md",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("仍要打开"), "{html}");
+        let start = html.find("?open=").unwrap() + "?open=".len();
+        let end = html[start..].find('"').unwrap() + start;
+        let token = &html[start..end];
+        let (status, _, body) = call(
+            untrusted_app,
+            Method::GET,
+            &format!("/nested.zip/inner.zip/note.md?open={token}"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(String::from_utf8(body).unwrap().contains("Inner note"));
+
+        let html_state = state_untrusted(dir.path(), false, 0, 0).with_html_port(Some(8001));
+        let html_app = app(html_state.clone());
+        let static_app = app_static(html_state);
+        let (status, headers, _) =
+            call(html_app, Method::GET, "/nested.zip/inner.zip/page.html").await;
+        assert_eq!(status, StatusCode::FOUND);
+        assert_eq!(
+            headers.get(header::LOCATION).unwrap().to_str().unwrap(),
+            "http://127.0.0.1:8001/nested.zip/inner.zip/page.html"
+        );
+        let (status, headers, body) = call(
+            static_app.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/page.html",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("text/html")
+        );
+        assert!(
+            String::from_utf8(body)
+                .unwrap()
+                .contains("<h1>Nested HTML</h1>")
+        );
+        let (status, headers, body) = call(
+            static_app.clone(),
+            Method::GET,
+            "/nested.zip/inner.zip/style.css",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("text/css")
+        );
+        assert_eq!(String::from_utf8(body).unwrap(), "body { color: blue; }\n");
+        let (status, _, _) = call(static_app.clone(), Method::GET, "/nested.zip/inner.zip/").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _, body) = call(static_app, Method::GET, "/nested.zip/inner.zip").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.starts_with(b"PK"), "static mirror of nested container");
+
+        let safe = app(state(dir.path(), true, 0, 0));
+        for uri in [
+            "/nested.zip/",
+            "/nested.zip/inner.zip",
+            "/nested.zip/inner.zip/note.md",
+            "/nested.zip/inner.zip/pic.png",
+        ] {
+            let (status, _, _) = call(safe.clone(), Method::GET, uri).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        }
     }
 
     #[tokio::test]
@@ -5535,8 +6111,9 @@ mod tests {
             )
             .unwrap();
         }
-        let first = search_files(dir.path(), "needle", 0, false, None, 0, true);
-        assert_eq!(first.groups.len(), SEARCH_MAX_GROUPS);
+        let limits = SearchLimits::default();
+        let first = search_files(dir.path(), "needle", 0, false, None, 0, true, limits);
+        assert_eq!(first.groups.len(), limits.max_groups);
         assert!(first.more, "first batch should stop at the group limit");
         assert!(first.next_cursor > 0);
         let second = search_files(
@@ -5547,10 +6124,40 @@ mod tests {
             None,
             first.next_cursor,
             true,
+            limits,
         );
         assert_eq!(second.groups.len(), 5);
         assert!(!second.more, "second batch should reach the end");
         assert_eq!(first.groups.len() + second.groups.len(), 45);
+    }
+
+    #[tokio::test]
+    async fn configured_search_limits_bound_groups_hits_and_per_file() {
+        let dir = tempfile::tempdir().unwrap();
+        for index in 0..10 {
+            std::fs::write(
+                dir.path().join(format!("doc-{index:02}.md")),
+                "needle one\nneedle two\nneedle three\n",
+            )
+            .unwrap();
+        }
+        let search = SearchLimits {
+            max_groups: 3,
+            max_hits: 5,
+            hits_per_file: 2,
+            ..SearchLimits::default()
+        };
+        let app = app(state(dir.path(), false, 0, 0).with_limits(Limits {
+            search,
+            ..Default::default()
+        }));
+        let (status, _, body) = call(app, Method::GET, "/search?__mirador=search&q=needle").await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("data-search-more=\"1\""), "{html}");
+        assert!(html.contains("data-search-truncated=\"1\""), "{html}");
+        assert!(html.contains("已显示 3 个文件"), "{html}");
+        assert!(html.contains("已显示 5 条结果"), "{html}");
     }
 
     #[tokio::test]
@@ -6104,23 +6711,10 @@ mod tests {
                     "doc.md",
                     "big.zip".to_string(),
                     temp_path,
-                    MAX_ZIP_TEMP_BYTES + 1
+                    state.limits.folder_zip.max_bytes + 1
                 )
                 .is_none()
         );
-    }
-
-    #[tokio::test]
-    async fn archive_nested_directories_have_no_folder_zip() {
-        let dir = archive_fixture();
-        let app = app(state(dir.path(), false, 0, 0));
-        for uri in ["/sample.zip/", "/sample.zip/docs/"] {
-            let (status, _, body) = call(app.clone(), Method::GET, uri).await;
-            assert_eq!(status, StatusCode::OK);
-            let html = String::from_utf8(body).unwrap();
-            assert!(!html.contains("data-zip"), "{uri}: {html}");
-            assert!(!html.contains("download=zip"), "{uri}: {html}");
-        }
     }
 
     #[test]
@@ -6241,6 +6835,128 @@ mod tests {
     }
 
     #[test]
+    fn resource_limit_form_fields_parse_default_and_validate() {
+        let dir = fixture();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let mut form = HashMap::new();
+        form.insert("host".to_string(), "127.0.0.1".to_string());
+        form.insert("port".to_string(), "8080".to_string());
+        form.insert("port_tries".to_string(), "0".to_string());
+        form.insert("root".to_string(), root.to_string_lossy().to_string());
+        form.insert("max_preview".to_string(), "20M".to_string());
+        form.insert("export_max_bytes".to_string(), "50M".to_string());
+        form.insert("export_max_pages".to_string(), "200".to_string());
+        form.insert("export_max_depth".to_string(), "16".to_string());
+
+        // Older/partial forms without the resource limits still parse with
+        // the built-in defaults (#207).
+        let defaults = settings_from_form(&form).expect("missing limits use defaults");
+        assert_eq!(defaults.search_max_groups, Some(40));
+        assert_eq!(defaults.limits().unwrap(), Limits::default());
+
+        form.insert("archive_max_bytes".to_string(), "150M".to_string());
+        form.insert("archive_max_entries".to_string(), "1234".to_string());
+        form.insert("search_scan_files".to_string(), "1800".to_string());
+        form.insert("search_scan_time_ms".to_string(), "900".to_string());
+        form.insert("folder_zip_max_bytes".to_string(), "128M".to_string());
+        form.insert("format_max_output_bytes".to_string(), "16M".to_string());
+        form.insert("format_max_concurrency".to_string(), "3".to_string());
+        let stored = settings_from_form(&form).expect("valid resource limits");
+        let limits = stored.limits().unwrap();
+        assert_eq!(limits.archive.max_bytes, 150 * 1024 * 1024);
+        assert_eq!(limits.archive.max_entries, 1234);
+        assert_eq!(limits.search.scan_files, 1800);
+        assert_eq!(limits.search.scan_time_ms, 900);
+        assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
+        assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
+        assert_eq!(limits.format.max_concurrency, 3);
+
+        form.insert("archive_max_bytes".to_string(), "0".to_string());
+        let error = settings_from_form(&form).expect_err("zero archive limit rejected");
+        assert!(error.contains("压缩包最大体积上限必须大于 0"), "{error}");
+        form.insert("archive_max_bytes".to_string(), "150M".to_string());
+        form.insert("format_max_concurrency".to_string(), "17".to_string());
+        let error = settings_from_form(&form).expect_err("out-of-range concurrency rejected");
+        assert!(error.contains("格式化并发数不能超过 16"), "{error}");
+    }
+
+    #[test]
+    fn override_display_marks_cli_resource_limits_against_defaults() {
+        let stored = StoredSettings::default();
+        let mut cli = Cli::try_parse_from([
+            "mirador",
+            "--search-max-groups",
+            "7",
+            "--archive-max-bytes",
+            "10M",
+            "--format-max-concurrency",
+            "4",
+        ])
+        .unwrap();
+        cli.search_max_groups = 7;
+        let effective = EffectiveSettings::from_cli(&cli, Path::new("/srv/site"));
+        let overrides = build_override_displays(
+            &explicit(&[
+                "search_max_groups",
+                "archive_max_bytes",
+                "format_max_concurrency",
+                "search_max_hits",
+            ]),
+            &stored,
+            &effective,
+            false,
+            0,
+            (None, None),
+            Some("/srv/site"),
+        );
+        assert_eq!(
+            overrides
+                .iter()
+                .map(|entry| entry.field)
+                .collect::<Vec<_>>(),
+            [
+                "archive_max_bytes",
+                "search_max_groups",
+                "format_max_concurrency"
+            ]
+        );
+        let find = |field: &str| overrides.iter().find(|entry| entry.field == field).unwrap();
+        assert_eq!(find("search_max_groups").baseline, "默认值：40");
+        assert_eq!(find("archive_max_bytes").baseline, "默认值：200M");
+        assert_eq!(find("format_max_concurrency").baseline, "默认值：2");
+    }
+
+    #[test]
+    fn configured_folder_zip_limit_is_enforced_by_tokens() {
+        let dir = fixture();
+        let state = AppState::new(
+            std::fs::canonicalize(dir.path()).unwrap(),
+            false,
+            false,
+            0,
+            TrustState::new(true, 0),
+        )
+        .with_limits(Limits {
+            folder_zip: crate::limits::FolderZipLimits { max_bytes: 4 },
+            ..Default::default()
+        });
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let temp_path = file.into_temp_path();
+        assert!(
+            state
+                .store_zip_token("doc.md", "ok.zip".to_string(), temp_path, 4)
+                .is_some()
+        );
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let temp_path = file.into_temp_path();
+        assert!(
+            state
+                .store_zip_token("doc.md", "big.zip".to_string(), temp_path, 5)
+                .is_none()
+        );
+    }
+
+    #[test]
     fn managed_tls_cleanup_removes_only_profile_files() {
         let dir = fixture();
         let tls_dir = dir.path().join("tls");
@@ -6332,5 +7048,57 @@ mod tests {
             .find(|entry| entry.field == "root")
             .unwrap();
         assert_eq!(root.baseline, "默认值：/srv/elsewhere");
+    }
+
+    #[test]
+    fn archive_max_depth_form_and_override_display() {
+        let mut form = HashMap::new();
+        form.insert("host".to_string(), "127.0.0.1".to_string());
+        form.insert("port".to_string(), "8080".to_string());
+        form.insert("port_tries".to_string(), "0".to_string());
+        let dir = fixture();
+        form.insert(
+            "root".to_string(),
+            std::fs::canonicalize(dir.path())
+                .unwrap()
+                .to_string_lossy()
+                .to_string(),
+        );
+        form.insert("max_preview_value".to_string(), "20".to_string());
+        form.insert("max_preview_unit".to_string(), "m".to_string());
+        form.insert("export_max_bytes_value".to_string(), "0".to_string());
+        form.insert("export_max_bytes_unit".to_string(), "G".to_string());
+        form.insert("export_max_pages".to_string(), "200".to_string());
+        form.insert("export_max_depth".to_string(), "16".to_string());
+        form.insert("archive_max_depth".to_string(), "3".to_string());
+        let stored = settings_from_form(&form).expect("valid archive depth");
+        assert_eq!(stored.archive_max_depth, Some(3));
+        for bad in ["0", "6", "", "abc", "-1"] {
+            form.insert("archive_max_depth".to_string(), bad.to_string());
+            let error = settings_from_form(&form).expect_err("invalid archive depth");
+            assert!(error.contains("1–5"), "{bad:?}: {error}");
+        }
+        // A payload from an older form omits the field: keep the default.
+        form.remove("archive_max_depth");
+        let stored = settings_from_form(&form).expect("missing archive depth defaults");
+        assert_eq!(stored.archive_max_depth, Some(2));
+
+        let cli = Cli::try_parse_from(["mirador", "--archive-max-depth", "3"]).unwrap();
+        assert_eq!(cli.archive_max_depth, 3);
+        let effective = EffectiveSettings::from_cli(&cli, Path::new("/srv/site"));
+        let overrides = build_override_displays(
+            &explicit(&["archive_max_depth"]),
+            &StoredSettings::default(),
+            &effective,
+            false,
+            0,
+            (None, None),
+            Some("/srv/site"),
+        );
+        let entry = overrides
+            .iter()
+            .find(|entry| entry.field == "archive_max_depth")
+            .expect("archive depth override display");
+        assert_eq!(entry.baseline, "默认值：2");
     }
 }

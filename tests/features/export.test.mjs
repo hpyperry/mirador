@@ -119,12 +119,13 @@ export default async function run(check) {
     await page.evaluate(`(() => {
       window.__progressLog = [];
       const record = () => {
-        const bar = document.querySelector('.export-progress');
-        if (!bar) return;
+        const root = document.querySelector('.loading-overlay[data-dock="bottom"]');
+        if (!root) return;
+        const bar = root.querySelector('.loading-progress');
         const state = {
-          text: bar.querySelector('.export-progress-label')?.textContent || '',
-          now: bar.getAttribute('aria-valuenow'),
-          indeterminate: bar.classList.contains('is-indeterminate'),
+          text: root.querySelector('.loading-message')?.textContent || '',
+          now: bar?.getAttribute('aria-valuenow') ?? null,
+          indeterminate: bar?.classList.contains('is-indeterminate') || false,
         };
         const last = window.__progressLog[window.__progressLog.length - 1];
         if (!last || last.text !== state.text || last.now !== state.now || last.indeterminate !== state.indeterminate) {
@@ -296,7 +297,7 @@ export default async function run(check) {
         feedbackRestored = await warnPage.waitFor(`(() => { const b = document.getElementById('export-confirm-copy'); return b?.dataset.copyState === 'idle' && b.querySelector('.icon')?.dataset.icon === 'content_copy' && b.querySelector('.copy-label')?.textContent === '复制反馈信息' && b.getAttribute('aria-label') === '复制反馈信息'; })()`, 4500);
       }
       const capturesBefore = await warnPage.evaluate(`window.__captures.length`);
-      const progressHidden = await warnPage.evaluate(`document.querySelector('.export-progress') === null`);
+      const progressHidden = await warnPage.evaluate(`document.querySelector('.loading-overlay') === null`);
       const focused = await warnPage.evaluate(`document.activeElement?.id`);
       if (decision === 'escape') {
         await warnPage.evaluate(`document.getElementById('export-confirm-cancel')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
@@ -477,13 +478,14 @@ export default async function run(check) {
     await warnPage.waitFor(`document.getElementById('export-menu')?.hidden === false`, 1000);
     await warnPage.evaluate(`document.getElementById('export-offline').click()`);
     check.eq('offline export shows indeterminate progress while server builds', await warnPage.waitFor(`(() => {
-      const bar = document.querySelector('.export-progress');
-      const label = bar?.querySelector('.export-progress-label')?.textContent || '';
-      return Boolean(bar && bar.classList.contains('is-indeterminate') && label.includes('生成离线包') && bar.getAttribute('aria-valuenow') === null);
+      const root = document.querySelector('.loading-overlay[data-dock="bottom"]');
+      const bar = root?.querySelector('.loading-progress');
+      const label = root?.querySelector('.loading-message')?.textContent || '';
+      return Boolean(root && bar && bar.classList.contains('is-indeterminate') && label.includes('生成离线包') && bar.getAttribute('aria-valuenow') === null);
     })()`, 2000), true);
-    check.eq('offline indeterminate bar is animated', await warnPage.evaluate(`getComputedStyle(document.querySelector('.export-progress.is-indeterminate .export-progress-fill')).animationName`) !== 'none', true);
+    check.eq('offline indeterminate bar is animated', await warnPage.evaluate(`getComputedStyle(document.querySelector('.loading-progress.is-indeterminate .loading-progress-fill')).animationName`) !== 'none', true);
     await warnPage.evaluate(`window.fetch = window.__realFetch; window.__releaseOffline?.();`);
-    check.eq('offline export completes after indeterminate phase', await warnPage.waitFor(`Boolean(window.__offlineHref?.includes('token=')) && document.querySelector('.export-progress') === null`, 3000), true);
+    check.eq('offline export completes after indeterminate phase', await warnPage.waitFor(`Boolean(window.__offlineHref?.includes('token=')) && document.querySelector('.loading-overlay') === null`, 3000), true);
     await warnPage.close();
 
     // F-119: offline package contains generated HTML with selected palette/theme.
@@ -518,6 +520,113 @@ export default async function run(check) {
         check.eq('offline package copy returns to idle after delay', await offlinePage.waitFor(`(() => { const b = document.querySelector('.copy-btn'); return b?.dataset.copyState === 'idle' && b.querySelector('svg rect') !== null && b.querySelector('.copy-label')?.textContent === '复制' && b.getAttribute('aria-label') === '复制代码'; })()`, 4500), true);
       } finally {
         await offlinePage.close();
+      }
+    }
+
+    // #204A: the standalone HTML export skips every app.css @media print rule
+    // (collectExportCss), so its own extra @media print must carry the table
+    // fixed-layout + anywhere fallback. The offline package embeds app.css and
+    // must keep the same fallback. Verify both at file:// print media.
+    const tableMetrics = (target) => target.evaluate(`(() => {
+      const table = document.querySelector('.markdown-body table');
+      const scroll = table?.closest('.table-scroll');
+      const wrap = table?.closest('.markdown-body');
+      if (!table || !scroll || !wrap) return null;
+      const wr = wrap.getBoundingClientRect();
+      const tr = table.getBoundingClientRect();
+      const cells = Array.from(table.querySelectorAll('th, td'));
+      const ths = Array.from(table.querySelectorAll('thead th'));
+      const firstRow = Array.from(table.querySelectorAll('tbody tr:first-child td'));
+      return {
+        tableLayout: getComputedStyle(table).tableLayout,
+        overflowX: getComputedStyle(scroll).overflowX,
+        docOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        contentLeft: Math.round(wr.left),
+        contentWidth: Math.round(wr.width),
+        tableFits: tr.left >= wr.left - 1 && tr.right <= wr.right + 1,
+        cellsFit: cells.every((cell) => cell.scrollWidth <= cell.clientWidth + 1 && cell.getBoundingClientRect().right <= wr.right + 1),
+        thNormalWrap: ths.every((th) => getComputedStyle(th).whiteSpace === 'normal' && getComputedStyle(th).overflowWrap === 'anywhere'),
+        cellsAnywhere: cells.every((cell) => getComputedStyle(cell).overflowWrap === 'anywhere' && getComputedStyle(cell).wordBreak === 'break-word' && getComputedStyle(cell).minWidth === '0px'),
+        urlWrapped: firstRow[4].getBoundingClientRect().height > 60,
+      };
+    })()`);
+    const tablePage = await browser.openPage();
+    try {
+      await tablePage.setViewport(1440, 900);
+      await tablePage.goto(`${server.url}/jdbc-table.md`);
+      await tablePage.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 4000);
+      await installCapture(tablePage);
+      await tablePage.evaluate(`document.getElementById('export-html').click()`);
+      await tablePage.waitFor(`document.getElementById('export-menu')?.hidden === false`, 1000);
+      await tablePage.evaluate(`document.getElementById('export-single').click()`);
+      const tableStandalone = await waitCapture(tablePage, 10000);
+      const tableHtml = tableStandalone?.text || '';
+      check.eq('wide table single html export completes', Boolean(tableStandalone && tableStandalone.name.endsWith('.html') && tableStandalone.type.includes('text/html')), true);
+      check.includes('single html extra print carries table fixed layout', tableHtml, 'table-layout: fixed !important');
+      check.includes('single html extra print carries table anywhere wrapping', tableHtml, 'overflow-wrap: anywhere !important');
+      check.includes('single html extra print keeps table cells able to shrink', tableHtml, 'min-width: 0 !important');
+      const tableExportPath = join(tempDir, 'jdbc-table-export.html');
+      await writeFile(tableExportPath, tableHtml);
+      await tablePage.goto(`file://${tableExportPath}`);
+      const exportScreen = await tablePage.evaluate(`(() => {
+        const scroll = document.querySelector('.table-scroll');
+        const table = scroll?.querySelector('table');
+        const singleLine = (el) => { const range = document.createRange(); range.selectNodeContents(el); return new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0.5).map((r) => Math.round(r.top))).size === 1; };
+        const ths = Array.from(table?.querySelectorAll('thead th') || []);
+        return {
+          scrollable: Boolean(scroll && scroll.scrollWidth > scroll.clientWidth + 1),
+          overflowX: scroll ? getComputedStyle(scroll).overflowX : '',
+          shortHeadersSingle: ths.slice(0, 4).every((th) => singleLine(th) && getComputedStyle(th).whiteSpace === 'nowrap'),
+          docOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        };
+      })()`);
+      check.eq('exported html screen keeps the wide table inside table-scroll', exportScreen.scrollable && exportScreen.overflowX === 'auto' && exportScreen.shortHeadersSingle && exportScreen.docOverflow, true);
+      await tablePage.setViewport(688, 1000);
+      await tablePage.send('Emulation.setEmulatedMedia', { media: 'print' });
+      await tablePage.goto(`file://${tableExportPath}`);
+      const exportPrint = await tableMetrics(tablePage);
+      check.eq('exported html print: JDBC table uses fixed layout', exportPrint?.tableLayout, 'fixed');
+      check.eq('exported html print: table fills the printable content box without clipping cells', exportPrint.tableFits && exportPrint.cellsFit && exportPrint.docOverflow && exportPrint.contentWidth >= 680, true);
+      check.eq('exported html print: fixed table relaxes wrapping to anywhere', exportPrint.thNormalWrap && exportPrint.cellsAnywhere, true);
+      check.eq('exported html print: long JDBC URL wraps inside its column instead of clipping', exportPrint.urlWrapped, true);
+      check.eq('exported html print: table-scroll overflow becomes visible', exportPrint.overflowX, 'visible');
+      const exportPdf = await tablePage.send('Page.printToPDF', { printBackground: true, preferCSSPageSize: true });
+      const exportPdfBytes = Buffer.from(exportPdf.data, 'base64');
+      check.eq('exported html print produces a PDF', exportPdfBytes.subarray(0, 5).toString() === '%PDF-' && exportPdfBytes.length > 5000, true);
+      await tablePage.send('Emulation.setEmulatedMedia', { media: 'screen' });
+    } finally {
+      await tablePage.close();
+    }
+
+    const tableOfflinePrepare = await fetchText(`${server.url}/jdbc-table.md?__mirador=offline&prepare=1`, { headers: { Accept: 'application/json' } });
+    let tableOfflineData = null;
+    try { tableOfflineData = JSON.parse(tableOfflinePrepare.text); } catch { /* not json */ }
+    check.eq('offline package prepare for wide table returns token', Boolean(tableOfflineData?.token), true);
+    if (tableOfflineData?.token) {
+      const tableZipResponse = await fetch(`${server.url}/jdbc-table.md?__mirador=offline&token=${encodeURIComponent(tableOfflineData.token)}`);
+      const tableZipPath = join(tempDir, 'jdbc-table-offline.zip');
+      await writeFile(tableZipPath, Buffer.from(await tableZipResponse.arrayBuffer()));
+      const offlineCss = readZipEntry(tableZipPath, '_mirador/offline.css').replace(/\s+/g, '');
+      check.includes('offline package print css keeps table fixed layout', offlineCss, 'table-layout:fixed!important');
+      check.includes('offline package print css keeps anywhere wrapping', offlineCss, 'overflow-wrap:anywhere!important');
+      const tableOfflineDir = join(tempDir, 'jdbc-table-offline');
+      spawnSync('unzip', ['-q', tableZipPath, '-d', tableOfflineDir]);
+      const offlineTablePage = await browser.openPage();
+      try {
+        await offlineTablePage.setViewport(688, 1000);
+        await offlineTablePage.send('Emulation.setEmulatedMedia', { media: 'print' });
+        await offlineTablePage.goto(`file://${join(tableOfflineDir, 'index.html')}`);
+        const offlinePrint = await tableMetrics(offlineTablePage);
+        check.eq('offline package print: JDBC table uses fixed layout', offlinePrint?.tableLayout, 'fixed');
+        check.eq('offline package print: table fills the printable content box without clipping cells', offlinePrint.tableFits && offlinePrint.cellsFit && offlinePrint.docOverflow && offlinePrint.contentWidth >= 680, true);
+        check.eq('offline package print: fixed table relaxes wrapping to anywhere', offlinePrint.thNormalWrap && offlinePrint.cellsAnywhere, true);
+        check.eq('offline package print: long JDBC URL wraps inside its column instead of clipping', offlinePrint.urlWrapped, true);
+        check.eq('offline package print: table-scroll overflow becomes visible', offlinePrint.overflowX, 'visible');
+        const offlinePdf = await offlineTablePage.send('Page.printToPDF', { printBackground: true, preferCSSPageSize: true });
+        const offlinePdfBytes = Buffer.from(offlinePdf.data, 'base64');
+        check.eq('offline package print produces a PDF', offlinePdfBytes.subarray(0, 5).toString() === '%PDF-' && offlinePdfBytes.length > 5000, true);
+      } finally {
+        await offlineTablePage.close();
       }
     }
 

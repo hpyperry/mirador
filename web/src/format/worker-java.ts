@@ -1,9 +1,14 @@
 /**
  * Java Prettier worker: pinned prettier-plugin-java + tree-sitter WASM.
  * Kept in its own worker bundle so Java plugin upgrades cannot affect the core
- * Prettier worker or other language adapters.
+ * Prettier worker or other language adapters. Like the core worker, every
+ * candidate must pass the shared content-preservation gate; otherwise we keep
+ * the original content and only apply conservative whitespace layout.
  */
 import * as prettier from 'prettier/standalone';
+import { preservesContent } from './content';
+import { conservativeFormat } from './conservative';
+import { prettierOptionCandidates } from './prettier-options';
 import { runFormatWorker } from './worker-runtime';
 
 function pluginOf(module: unknown): object {
@@ -34,12 +39,21 @@ async function javaPlugin(): Promise<object> {
 
 runFormatWorker(async (code, parser) => {
   const plugins: any[] = [await javaPlugin()];
-  return prettier.format(code, {
-    parser,
-    plugins,
-    printWidth: 100,
-    tabWidth: 2,
-    useTabs: false,
-    endOfLine: 'lf',
-  } as never);
+  let formatted = false;
+  for (const options of prettierOptionCandidates(code, parser)) {
+    let candidate: string;
+    try {
+      candidate = await prettier.format(code, {
+        ...options,
+        parser,
+        plugins,
+      } as never);
+    } catch {
+      continue;
+    }
+    formatted = true;
+    if (preservesContent(code, candidate, parser)) return candidate;
+  }
+  if (!formatted) throw new Error('prettier could not format this source');
+  return conservativeFormat(code, parser);
 });

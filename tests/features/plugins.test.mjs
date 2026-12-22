@@ -10,15 +10,15 @@ async function writeExecutable(path, script) {
 
 export default async function run(check) {
   const binDir = await mkdtemp(join(tmpdir(), 'mirador-fakebin-'));
-  await writeExecutable(join(binDir, 'rustfmt'), `printf '// system formatted\\n'\ncat`);
-  await writeExecutable(join(binDir, 'fakefmt'), `printf '// plugin formatted\\n'\ncat`);
+  await writeExecutable(join(binDir, 'rustfmt'), `printf '\\n\\n'\ncat`);
+  await writeExecutable(join(binDir, 'fakefmt'), `printf ' '\ncat`);
   await writeExecutable(join(binDir, 'badfmt'), `cat >/dev/null\nprintf 'formatter exploded' >&2\nexit 2`);
   const env = { PATH: `${binDir}:${process.env.PATH || ''}` };
   const priorityBin = await mkdtemp(join(tmpdir(), 'mirador-prioritybin-'));
-  await writeExecutable(join(priorityBin, 'biome'), `printf '// biome formatted\\n'\n/bin/cat`);
+  await writeExecutable(join(priorityBin, 'biome'), `printf '  '\n/bin/cat`);
   const customBinDir = await mkdtemp(join(tmpdir(), 'mirador-custombin-'));
   const customBiome = join(customBinDir, 'custom-biome');
-  await writeExecutable(customBiome, `printf '// configured biome formatted\\n'\n/bin/cat`);
+  await writeExecutable(customBiome, `printf '\\n'\n/bin/cat`);
   const emptyBinDir = await mkdtemp(join(tmpdir(), 'mirador-emptybin-'));
   const failBiomeDir = await mkdtemp(join(tmpdir(), 'mirador-failbiome-'));
   await writeExecutable(join(failBiomeDir, 'biome'), `/bin/cat >/dev/null\nprintf 'biome exploded' >&2\nexit 2`);
@@ -46,7 +46,7 @@ timeout_ms = 5000
         await writeFile(join(dir, 'broken.toml'), 'not = [valid');
         await writeFile(join(dir, 'missing.toml'), manifest('missing', 'Missing Tool', 'missing', 'definitely-not-a-real-formatter-xyz'));
         await mkdir(join(dir, 'bin'), { recursive: true });
-        await writeExecutable(join(dir, 'bin', 'relfmt'), `printf '// relative plugin formatted\\n'\ncat`);
+        await writeExecutable(join(dir, 'bin', 'relfmt'), `printf '\\t'\ncat`);
         await writeFile(join(dir, 'relfmt.toml'), manifest('relfmt', 'Relative Formatter', 'rel', 'bin/relfmt'));
       },
     });
@@ -85,7 +85,7 @@ timeout_ms = 5000
     })()`), true);
     check.eq('formatter capabilities live in info tooltip not visible body', await page.evaluate(`document.querySelectorAll('.plugin-card.fmt-card .plugin-desc').length === 0 && document.querySelectorAll('.plugin-card.fmt-card .fmt-card-title .fmt-card-info[data-tip]').length > 0`), true);
     check.eq('settings renders plugin switch checked', await page.evaluate(`document.querySelector('input[name="plugin:format-prettier"]')?.checked === true`), true);
-    check.eq('settings sections are collapsible details', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure').length`), 5);
+    check.eq('settings sections are collapsible details', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure').length`), 6);
     check.eq('settings sections start collapsed', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure[open]').length`), 0);
     check.eq('settings summaries omit question help icons', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure > summary .settings-help[data-tip]').length`), 0);
     await page.evaluate(`document.querySelector('#settings-plugins > summary').click()`);
@@ -179,19 +179,19 @@ timeout_ms = 5000
     check.eq('system tool adds format button', await page.evaluate(`document.getElementById('format-toggle') !== null`), true);
     check.eq('system provider attrs exposed', await page.evaluate(`(() => { const s = document.querySelector('.source-wrap'); return s?.dataset.formatEngine === 'system' && s?.dataset.formatProvider === 'system-rustfmt'; })()`), true);
     await page.evaluate(`document.getElementById('format-toggle').click()`);
-    check.eq('system formatter formats via server endpoint', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('// system formatted')`, 5000), true);
+    check.eq('system formatter formats via server endpoint', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.startsWith('\\n\\nfn main(){println!("hi");}')`, 5000), true);
     await page.evaluate(`document.getElementById('format-toggle').click()`);
     check.eq('system format toggle restores original', await page.evaluate(`document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap:not([hidden]) code')?.textContent.includes('fn main')`), true);
 
     await page.goto(`${server.url}/demo.fake`);
     check.eq('manifest plugin adds format button', await page.evaluate(`document.querySelector('.source-wrap')?.dataset.formatProvider === 'plugin-fakefmt'`), true);
     await page.evaluate(`document.getElementById('format-toggle').click()`);
-    check.eq('manifest plugin formatter executes', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('// plugin formatted')`, 5000), true);
+    check.eq('manifest plugin formatter executes', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.startsWith(' function demo(){return 1}')`, 5000), true);
 
     await page.goto(`${server.url}/demo.rel`);
     check.eq('relative manifest plugin adds format button', await page.evaluate(`document.querySelector('.source-wrap')?.dataset.formatProvider === 'plugin-relfmt'`), true);
     await page.evaluate(`document.getElementById('format-toggle').click()`);
-    check.eq('relative manifest plugin executes from plugin dir', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('// relative plugin formatted')`, 5000), true);
+    check.eq('relative manifest plugin executes from plugin dir', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.startsWith('\\tvalue:1')`, 5000), true);
 
     await page.goto(`${server.url}/demo.bad`);
     const failed = await fetch(`${server.url}/_format?__mirador=format`, {
@@ -329,7 +329,7 @@ core-fs = false
       check.eq('path probe outranks built-in prettier', await page3.evaluate(`document.querySelector('.source-wrap')?.dataset.formatProvider`), 'system-biome-json');
       check.eq('path probe uses server engine', await page3.evaluate(`document.querySelector('.source-wrap')?.dataset.formatEngine`), 'system');
       await page3.evaluate(`document.getElementById('format-toggle').click()`);
-      check.eq('path probe formatter executes', await page3.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('// biome formatted')`, 5000), true);
+      check.eq('path probe formatter executes', await page3.waitFor(`document.querySelector('.source-format-view code')?.textContent.startsWith('  {"name":"mirador","items":[1,2,3]}')`, 5000), true);
       await page3.close();
     } finally {
       await priorityServer.stop();
@@ -376,7 +376,7 @@ core-fs = false
       await page4.goto(`${configuredServer.url}/data.json`);
       check.eq('configured path outranks PATH probe', await page4.evaluate(`document.querySelector('.source-wrap')?.dataset.formatProvider`), 'system-biome-json');
       await page4.evaluate(`document.getElementById('format-toggle').click()`);
-      check.eq('configured path formatter executes instead of PATH', await page4.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('// configured biome formatted')`, 5000), true);
+      check.eq('configured path formatter executes instead of PATH', await page4.waitFor(`document.querySelector('.source-format-view code')?.textContent.startsWith('\\n{"name":"mirador","items":[1,2,3]}')`, 5000), true);
       await page4.goto(newSettingsLink(configuredServer));
       check.eq('settings reloads saved formatter path', await page4.waitFor(`document.querySelector('input[name="formatter_path_biome"]')?.value === ${JSON.stringify(customBiome)}`, 3000), true);
       check.eq('configured formatter shows effective state and path', await page4.evaluate(`(() => {
@@ -402,7 +402,7 @@ core-fs = false
       await page5.goto(`${fallbackPathServer.url}/data.json`);
       check.eq('missing configured path falls back to PATH tool', await page5.evaluate(`document.querySelector('.source-wrap')?.dataset.formatProvider`), 'system-biome-json');
       await page5.evaluate(`document.getElementById('format-toggle').click()`);
-      check.eq('PATH fallback formatter executes', await page5.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('// biome formatted')`, 5000), true);
+      check.eq('PATH fallback formatter executes', await page5.waitFor(`document.querySelector('.source-format-view code')?.textContent.startsWith('  {"name":"mirador","items":[1,2,3]}')`, 5000), true);
       await page5.close();
     } finally {
       await fallbackPathServer.stop();
@@ -445,6 +445,27 @@ core-fs = false
       await page7.close();
     } finally {
       await fallbackChainServer.stop();
+    }
+
+    const rewriteBin = await mkdtemp(join(tmpdir(), 'mirador-rewritebin-'));
+    await writeExecutable(join(rewriteBin, 'biome'), `printf '// rewritten by biome\\n'\n/bin/cat`);
+    const rewriteServer = await startServer({
+      root: join(FIXTURES, 'plugins/root'),
+      mode: 'trusted',
+      env: { PATH: `${rewriteBin}:${process.env.PATH || ''}` },
+    });
+    try {
+      const pageGate = await browser.openPage();
+      await pageGate.goto(`${rewriteServer.url}/data.json`);
+      check.eq('content-changing system formatter is primary candidate', await pageGate.evaluate(`document.querySelector('.source-wrap')?.dataset.formatProvider`), 'system-biome-json');
+      await pageGate.evaluate(`document.getElementById('format-toggle').click()`);
+      check.eq('content-changing system candidate falls back to builtin formatter', await pageGate.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('"name": "mirador"')`, 8000), true);
+      check.eq('content-changing system output is never shown', await pageGate.evaluate(`!((document.querySelector('.source-format-view code')?.textContent || '').includes('// rewritten by biome'))`), true);
+      check.eq('content gate fallback shows no failure toast', await pageGate.evaluate(`document.getElementById('mirador-toast') === null`), true);
+      await pageGate.close();
+    } finally {
+      await rewriteServer.stop();
+      await rm(rewriteBin, { recursive: true, force: true });
     }
 
     const allFailServer = await startServer({

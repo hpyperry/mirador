@@ -37,3 +37,6 @@ env/
 /tmp-*
 /tests/*.log
 /tests/tmp-*
+
+# 本地测试用 Chrome for Testing（约 390MB，不入库；路径固定避免 /tmp 清理后重下）
+/.chrome-for-testing/

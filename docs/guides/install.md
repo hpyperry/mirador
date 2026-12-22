@@ -55,6 +55,7 @@ mirador --root docs --port 8000
 | `--export-max-bytes` | `50M` | 单文件 HTML 导出可内嵌资源总量上限；`0` 不限制 |
 | `--export-max-pages` | `200` | 单文件 HTML 导出最多内嵌链接文档篇数；`0` 不限制（配合链接文档内嵌） |
 | `--export-max-depth` | `16` | 单文件 HTML 导出链接递归最大层数（根文档为第 0 层）；`0` 不限制（配合链接文档内嵌） |
+| `--archive-max-depth` | `2` | 压缩包最大嵌套层数（最外层算第 1 层，默认 `2` = 支持一层嵌套）；取值 `1`–`5`；到达上限的嵌套压缩包按普通文件提供下载 |
 | `--no-search` | 关 | 关闭全文搜索 |
 | `--trust` / `--untrusted` | — | 本次运行强制信任/不信任（不写入配置） |
 | `--security-level` | 配置或 `0` | CSP 级别 0–3 |
@@ -88,7 +89,8 @@ mirador --root docs --port 8000
 profile 配置目录；多个实例可同时加载同一 profile，各自按启动快照运行。profile
 目录保存 `settings.toml`、`tls/` 与 `settings-link.toml`；没有配置文件时使用代码
 默认值加启动参数，首次在设置页保存才创建，临时实例首次保存必须填写 profile 名称，
-根目录在设置页只读。
+根目录在设置页可编辑并保存到 profile，只保存不切换当前运行根目录，重启后生效
+（更改根目录后 Trust/安全级别按新根目录既有 `trust.toml` 条目解析）。
 
 `--trust` / `--untrusted` 只影响本次运行，不写配置；`--security-level` 会写入当前
 根目录的全局 Trust 条目。

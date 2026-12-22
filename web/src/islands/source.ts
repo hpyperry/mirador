@@ -1,6 +1,9 @@
 import { hasExplicitLanguage, languageOf, showToast, whenHljsReady } from '../utils';
 import { formatInWorker, formatOnServer } from '../format';
+import { conservativeFormat } from '../format/conservative';
+import { preservesContent } from '../format/content';
 import { highlightInWorker } from '../worker-highlight';
+import { showLoading, type LoadingHandle } from '../ui/loading';
 
 const CHUNK_MARGIN = 1500;
 const LINE_HEIGHT = 21;
@@ -103,8 +106,13 @@ function highlightSmallSource(source: HTMLElement): void {
 
 function sourceText(source: HTMLElement): string {
   const chunks = source.querySelectorAll<HTMLElement>('.source-chunk .code code');
-  if (chunks.length) return Array.from(chunks).map((code) => code.textContent || '').join('');
-  return source.querySelector<HTMLElement>('.source .code code')?.textContent || '';
+  const text = chunks.length
+    ? Array.from(chunks).map((code) => code.textContent || '').join('')
+    : source.querySelector<HTMLElement>('.source .code code')?.textContent || '';
+  // 服务端渲染每个 split('\n') 片段后都追加了 '\n'（含末尾空段），所以 DOM 里的
+  // textContent 恒为「原文 + 一个换行」。格式化前去掉这个渲染换行，否则
+  // properties 末尾空行、YAML 块标量后的空行会被当作原文内容参与格式化。
+  return text.endsWith('\n') ? text.slice(0, -1) : text;
 }
 
 function highlightFormatted(code: HTMLElement): void {
@@ -289,7 +297,10 @@ function buildFormattedView(
   formatted: string,
   codeClass: string,
 ): { view: HTMLElement; cleanup: (() => void) | null } {
-  const lines = formatted.split('\n');
+  // Prettier 以单个结尾换行收尾；直接 split('\n') 会把它变成末尾多一行（行号、
+  // 分块与复制文本都不一致）。显示前只去掉这一个结尾换行。
+  const body = formatted.replace(/\r?\n$/, '');
+  const lines = body.split('\n');
   if (formatted.length > FORMAT_LARGE_CHARS || lines.length > FORMAT_LARGE_LINES) {
     return buildLargeFormattedView(source, lines, codeClass);
   }
@@ -314,7 +325,7 @@ function buildFormattedView(
   pre.className = 'code';
   const code = document.createElement('code');
   if (codeClass) code.className = codeClass;
-  code.textContent = formatted;
+  code.textContent = lines.join('\n');
   pre.appendChild(code);
   inner.appendChild(gutter);
   inner.appendChild(pre);
@@ -328,83 +339,6 @@ function formattingTimeout(chars: number, server: boolean): number {
   const base = server ? 8000 : 5000;
   const extra = Math.ceil(chars / (256 * 1024)) * 2000;
   return Math.min(30000, base + extra);
-}
-
-function showFormatOverlay(
-  source: HTMLElement,
-): { element: HTMLElement; cleanup: () => void } | null {
-  const main = document.querySelector<HTMLElement>('.main');
-  if (!main) return null;
-  const overlay = document.createElement('div');
-  overlay.className = 'source-loading-overlay';
-  overlay.setAttribute('role', 'status');
-  overlay.setAttribute('aria-label', '正在格式化');
-  const skeleton = document.createElement('div');
-  skeleton.className = 'source-skeleton';
-  const indents = [
-    0, 1, 2, 1, 0, 2, 3, 1, 2, 0, 1, 3,
-    2, 1, 0, 2, 1, 0,
-  ];
-  const tokens = [
-    [76, 124, 68],
-    [56, 168],
-    [104, 88, 80],
-    [48, 108, 136],
-    [132, 144],
-    [72, 92, 104],
-    [40, 184, 68],
-  ];
-  for (let i = 0; i < indents.length; i += 1) {
-    const row = document.createElement('div');
-    row.className = 'source-skeleton-row';
-    row.style.setProperty('--indent', String(indents[i]));
-    const widths = tokens[i % tokens.length];
-    for (const width of widths) {
-      const token = document.createElement('span');
-      token.className = 'source-skeleton-token';
-      token.style.setProperty('--w', `${width}px`);
-      row.appendChild(token);
-    }
-    skeleton.appendChild(row);
-  }
-  overlay.appendChild(skeleton);
-  main.appendChild(overlay);
-  const position = (): void => {
-    const mainRect = main.getBoundingClientRect();
-    const header = document.querySelector<HTMLElement>('.island-head');
-    const targetRect = source.getBoundingClientRect();
-    const headerBottom = header ? header.getBoundingClientRect().bottom : targetRect.top;
-    const visibleTop = Math.max(targetRect.top, headerBottom, 0);
-    const visibleBottom = Math.min(targetRect.bottom, window.innerHeight);
-    const visibleLeft = Math.max(targetRect.left, 0);
-    const visibleRight = Math.min(targetRect.right, window.innerWidth);
-    const gutter = source.querySelector<HTMLElement>('.source-chunk .gutter, .source .gutter');
-    const code = source.querySelector<HTMLElement>('.source-chunk .code, .source .code');
-    const gutterWidth = gutter ? gutter.getBoundingClientRect().width : 48;
-    const codePad = code ? parseFloat(getComputedStyle(code).paddingLeft) || 16 : 16;
-    overlay.style.left = `${visibleLeft - mainRect.left}px`;
-    overlay.style.top = `${visibleTop - mainRect.top}px`;
-    overlay.style.width = `${Math.max(0, visibleRight - visibleLeft)}px`;
-    overlay.style.height = `${Math.max(0, visibleBottom - visibleTop)}px`;
-    overlay.style.paddingLeft = `${Math.round(gutterWidth + codePad)}px`;
-  };
-  const reposition = (): void => {
-    if (!overlay.isConnected) return;
-    position();
-  };
-  position();
-  window.requestAnimationFrame(reposition);
-  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(reposition) : null;
-  observer?.observe(main);
-  observer?.observe(source);
-  window.addEventListener('resize', reposition, { once: true });
-  return {
-    element: overlay,
-    cleanup: () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', reposition);
-    },
-  };
 }
 
 interface FormatCandidate {
@@ -452,20 +386,12 @@ function setupFormat(source: HTMLElement): void {
   let view: HTMLElement | null = null;
   let formatted: string | null = null;
   let busy = false;
-  let overlay: HTMLElement | null = null;
-  let overlayCleanup: (() => void) | null = null;
-  let overlayTimer = 0;
+  let overlay: LoadingHandle | null = null;
   let cleanupHighlight: (() => void) | null = null;
   let originalAnchors: Array<{ element: HTMLElement; id: string }> = [];
 
   function finishOverlay(): void {
-    if (overlayTimer) {
-      window.clearTimeout(overlayTimer);
-      overlayTimer = 0;
-    }
-    overlayCleanup?.();
-    overlayCleanup = null;
-    overlay?.remove();
+    overlay?.close();
     overlay = null;
   }
 
@@ -530,32 +456,32 @@ function setupFormat(source: HTMLElement): void {
       return;
     }
     busy = true;
-    // Immediate active feedback stays synchronous; the skeleton overlay only
-    // appears if formatting is still running after a short delay, avoiding a
-    // flash for tiny files that finish quickly.
+    // Immediate active feedback stays synchronous; the shared loading card is
+    // only shown if formatting is still running after a short delay, so tiny
+    // files never flash an overlay.
     paint(true);
     button.setAttribute('aria-disabled', 'true');
     button.dataset.tip = '格式化中…';
     if (label) label.textContent = '格式化中…';
-    overlayTimer = window.setTimeout(() => {
-      overlayTimer = 0;
-      if (!busy) return;
-      const shown = showFormatOverlay(source);
-      if (shown) {
-        overlay = shown.element;
-        overlayCleanup = shown.cleanup;
-      }
-    }, FORMAT_OVERLAY_DELAY);
+    overlay = showLoading({ message: '正在格式化…', delay: FORMAT_OVERLAY_DELAY });
     window.requestAnimationFrame(() => {
       window.setTimeout(() => {
         const text = sourceText(source);
         const request = (async (): Promise<string | null> => {
+          let contentRejected: FormatCandidate | null = null;
           for (const candidate of candidates) {
             const result = candidate.engine === 'system'
               ? await formatOnServer(text, candidate.provider, candidate.filename, formattingTimeout(text.length, true))
               : await formatInWorker(text, candidate.language, candidate.worker, formattingTimeout(text.length, false));
-            if (result != null) return result;
+            if (result == null) continue;
+            // 所有候选（含系统工具）都过同一道内容保持门：只要改写了非空白内容就
+            // 丢弃该候选，继续降级；绝不把改过注释/引号/分号的结果交给用户。
+            if (preservesContent(text, result, candidate.language)) return result;
+            contentRejected = candidate;
           }
+          // 有候选产出但都改写了内容：用内容保持的保守排版兜底（其内部仍会校验，
+          // 不通过时返回原文）。
+          if (contentRejected != null) return conservativeFormat(text, contentRejected.language);
           return null;
         })();
         void request.then((result) => {

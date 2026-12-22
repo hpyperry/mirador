@@ -1,6 +1,119 @@
 import { FIXTURES, startServer, launchBrowser, withTempRoot, fetchText } from './harness.mjs';
 import { join } from 'node:path';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
+import { preservesContent } from '../../web/src/format/content.ts';
+
+// 测试侧独立的 token 视图：注释/字面量原文逐字保留，其余非空白字符序列一致。
+// 它与实现共用同一套断言口径，但自行扫描，避免只依赖生产校验自证。
+const RAW_LEX = {
+  js: { line: ['//'], block: [['/*', '*/']], quotes: ["'", '"', '`'] },
+  json: { line: [], block: [], quotes: ['"'] },
+  json5: { line: ['//'], block: [['/*', '*/']], quotes: ["'", '"'] },
+  java: { line: ['//'], block: [['/*', '*/']], quotes: ["'", '"'] },
+  css: { line: [], block: [['/*', '*/']], quotes: ["'", '"'] },
+  scss: { line: ['//'], block: [['/*', '*/']], quotes: ["'", '"'] },
+  less: { line: ['//'], block: [['/*', '*/']], quotes: ["'", '"'] },
+  html: { line: [], block: [['<!--', '-->']], quotes: ["'", '"'] },
+  xml: { line: [], block: [['<!--', '-->']], quotes: ["'", '"'] },
+  yaml: { line: ['#'], block: [], quotes: ["'", '"'] },
+  graphql: { line: ['#'], block: [], quotes: ['"'] },
+  properties: { line: ['#', '!'], block: [], quotes: [] },
+  ini: { line: [';', '#'], block: [], quotes: [] },
+  md: { line: [], block: [], quotes: [] },
+};
+
+function rawTokenAt(text, index, mode) {
+  const rules = RAW_LEX[mode];
+  for (const [open, close] of rules.block) {
+    if (text.startsWith(open, index)) {
+      const end = text.indexOf(close, index + open.length);
+      return end < 0 ? text.length : end + close.length;
+    }
+  }
+  for (const open of rules.line) {
+    if (text.startsWith(open, index)) {
+      let end = index;
+      while (end < text.length && text[end] !== '\n' && text[end] !== '\r') end += 1;
+      return end;
+    }
+  }
+  for (const quote of rules.quotes) {
+    if (text[index] !== quote) continue;
+    let cursor = index + 1;
+    while (cursor < text.length) {
+      if (text[cursor] === '\\' && quote !== '`') {
+        cursor += 2;
+        continue;
+      }
+      if (text[cursor] === quote) return cursor + 1;
+      cursor += 1;
+    }
+    return -1;
+  }
+  return -1;
+}
+
+function contentSignature(text, mode) {
+  const parts = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    if (/\s/.test(text[cursor])) {
+      cursor += 1;
+      continue;
+    }
+    const end = rawTokenAt(text, cursor, mode);
+    if (end > cursor) {
+      parts.push(`\u0000R${end - cursor}:${text.slice(cursor, end)}`);
+      cursor = end;
+      continue;
+    }
+    parts.push(text[cursor]);
+    cursor += 1;
+  }
+  return parts.join('');
+}
+
+// 每个格式化夹具的独立断言口径：[测试侧词法模式, 服务端声明的 parser]。
+const FORMAT_CONTENT = {
+  'data.json': ['json', 'json'],
+  'script.js': ['js', 'babel'],
+  'no-semi.js': ['js', 'babel'],
+  'mixed-quotes.js': ['js', 'babel'],
+  'module.mjs': ['js', 'babel'],
+  'legacy.cjs': ['js', 'babel'],
+  'component.jsx': ['js', 'babel'],
+  'types.ts': ['js', 'typescript'],
+  'component.tsx': ['js', 'typescript'],
+  'styles.css': ['css', 'css'],
+  'normal.css': ['css', 'css'],
+  'styles.scss': ['scss', 'scss'],
+  'styles.less': ['less', 'less'],
+  'page.html': ['html', 'html'],
+  'legacy.htm': ['html', 'html'],
+  'page.xhtml': ['html', 'html'],
+  'page.xht': ['html', 'html'],
+  'tag.vue': ['html', 'vue'],
+  'widget.svelte': ['html', 'svelte'],
+  'notes.md': ['md', 'markdown'],
+  'guide.markdown': ['md', 'markdown'],
+  'doc.mdx': ['md', 'mdx'],
+  'config.yaml': ['yaml', 'yaml'],
+  'config.yml': ['yaml', 'yaml'],
+  'mixed.yaml': ['yaml', 'yaml'],
+  'data.json5': ['json5', 'json5'],
+  'data.jsonc': ['json5', 'jsonc'],
+  'schema.graphql': ['graphql', 'graphql'],
+  'query.gql': ['graphql', 'graphql'],
+  'config.xml': ['xml', 'xml'],
+  'settings.ini': ['ini', 'ini'],
+  'legacy.cfg': ['ini', 'ini'],
+  'legacy.conf': ['ini', 'ini'],
+  '.editorconfig': ['ini', 'ini'],
+  'app.properties': ['properties', 'dot-properties'],
+  'long.properties': ['properties', 'dot-properties'],
+  'app.env': ['properties', 'dot-properties'],
+  'Sample.java': ['java', 'java'],
+};
 
 export default async function run(check) {
   const server = await startServer({ root: join(FIXTURES, 'source/root') });
@@ -29,9 +142,9 @@ export default async function run(check) {
     check.eq('format button present for json', await page.evaluate(`document.getElementById('format-toggle') !== null`), true);
     await page.evaluate(`document.getElementById('format-toggle').click()`);
     check.eq('format button reflects active state immediately', await page.evaluate(`document.getElementById('format-toggle').classList.contains('is-active')`), true);
-    check.eq('fast format does not flash loading overlay', await page.evaluate(`document.querySelector('.source-loading-overlay') === null`), true);
+    check.eq('fast format does not flash loading overlay', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
     check.eq('format view appears', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('\\n  "name"')`, 5000), true);
-    check.eq('format loading overlay removed after completion', await page.evaluate(`document.querySelector('.source-loading-overlay') === null`), true);
+    check.eq('format loading overlay removed after completion', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
     check.eq('format view has formatted line numbers', await page.evaluate(`document.querySelectorAll('.source-format-view .gutter a').length >= 5`), true);
     check.eq('format view line numbers keep 21px line spacing', await page.evaluate(`(() => { const a = Array.from(document.querySelectorAll('.source-format-view .gutter a')); if (a.length < 2) return false; const gap = a[1].getBoundingClientRect().top - a[0].getBoundingClientRect().top; const codeGap = document.querySelector('.source-format-view .code').getBoundingClientRect().height / Math.max(1, a.length); return Math.abs(gap - 21) <= 1; })()`), true);
     check.eq('format view line anchors are unique and active', await page.evaluate(`(() => {
@@ -62,47 +175,61 @@ export default async function run(check) {
       };
     })()`);
     await page.evaluate(`document.getElementById('format-toggle').click()`);
-    check.eq('slow format hides overlay before threshold', await page.evaluate(`document.querySelector('.source-loading-overlay') === null`), true);
-    check.eq('slow format shows skeleton loading overlay after delay', await page.waitFor(`document.querySelector('.source-loading-overlay .source-skeleton-token') !== null`, 1500), true);
+    check.eq('slow format hides overlay before threshold', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
+    check.eq('slow format shows unified loading card after delay', await page.waitFor(`(() => {
+      const overlay = document.querySelector('.loading-overlay');
+      const card = overlay?.querySelector('.loading-card');
+      return !!overlay && !!card && card.getAttribute('role') === 'status' &&
+        card.getAttribute('aria-live') === 'polite' &&
+        card.textContent.includes('正在格式化') && !!card.querySelector('.loading-spinner');
+    })()`, 1500), true);
     await new Promise((r) => setTimeout(r, 60));
-    const overlayAlignment = await page.evaluate(`(() => {
-      const overlay = document.querySelector('.source-loading-overlay')?.getBoundingClientRect();
-      const wrap = document.querySelector('.source-wrap')?.getBoundingClientRect();
-      const header = document.querySelector('.island-head')?.getBoundingClientRect();
-      if (!overlay || !wrap) return { ok: false, overlay: null };
-      const left = Math.max(wrap.left, 0);
-      const top = header ? Math.max(wrap.top, header.bottom, 0) : Math.max(wrap.top, 0);
-      const right = Math.max(left, Math.min(wrap.right, innerWidth));
-      const bottom = Math.max(top, Math.min(wrap.bottom, innerHeight));
-      const ok = Math.abs(overlay.left - left) <= 2 &&
-        Math.abs(overlay.width - (right - left)) <= 2 &&
-        Math.abs(overlay.top - top) <= 2 && Math.abs(overlay.bottom - bottom) <= 2;
-      return { ok, overlay: { left: overlay.left, top: overlay.top, width: overlay.width, bottom: overlay.bottom }, expected: { left, top, width: right - left, bottom }, viewport: [innerWidth, innerHeight] };
-    })()`);
-    check('format overlay aligns with code area below header', overlayAlignment.ok, JSON.stringify(overlayAlignment));
-    check.eq('format overlay avoids minimap column', await page.evaluate(`(() => {
-      const overlay = document.querySelector('.source-loading-overlay')?.getBoundingClientRect();
-      const wrap = document.querySelector('.source-wrap')?.getBoundingClientRect();
+    const overlayMetrics = await page.evaluate(`(() => {
+      const overlayEl = document.querySelector('.loading-overlay');
+      const overlay = overlayEl?.getBoundingClientRect();
+      const card = document.querySelector('.loading-card')?.getBoundingClientRect();
+      const source = document.querySelector('.source-wrap')?.getBoundingClientRect();
       const minimap = document.querySelector('.minimap')?.getBoundingClientRect();
-      if (!overlay || !wrap) return false;
-      return !minimap || minimap.width === 0 || overlay.right <= minimap.left + 1;
-    })()`), true);
-    check.eq('format skeleton aligns with code body after gutter', await page.evaluate(`(() => {
-      const row = document.querySelector('.source-skeleton-row')?.getBoundingClientRect();
-      const code = document.querySelector('.source-wrap .code code')?.getBoundingClientRect();
-      if (!row || !code) return false;
-      return Math.abs(row.left - code.left) <= 2;
-    })()`), true);
-    check.eq('slow format completes and removes overlay', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('\\n  "name"') && document.querySelector('.source-loading-overlay') === null`, 5000), true);
+      if (!overlayEl || !overlay || !card || !source) return { ok: false };
+      const style = getComputedStyle(overlayEl);
+      const bg = style.backgroundColor;
+      const translucent = bg.startsWith('rgba(')
+        ? Number.parseFloat(bg.slice(bg.lastIndexOf(',') + 1)) < 1
+        : /\\/\\s*0?\\.\\d+\\s*\\)/.test(bg);
+      return {
+        full: Math.abs(overlay.left) <= 1 && Math.abs(overlay.top) <= 1 &&
+          Math.abs(overlay.width - innerWidth) <= 1 && Math.abs(overlay.height - innerHeight) <= 1,
+        fixed: style.position === 'fixed',
+        centered: Math.abs((card.left + card.width / 2) - innerWidth / 2) <= 2 &&
+          Math.abs((card.top + card.height / 2) - innerHeight / 2) <= 2,
+        compact: card.width < Math.min(innerWidth * 0.45, 420) && card.height < 160 &&
+          card.width < source.width - 100,
+        translucent,
+        z: Number.parseInt(style.zIndex, 10) > 100,
+        avoidsMinimapColumn: !minimap || minimap.width === 0 ||
+          card.right <= minimap.left || card.left >= minimap.right,
+      };
+    })()`);
+    check(
+      'format loading overlay is a full-screen translucent scrim with a compact centered card',
+      overlayMetrics.ok === undefined &&
+        overlayMetrics.full && overlayMetrics.fixed && overlayMetrics.centered &&
+        overlayMetrics.compact && overlayMetrics.translucent && overlayMetrics.z &&
+        overlayMetrics.avoidsMinimapColumn,
+      JSON.stringify(overlayMetrics),
+    );
+    check.eq('format loading overlay has no opaque block over the code area', await page.evaluate(`document.querySelector('.source-skeleton, .source-loading-overlay') === null`), true);
+    check.eq('slow format completes and removes overlay', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('\\n  "name"') && document.querySelector('.loading-overlay') === null`, 5000), true);
     const expectedLines = {
       'data.json': 10,
       'script.js': 8,
       'module.mjs': 5,
       'legacy.cjs': 5,
-      'component.jsx': 10,
+      'component.jsx': 3,
       'types.ts': 8,
-      'component.tsx': 8,
+      'component.tsx': 3,
       'styles.css': 12,
+      'normal.css': 4,
       'styles.scss': 12,
       'styles.less': 10,
       'page.html': 12,
@@ -112,31 +239,39 @@ export default async function run(check) {
       'notes.md': 8,
       'guide.markdown': 7,
       'config.yaml': 4,
-      'config.yml': 4,
+      'config.yml': 3,
       'doc.mdx': 3,
       'data.jsonc': 4,
-      'tag.vue': 8,
-      'widget.svelte': 7,
+      'tag.vue': 7,
+      'widget.svelte': 2,
       'schema.graphql': 8,
       'query.gql': 8,
       'config.xml': 6,
+      'schema.xsd': 8,
       'settings.ini': 4,
       'legacy.cfg': 4,
       'legacy.conf': 3,
       'app.properties': 3,
       'app.env': 3,
       '.editorconfig': 4,
-      'Sample.java': 10,
+      'Sample.java': 9,
+      'no-semi.js': 8,
+      'mixed-quotes.js': 7,
+      'mixed.yaml': 9,
+      'long.properties': 4,
     };
     const formatFixtures = [
       ['/format/data.json', 'data.json'],
       ['/format/script.js', 'script.js'],
+      ['/format/no-semi.js', 'no-semi.js'],
+      ['/format/mixed-quotes.js', 'mixed-quotes.js'],
       ['/format/module.mjs', 'module.mjs'],
       ['/format/legacy.cjs', 'legacy.cjs'],
       ['/format/component.jsx', 'component.jsx'],
       ['/format/types.ts', 'types.ts'],
       ['/format/component.tsx', 'component.tsx'],
       ['/format/styles.css', 'styles.css'],
+      ['/format/normal.css', 'normal.css'],
       ['/format/styles.scss', 'styles.scss'],
       ['/format/styles.less', 'styles.less'],
       ['/format/page.html?raw=1', 'page.html'],
@@ -147,6 +282,7 @@ export default async function run(check) {
       ['/format/guide.markdown?raw=1', 'guide.markdown'],
       ['/format/config.yaml', 'config.yaml'],
       ['/format/config.yml', 'config.yml'],
+      ['/format/mixed.yaml', 'mixed.yaml'],
       ['/format/doc.mdx', 'doc.mdx'],
       ['/format/data.json5', 'data.json5'],
       ['/format/data.jsonc', 'data.jsonc'],
@@ -155,16 +291,22 @@ export default async function run(check) {
       ['/format/schema.graphql', 'schema.graphql'],
       ['/format/query.gql', 'query.gql'],
       ['/format/config.xml', 'config.xml'],
+      ['/format/schema.xsd', 'schema.xsd'],
       ['/format/settings.ini', 'settings.ini'],
       ['/format/legacy.cfg', 'legacy.cfg'],
       ['/format/legacy.conf', 'legacy.conf'],
       ['/format/app.properties', 'app.properties'],
+      ['/format/long.properties', 'long.properties'],
       ['/format/app.env', 'app.env'],
       ['/format/.editorconfig', '.editorconfig'],
       ['/format/Sample.java', 'Sample.java'],
     ];
     for (const [fixturePath, label] of formatFixtures) {
       await page.goto(`${server.url}${fixturePath}`);
+      if (label === 'schema.xsd') {
+        check.eq('xsd label shown', await page.evaluate(`document.querySelector('.source-kind')?.textContent`), 'XSD');
+        check.eq('xsd highlights as xml', await page.evaluate(`document.querySelector('.source-wrap code')?.className.includes('language-xml')`), true);
+      }
       const hasButton = await page.evaluate(`document.getElementById('format-toggle') !== null`);
       if (!hasButton) {
         check.eq(`format button present for ${label}`, hasButton, true);
@@ -173,14 +315,94 @@ export default async function run(check) {
       await page.evaluate(`document.getElementById('format-toggle').click()`);
       const formatted = await page.waitFor(`document.querySelector('.source-format-view code') !== null && (document.querySelector('.source-format-view code')?.textContent || '').trim().length > 0`, 6000);
       check.eq(`format works for ${label}`, formatted, true);
+      const formattedText = await page.evaluate(`document.querySelector('.source-format-view code')?.textContent || ''`);
+      const sourceText = await readFile(join(FIXTURES, 'source/root/format', label), 'utf8');
+      const content = FORMAT_CONTENT[label];
+      if (content) {
+        const [mode, parser] = content;
+        check.eq(`${label} keeps token sequence and raw literals`, contentSignature(formattedText, mode), contentSignature(sourceText, mode));
+        check.eq(`${label} passes content-preservation gate`, preservesContent(sourceText, formattedText, parser), true);
+        check.eq(`${label} formatted text drops trailing newline`, formattedText.endsWith('\n'), false);
+        const anchors = await page.evaluate(`document.querySelectorAll('.source-format-view .gutter a').length`);
+        check.eq(`${label} line numbers match formatted lines`, anchors, formattedText.split('\n').length);
+      }
       if (expectedLines[label]) {
         const lineCount = await page.evaluate(`(document.querySelector('.source-format-view code')?.textContent || '').split('\\n').length`);
         check.eq(`${label} formats into multiple lines`, lineCount >= expectedLines[label], true);
+      }
+      if (label === 'script.js') {
+        const semis = (text) => (text.match(/;/g) || []).length;
+        check.eq('script.js keeps original mixed semicolon positions', semis(formattedText), semis(sourceText));
+        check.eq('script.js gets no Prettier-added semicolon after return', formattedText.includes('return prefix+" world"\n  }'), true);
+      }
+      if (label === 'no-semi.js') {
+        check.eq('no-semi.js keeps zero semicolons', formattedText.includes(';'), false);
+        check.eq('no-semi.js keeps single quotes', formattedText.includes("'HELLO'") && !formattedText.includes('"'), true);
+        check.eq('no-semi.js uses style-matched Prettier layout', formattedText.includes("  const prefix = options && options.upper ? 'HELLO' : 'hello'"), true);
+      }
+      if (label === 'mixed-quotes.js') {
+        check.eq('mixed-quotes.js keeps double-quoted first literal', formattedText.includes('const label="mirador";'), true);
+        check.eq('mixed-quotes.js keeps single-quoted second literal', formattedText.includes("const mode='compact';"), true);
+        check.eq('mixed-quotes.js keeps original semicolon count', (formattedText.match(/;/g) || []).length, (sourceText.match(/;/g) || []).length);
+      }
+      if (label === 'app.properties') {
+        check.eq('properties colon separator is not rewritten to equals', formattedText.includes('app.version: 3.4.1'), true);
+      }
+      if (label === 'long.properties') {
+        check.includes('properties long comment keeps .aspx URL intact', formattedText, 'aa752574(v=vs.85).aspx');
+        check.eq('properties long comments are not folded into extra comment lines', (formattedText.match(/^# /gm) || []).length, 2);
+        check.eq('properties long URL stays on one line', formattedText.includes('width?with=query&and=more'), true);
+        check.eq('properties long value stays on one line', (formattedText.split('\n').find((line) => line.startsWith('description')) || '').length > 100, true);
+      }
+      if (label === 'mixed.yaml') {
+        check.eq('YAML single quote preserved', formattedText.includes("name: 'mirador'"), true);
+        check.eq('YAML double quote preserved', formattedText.includes('owner: "perry"'), true);
+        check.eq('YAML mixed quotes are not normalized', formattedText.includes('name: "mirador"') || formattedText.includes("owner: 'perry'"), false);
+        check.eq('YAML flow map keeps single-quoted host', formattedText.includes("host:'127.0.0.1'"), true);
+        check.eq('YAML flow list keeps double-quoted item', formattedText.includes('"search"'), true);
+        check.eq('YAML block scalar keeps indentation and lines', formattedText.includes('  block scalar lines\n  must keep their indentation\n  exactly as written'), true);
+        check.eq('YAML comment raw text preserved', formattedText.includes("# keep 'single' and \"double\" quotes verbatim: https://example.com/docs?view=1&mode=full"), true);
+      }
+      if (label === 'config.yaml') {
+        check.eq('YAML double-quoted values stay double quoted', formattedText.includes('server: { host: "127.0.0.1", port: 8000, safe: false }') && !formattedText.includes("'"), true);
+      }
+      if (label === 'data.json5') {
+        check.eq('JSON5 keeps its original trailing comma', formattedText.includes('  ],\n}'), true);
+      }
+      if (label === 'data.jsonc') {
+        check.eq('JSONC does not gain a trailing comma', formattedText.includes(',\n}'), false);
+        check.eq('JSONC comment raw text preserved', formattedText.includes('// preview limit'), true);
+      }
+      if (label === 'normal.css') {
+        check.eq('normal CSS still formats through Prettier', formattedText.includes('  margin: 0;') && formattedText.includes('  color: #1f2933;'), true);
+      }
+      if (label === 'styles.css') {
+        check.eq('CSS fallback adds no semicolons', (formattedText.match(/;/g) || []).length, (sourceText.match(/;/g) || []).length);
+        check.eq('CSS fallback keeps selector/value spacing', formattedText.includes('  grid-template-columns:240px 1fr;') && formattedText.includes('@media (max-width:900px) {'), true);
+      }
+      if (label === 'styles.scss' || label === 'styles.less') {
+        check.eq(`${label} fallback adds no semicolons`, (formattedText.match(/;/g) || []).length, (sourceText.match(/;/g) || []).length);
+      }
+      if (label === 'page.html' || label === 'legacy.htm') {
+        check.eq(`${label} does not get self-closing void slashes added`, formattedText.includes('/>'), false);
+      }
+      if (label === 'tag.vue') {
+        check.eq('Vue script content is preserved verbatim', formattedText.includes('<script setup>const title="Vue Fixture";let count=0</script>'), true);
+      }
+      if (label === 'widget.svelte') {
+        check.eq('Svelte script content is preserved verbatim without added semicolons', formattedText.includes('<script>let count=0;function inc(){count+=1}</script>'), true);
       }
       if (label === 'config.xml') {
         check.eq('XML formatting expands nested tags', await page.evaluate(`(() => {
           const text = document.querySelector('.source-format-view code')?.textContent || '';
           return text.includes('<project name="mirador" version="3.4.1">\\n  <modules>\\n    <module name="web" path="./web" />');
+        })()`), true);
+      }
+      if (label === 'schema.xsd') {
+        check.eq('XSD formatting expands nested schema tags', await page.evaluate(`(() => {
+          const text = document.querySelector('.source-format-view code')?.textContent || '';
+          return text.includes('<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">\\n  <xs:element name="note" type="noteType" />') &&
+            text.includes('    <xs:sequence>\\n      <xs:element name="to" type="xs:string" />');
         })()`), true);
       }
       if (label === 'Sample.java') {
@@ -198,11 +420,46 @@ export default async function run(check) {
         })()`), true);
       }
     }
+    for (const [fixturePath, label, expectedClass, noteNeedle] of [
+      ['/format/legacy.dtd', 'DTD', 'language-xml', 'DTD 无内置格式化器'],
+      ['/format/script.bat', 'BAT', 'language-dos', 'BAT/CMD 无内置格式化器'],
+      ['/format/helper.cmd', 'BAT', 'language-dos', 'BAT/CMD 无内置格式化器'],
+    ]) {
+      await page.goto(`${server.url}${fixturePath}`);
+      await page.waitFor(`document.querySelectorAll('code.hljs span').length > 0`, 4000);
+      const unsupported = await page.evaluate(`(() => ({
+        label: document.querySelector('.source-kind')?.textContent || '',
+        highlight: document.querySelector('.source-wrap code')?.className || '',
+        hasFormatButton: document.getElementById('format-toggle') !== null,
+        note: document.querySelector('.source-format-note')?.textContent || '',
+        noteMarked: document.querySelector('.source-format-note')?.dataset.formatUnsupported === '1',
+        highlighted: document.querySelectorAll('code.hljs span').length > 0,
+      }))()`);
+      check.eq(`${label} label for ${fixturePath}`, unsupported.label, label);
+      check.includes(`${label} highlight class for ${fixturePath}`, unsupported.highlight, expectedClass);
+      check.eq(`${label} source highlights for ${fixturePath}`, unsupported.highlighted, true);
+      check.eq(`${label} hides format button for ${fixturePath}`, unsupported.hasFormatButton, false);
+      check.includes(`${label} explains missing formatter for ${fixturePath}`, unsupported.note, noteNeedle);
+      check.eq(`${label} marks formatter note for ${fixturePath}`, unsupported.noteMarked, true);
+      check.includes(`${label} points at plugin directory for ${fixturePath}`, unsupported.note, '插件目录清单');
+    }
     await page.goto(`${server.url}/minimap-long.rs`);
     const codeLeftBefore = await page.evaluate(`document.querySelector('.source-wrap .code code')?.getBoundingClientRect().left || 0`);
     await page.evaluate(`document.getElementById('format-toggle').click()`);
     check.eq('large formatted view uses chunks', await page.waitFor(`document.querySelectorAll('.source-format-view .source-chunk').length > 0`, 8000), true);
     check.eq('large formatted view restores lazy highlight', await page.waitFor(`document.querySelectorAll('.source-format-view code.hljs span').length > 0`, 8000), true);
+    const largeFormatted = await page.evaluate(`(() => {
+      const chunks = Array.from(document.querySelectorAll('.source-format-view .source-chunk'));
+      const codes = chunks.map((chunk) => chunk.querySelector('.code code')?.textContent || '');
+      return {
+        rows: chunks.reduce((sum, chunk) => sum + Number(chunk.dataset.rows || 0), 0),
+        joined: codes.join('\\n'),
+      };
+    })()`);
+    const largeSource = await readFile(join(FIXTURES, 'source/root/minimap-long.rs'), 'utf8');
+    check.eq('large formatted view chunks cover every line', largeFormatted.joined.split('\n').length, largeFormatted.rows);
+    check.eq('large formatted view drops the trailing newline line', largeFormatted.joined.endsWith('\n'), false);
+    check.eq('large formatted view keeps token content', preservesContent(largeSource, largeFormatted.joined, 'rs'), true);
     const codeLeftAfter = await page.evaluate(`document.querySelector('.source-format-view .code code')?.getBoundingClientRect().left || 0`);
     check.eq('large formatted view keeps code column aligned', Math.abs(codeLeftBefore - codeLeftAfter) <= 1, true);
     await page.goto(`${server.url}/plain.txt`);
@@ -267,6 +524,17 @@ export default async function run(check) {
   } finally {
     await browser.close();
     await server.stop();
+  }
+  const noTools = await startServer({ root: join(FIXTURES, 'source/root'), env: { PATH: '' }, noSettings: true });
+  try {
+    const shellPage = await fetchText(`${noTools.url}/format/deploy.sh`);
+    check.includes('shell source label', shellPage.text, '>Shell<');
+    check.includes('shell source explains missing formatter', shellPage.text, 'Shell 无内置格式化器');
+    check.includes('shell source points at shfmt', shellPage.text, 'shfmt');
+    check.includes('shell source points at settings path', shellPage.text, '插件与能力');
+    check.excludes('shell source hides format button without shfmt', shellPage.text, 'format-toggle');
+  } finally {
+    await noTools.stop();
   }
   const temp = await withTempRoot('source', async (root) => {
     const lines = Array.from({ length: 8000 }, (_, i) => `line ${i + 1} the quick brown fox jumps over the lazy dog`);

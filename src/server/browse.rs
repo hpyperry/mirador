@@ -6,13 +6,6 @@
 
 use super::*;
 
-fn zip_overlay_html() -> &'static str {
-    "<div class=\"zip-overlay\" id=\"zip-overlay\" hidden role=\"status\" aria-live=\"polite\">\
-     <div class=\"zip-dialog\"><span class=\"zip-spinner\" aria-hidden=\"true\"></span>\
-     <p class=\"zip-message\" id=\"zip-message\">正在压缩文件夹…</p>\
-     <button class=\"action\" id=\"zip-close\" type=\"button\" hidden>关闭</button></div></div>"
-}
-
 async fn load_archive(
     state: &AppState,
     request: &ArchiveRequest,
@@ -53,6 +46,53 @@ async fn load_archive(
     }
 }
 
+/// Where a walked virtual path ended up.
+enum WalkKind {
+    Dir,
+    File,
+    /// An archive that is allowed to be entered by the depth limit, but was
+    /// requested as a file (`/a.zip/b.zip` without a trailing slash, a
+    /// container download, or the static HTML origin).
+    Container {
+        size: u64,
+    },
+}
+
+struct ArchiveWalk {
+    /// Outermost-to-innermost extractions. Keeping every `Arc` alive for the
+    /// duration of the request prevents cache eviction from deleting a parent
+    /// tree while a nested entry is still being served.
+    layers: Vec<Arc<Extracted>>,
+    /// Virtual URL prefix of the innermost archive (`outer.zip/inner.zip`).
+    archive_rel: String,
+    /// Real path in the innermost extraction cache.
+    path: PathBuf,
+    /// Virtual rel of the target (`outer.zip/inner.zip/docs/a.md`).
+    rel: String,
+    kind: WalkKind,
+}
+
+struct ArchiveView {
+    download_href: String,
+    skipped: archive::SkippedEntries,
+    /// How many archive layers the current virtual directory sits inside
+    /// (outermost = 1). Used to show the depth-limit notice.
+    depth: usize,
+}
+
+fn archive_view_for(archive_rel: &str, layers: &[Arc<Extracted>]) -> ArchiveView {
+    let skipped = layers
+        .iter()
+        .fold(archive::SkippedEntries::default(), |acc, layer| {
+            acc.merged(layer.skipped)
+        });
+    ArchiveView {
+        download_href: format!("/{}?download=1", encode_path(archive_rel)),
+        skipped,
+        depth: layers.len(),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn handle_archive(
     state: &AppState,
@@ -67,139 +107,498 @@ pub(super) async fn handle_archive(
     let explicit_download = query.get("download").is_some_and(|value| value == "1");
     let entry = request.entry_rel.trim_matches('/');
     if entry.is_empty() {
-        if mode == ServeMode::Static {
-            // The static origin mirrors the container as a normal file. A
-            // trailing slash still names the archive directory, so 404 it.
-            if raw_path.ends_with('/') {
-                return plain_error(StatusCode::NOT_FOUND, "Not Found", is_head);
-            }
-            let info = classify(&request.path).await;
-            return serve_file(state, &request.path, &info, request.size, false, is_head).await;
-        }
-        if explicit_download {
-            let info = classify(&request.path).await;
-            return serve_file(state, &request.path, &info, request.size, true, is_head).await;
-        }
-        if !raw_path.ends_with('/') {
-            let location = directory_redirect_location(&request.archive_rel, uri.query());
-            return redirect(&location);
-        }
-        let extracted = match load_archive(state, request, is_head, mode).await {
-            Ok(extracted) => extracted,
-            Err(response) => return *response,
-        };
-        let view = ArchiveView {
-            download_href: format!("/{}?download=1", encode_path(&request.archive_rel)),
-        };
-        return list_dir_with(
-            state,
-            &extracted.root,
-            &request.archive_rel,
-            is_head,
-            Some(&view),
-        )
-        .await;
+        return handle_archive_root(state, request, raw_path, uri, query, is_head, mode).await;
     }
 
+    let outer = match load_archive(state, request, is_head, mode).await {
+        Ok(extracted) => extracted,
+        Err(response) => return *response,
+    };
+    let walk = match walk_archive(state, request, outer, raw_path, query, is_head, mode).await {
+        Ok(walk) => walk,
+        Err(response) => return response,
+    };
+    match walk.kind {
+        WalkKind::Container { size } => {
+            if mode == ServeMode::Static {
+                // The static origin mirrors the container as a normal file. A
+                // trailing slash still names the archive directory, so 404 it.
+                if decoded_path_ends_with_slash(raw_path) {
+                    return plain_error(StatusCode::NOT_FOUND, "Not Found", is_head);
+                }
+                let info = classify(&walk.path).await;
+                return serve_file(state, &walk.path, &info, size, false, is_head).await;
+            }
+            if explicit_download {
+                let info = classify(&walk.path).await;
+                return serve_file(state, &walk.path, &info, size, true, is_head).await;
+            }
+            let location = directory_redirect_location(&walk.rel, uri.query());
+            redirect(&location)
+        }
+        WalkKind::Dir => {
+            serve_archive_directory(state, &walk, raw_path, uri, query, is_head, mode).await
+        }
+        WalkKind::File => {
+            let (size, mtime) = match tokio::fs::metadata(&walk.path).await {
+                Ok(metadata) => (
+                    metadata.len(),
+                    metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                ),
+                Err(_) => {
+                    return mode_error(
+                        state,
+                        mode,
+                        StatusCode::NOT_FOUND,
+                        "压缩包中没有这个条目",
+                        is_head,
+                    )
+                    .await;
+                }
+            };
+            handle_file(
+                state, &walk.path, &walk.rel, size, mtime, headers, uri, query, is_head, mode,
+            )
+            .await
+        }
+    }
+}
+
+/// `/a.zip` - a real archive container (never a nested layer).
+#[allow(clippy::too_many_arguments)]
+async fn handle_archive_root(
+    state: &AppState,
+    request: &ArchiveRequest,
+    raw_path: &str,
+    uri: &Uri,
+    query: &HashMap<String, String>,
+    is_head: bool,
+    mode: ServeMode,
+) -> Response {
+    if mode == ServeMode::Static {
+        // The static origin mirrors the container as a normal file. A
+        // trailing slash still names the archive directory, so 404 it.
+        if raw_path.ends_with('/') {
+            return plain_error(StatusCode::NOT_FOUND, "Not Found", is_head);
+        }
+        let info = classify(&request.path).await;
+        return serve_file(state, &request.path, &info, request.size, false, is_head).await;
+    }
+    if query.get("download").is_some_and(|value| value == "1") {
+        let info = classify(&request.path).await;
+        return serve_file(state, &request.path, &info, request.size, true, is_head).await;
+    }
+    if !raw_path.ends_with('/') {
+        let location = directory_redirect_location(&request.archive_rel, uri.query());
+        return redirect(&location);
+    }
     let extracted = match load_archive(state, request, is_head, mode).await {
         Ok(extracted) => extracted,
         Err(response) => return *response,
     };
-    let entry_path = match archive::safe_entry_path(entry) {
-        Ok(path) => path,
-        Err(_) => {
-            return mode_error(
-                state,
-                mode,
-                StatusCode::BAD_REQUEST,
-                "压缩包路径不正确",
-                is_head,
-            )
-            .await;
-        }
-    };
-    let target = extracted.root.join(&entry_path);
-    let canonical = match tokio::fs::canonicalize(&target).await {
-        Ok(path) => path,
-        Err(_) => {
-            return mode_error(
-                state,
-                mode,
-                StatusCode::NOT_FOUND,
-                "压缩包中没有这个条目",
-                is_head,
-            )
-            .await;
-        }
-    };
-    if !canonical.starts_with(&extracted.root) {
-        return mode_error(
-            state,
-            mode,
-            StatusCode::FORBIDDEN,
-            "无法打开这个地址",
-            is_head,
-        )
-        .await;
+    if query.get("download").is_some_and(|value| value == "zip") {
+        return directory_zip(state, &extracted.root, &request.archive_rel, query, is_head).await;
     }
-    let metadata = match tokio::fs::metadata(&canonical).await {
-        Ok(metadata) => metadata,
-        Err(_) => {
-            return mode_error(
-                state,
-                mode,
-                StatusCode::NOT_FOUND,
-                "压缩包中没有这个条目",
-                is_head,
-            )
-            .await;
-        }
-    };
-    let virtual_rel = format!(
-        "{}/{}",
-        request.archive_rel,
-        entry_path.to_string_lossy().replace('\\', "/")
-    );
-    if metadata.is_dir() {
-        if mode == ServeMode::Static {
-            return plain_error(StatusCode::NOT_FOUND, "Not Found", is_head);
-        }
-        if !raw_path.ends_with('/') {
-            let location = directory_redirect_location(&virtual_rel, uri.query());
-            return redirect(&location);
-        }
-        let view = ArchiveView {
-            download_href: format!("/{}?download=1", encode_path(&request.archive_rel)),
-        };
-        return list_dir_with(state, &canonical, &virtual_rel, is_head, Some(&view)).await;
-    }
-    if !metadata.is_file() || decoded_path_ends_with_slash(raw_path) {
-        return mode_error(
-            state,
-            mode,
-            StatusCode::NOT_FOUND,
-            "压缩包中没有这个条目",
-            is_head,
-        )
-        .await;
-    }
-    handle_file(
+    let layers = [extracted.clone()];
+    let view = archive_view_for(&request.archive_rel, &layers);
+    list_dir_with(
         state,
-        &canonical,
-        &virtual_rel,
-        metadata.len(),
-        metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-        headers,
-        uri,
-        query,
+        &extracted.root,
+        &request.archive_rel,
         is_head,
-        mode,
+        Some(&view),
     )
     .await
 }
 
-struct ArchiveView {
-    download_href: String,
+/// Bad-walk outcomes share one mode-aware error page.
+#[derive(Clone, Copy)]
+enum WalkFault {
+    BadPath,
+    NotFound,
+    Forbidden,
+}
+
+impl WalkFault {
+    fn status(self) -> StatusCode {
+        match self {
+            Self::BadPath => StatusCode::BAD_REQUEST,
+            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Forbidden => StatusCode::FORBIDDEN,
+        }
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Self::BadPath => "压缩包路径不正确",
+            Self::NotFound => "压缩包中没有这个条目",
+            Self::Forbidden => "无法打开这个地址",
+        }
+    }
+}
+
+async fn walk_fault(
+    state: &AppState,
+    mode: ServeMode,
+    fault: WalkFault,
+    is_head: bool,
+) -> Response {
+    mode_error(state, mode, fault.status(), fault.message(), is_head).await
+}
+
+/// Walk the segments after the outermost archive one layer at a time. An
+/// archive file becomes the next layer only while `layers.len() < max_depth`;
+/// at the limit (and for non-archive files) it is an ordinary entry, so a
+/// deeper path through it is a plain 404. Extraction is lazy: no inner
+/// archive is touched until its own path segment is requested.
+async fn walk_archive(
+    state: &AppState,
+    request: &ArchiveRequest,
+    outer: Arc<Extracted>,
+    raw_path: &str,
+    query: &HashMap<String, String>,
+    is_head: bool,
+    mode: ServeMode,
+) -> Result<ArchiveWalk, Response> {
+    let entry = request.entry_rel.trim_matches('/');
+    let entry_path = match archive::safe_entry_path(entry) {
+        Ok(path) => path,
+        Err(_) => {
+            return Err(walk_fault(state, mode, WalkFault::BadPath, is_head).await);
+        }
+    };
+    let components: Vec<String> = entry_path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let explicit_download = query.get("download").is_some_and(|value| value == "1");
+    let trailing_slash = decoded_path_ends_with_slash(raw_path);
+    let max_depth = state.archive_max_depth as usize;
+    let mut layers = vec![outer];
+    let mut archive_rel = request.archive_rel.clone();
+    let mut current_root = layers[0].root.clone();
+    let mut inside = PathBuf::new();
+    let mut index = 0usize;
+
+    loop {
+        if index >= components.len() {
+            // The target is the root directory of the innermost archive.
+            return Ok(ArchiveWalk {
+                layers,
+                archive_rel: archive_rel.clone(),
+                path: current_root,
+                rel: archive_rel,
+                kind: WalkKind::Dir,
+            });
+        }
+        inside.push(&components[index]);
+        let target = current_root.join(&inside);
+        let canonical = match tokio::fs::canonicalize(&target).await {
+            Ok(path) => path,
+            Err(_) => {
+                return Err(walk_fault(state, mode, WalkFault::NotFound, is_head).await);
+            }
+        };
+        if !canonical.starts_with(&current_root) {
+            return Err(walk_fault(state, mode, WalkFault::Forbidden, is_head).await);
+        }
+        let metadata = match tokio::fs::metadata(&canonical).await {
+            Ok(metadata) => metadata,
+            Err(_) => {
+                return Err(walk_fault(state, mode, WalkFault::NotFound, is_head).await);
+            }
+        };
+        let inner_rel = format!(
+            "{}/{}",
+            archive_rel,
+            inside.to_string_lossy().replace('\\', "/")
+        );
+        let last = index + 1 == components.len();
+        if metadata.is_dir() {
+            if last {
+                return Ok(ArchiveWalk {
+                    layers,
+                    archive_rel,
+                    path: canonical,
+                    rel: inner_rel,
+                    kind: WalkKind::Dir,
+                });
+            }
+            index += 1;
+            continue;
+        }
+        if !metadata.is_file() {
+            return Err(walk_fault(state, mode, WalkFault::NotFound, is_head).await);
+        }
+        let size = metadata.len();
+        let mtime = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        if let Some(kind) = archive::ArchiveKind::detect(&canonical)
+            && layers.len() < max_depth
+        {
+            if last && (explicit_download || mode == ServeMode::Static || !trailing_slash) {
+                return Ok(ArchiveWalk {
+                    layers,
+                    archive_rel: inner_rel.clone(),
+                    path: canonical,
+                    rel: inner_rel,
+                    kind: WalkKind::Container { size },
+                });
+            }
+            let next = ArchiveRequest {
+                path: canonical,
+                archive_rel: inner_rel.clone(),
+                entry_rel: String::new(),
+                kind,
+                size,
+                mtime,
+            };
+            let extracted = match load_archive(state, &next, is_head, mode).await {
+                Ok(extracted) => extracted,
+                Err(response) => return Err(*response),
+            };
+            current_root = extracted.root.clone();
+            layers.push(extracted);
+            archive_rel = inner_rel;
+            inside = PathBuf::new();
+            index += 1;
+            continue;
+        }
+        // An archive past the depth limit, or an ordinary file. Nothing can
+        // live below a file, and a file URL must not carry a trailing slash.
+        if !last || trailing_slash {
+            return Err(walk_fault(state, mode, WalkFault::NotFound, is_head).await);
+        }
+        return Ok(ArchiveWalk {
+            layers,
+            archive_rel,
+            path: canonical,
+            rel: inner_rel,
+            kind: WalkKind::File,
+        });
+    }
+}
+
+async fn serve_archive_directory(
+    state: &AppState,
+    walk: &ArchiveWalk,
+    raw_path: &str,
+    uri: &Uri,
+    query: &HashMap<String, String>,
+    is_head: bool,
+    mode: ServeMode,
+) -> Response {
+    if mode == ServeMode::Static {
+        return plain_error(StatusCode::NOT_FOUND, "Not Found", is_head);
+    }
+    if !raw_path.ends_with('/') {
+        let location = directory_redirect_location(&walk.rel, uri.query());
+        return redirect(&location);
+    }
+    if query.get("download").is_some_and(|value| value == "zip") {
+        return directory_zip(state, &walk.path, &walk.rel, query, is_head).await;
+    }
+    let view = archive_view_for(&walk.archive_rel, &walk.layers);
+    list_dir_with(state, &walk.path, &walk.rel, is_head, Some(&view)).await
+}
+
+fn archive_notice_html(skipped: archive::SkippedEntries) -> String {
+    let Some(text) = skipped.notice() else {
+        return String::new();
+    };
+    format!(
+        "<div class=\"archive-notice\" role=\"status\">{icon}<p>{text}</p></div>",
+        icon = icon("info"),
+        text = escape_html(&text)
+    )
+}
+
+/// Shown on the deepest allowed archive directory when it still contains
+/// archive files: those are ordinary downloads (a deeper path through them is
+/// a plain 404), and the notice makes the limit explicit to the reader.
+fn archive_depth_notice_html(max_depth: u32) -> String {
+    format!(
+        "<div class=\"archive-notice archive-depth-notice\" role=\"status\">{icon}<p>\
+         当前已处于允许的最深嵌套层（{max_depth} 层）：此目录中的压缩包按普通文件提供下载，不再展开。</p></div>",
+        icon = icon("info"),
+    )
+}
+
+/// Parent directory URL for an empty-state action. `None` at the site root so
+/// the root page never renders a link to itself.
+fn directory_parent_href(rel: &str) -> Option<String> {
+    let rel = rel.trim_matches('/');
+    if rel.is_empty() {
+        return None;
+    }
+    let parent = rel.rsplit_once('/').map(|(parent, _)| parent).unwrap_or("");
+    Some(if parent.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{}/", encode_path(parent))
+    })
+}
+
+fn empty_state_html(rel: &str, filtered: usize, safe: bool) -> String {
+    let filtered_out = filtered > 0;
+    let kind = if filtered_out { "filtered" } else { "empty" };
+    let (title, description) = if filtered_out {
+        let description = if safe {
+            "这个目录里有内容，但当前为安全模式，没有可显示的文件或目录。"
+        } else {
+            "这个目录里有内容，但都被隐藏或跳过了（隐藏目录与跳过目录不会显示）。"
+        };
+        ("没有可显示的内容", description)
+    } else {
+        ("这个目录是空的", "这里还没有文件或子目录。")
+    };
+    let mut actions = String::new();
+    if let Some(href) = directory_parent_href(rel) {
+        actions.push_str(&format!(
+            "<a class=\"action primary\" href=\"{href}\" data-empty-action=\"parent\">\
+             {icon}<span>返回上一级</span></a>",
+            href = escape_html(&href),
+            icon = icon("arrow-left")
+        ));
+        if href != "/" {
+            actions.push_str(&format!(
+                "<a class=\"action\" href=\"/\" data-empty-action=\"home\">\
+                 {icon}<span>返回首页</span></a>",
+                icon = icon("home")
+            ));
+        }
+    }
+    let actions_html = if actions.is_empty() {
+        String::new()
+    } else {
+        format!("<div class=\"page-actions\">{actions}</div>")
+    };
+    let root_attr = if rel.trim_matches('/').is_empty() {
+        " data-empty-root=\"1\""
+    } else {
+        ""
+    };
+    format!(
+        "<div class=\"empty-state\" data-empty-kind=\"{kind}\" data-empty-filtered=\"{filtered}\"{root_attr}>\
+         <div class=\"trust-icon empty-icon\">{folder}</div>\
+         <h1>{title}</h1><p>{description}</p>{actions_html}</div>",
+        folder = icon("folder")
+    )
+}
+
+const DIR_HEAD_HTML: &str = "<div class=\"dir-head\" role=\"row\">\
+     <span class=\"head-icon\" aria-hidden=\"true\"></span>\
+     <span class=\"head-col head-name\" role=\"columnheader\" aria-sort=\"none\">\
+     <button class=\"dir-sort\" type=\"button\" data-sort=\"name\" title=\"按名称排序\" disabled>\
+     名称<span class=\"sort-mark\" aria-hidden=\"true\"></span></button></span>\
+     <span class=\"head-col head-size\" role=\"columnheader\" aria-sort=\"none\">\
+     <button class=\"dir-sort\" type=\"button\" data-sort=\"size\" title=\"按大小排序\" disabled>\
+     大小<span class=\"sort-mark\" aria-hidden=\"true\"></span></button></span>\
+     <span class=\"head-col head-time\" role=\"columnheader\" aria-sort=\"none\">\
+     <button class=\"dir-sort\" type=\"button\" data-sort=\"time\" title=\"按修改时间排序\" disabled>\
+     修改时间<span class=\"sort-mark\" aria-hidden=\"true\"></span></button></span>\
+     <span class=\"head-col head-actions\" role=\"columnheader\">操作</span>\
+     </div>";
+
+fn mtime_parts(metadata: &std::fs::Metadata) -> (u64, String) {
+    let mtime = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+    let mtime_secs = mtime
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    (mtime_secs, format_mtime(mtime))
+}
+
+fn dir_row_html(rel: &str, name: &str, metadata: &std::fs::Metadata, can_zip: bool) -> String {
+    let href_raw = join_href(rel, name, true);
+    let href = escape_html(&href_raw);
+    let (mtime_secs, time_label) = mtime_parts(metadata);
+    let zip_link = if can_zip {
+        format!(
+            "<a class=\"dl zip\" href=\"{href}?download=zip\" \
+             aria-label=\"打包下载 {name}\" data-tip=\"下载\" data-zip=\"1\">{download}\
+             <span class=\"dl-label\">下载</span></a>",
+            name = escape_html(name),
+            download = icon("download")
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "<div class=\"dir-row\" data-kind=\"dir\" data-mtime=\"{mtime_secs}\">\
+         <span class=\"file-icon folder\">{icon}</span>\
+         <a class=\"nm\" href=\"{href}\" title=\"{name}\">{name}</a>\
+         <span class=\"meta-size\">—</span>\
+         <span class=\"meta-time\">{time_label}</span>\
+         <span class=\"row-actions\">{zip_link}</span></div>",
+        icon = icon("folder"),
+        name = escape_html(name),
+        time_label = time_label,
+        zip_link = zip_link
+    )
+}
+
+fn file_row_html(state: &AppState, rel: &str, name: &str, metadata: &std::fs::Metadata) -> String {
+    let href_raw = join_href(rel, name, false);
+    let href = escape_html(&href_raw);
+    let (mtime_secs, time_label) = mtime_parts(metadata);
+    let size_bytes = metadata.len();
+    let size_label = format_size(size_bytes);
+    let html = html_plugin::is_html_path(Path::new(name));
+    let source_link = if html && !state.safe && state.plugins.action(ActionKind::HtmlSource) {
+        format!(
+            "<a class=\"dl\" href=\"{href}?raw=1\" title=\"查看 {name} 源码\" \
+             aria-label=\"查看 {name} 源码\">{code}<span class=\"dl-label\">源码</span></a>",
+            name = escape_html(name),
+            code = icon("code")
+        )
+    } else {
+        String::new()
+    };
+    let media = if state.plugins.preview(PreviewKind::Media) {
+        media_plugin::media_kind(Path::new(name))
+    } else {
+        None
+    };
+    let media_attrs = media
+        .map(|kind| {
+            format!(
+                " data-media=\"{kind}\" data-media-src=\"{src}\" data-media-name=\"{label}\"",
+                kind = kind,
+                src = escape_html(&href_raw),
+                label = escape_html(name),
+            )
+        })
+        .unwrap_or_default();
+    let file_icon = match file_icons::file_icon_for(name) {
+        Some((_, svg)) => format!("<span class=\"file-icon\">{svg}</span>"),
+        None => format!("<span class=\"file-icon\">{}</span>", icon("file")),
+    };
+    format!(
+        "<div class=\"dir-row\" data-file=\"{file}\" data-kind=\"file\" \
+         data-size=\"{size_bytes}\" data-mtime=\"{mtime_secs}\"{media_attrs}>\
+         {file_icon}\
+         <a class=\"nm\" href=\"{href}\" title=\"{name}\">{name}</a>\
+         <span class=\"meta-size\">{size}</span>\
+         <span class=\"meta-time\">{time}</span>\
+         <span class=\"row-actions\">{source_link}\
+         <a class=\"dl\" href=\"{href}?download=1\" data-tip=\"下载\" \
+         aria-label=\"下载 {name}\">{download}<span class=\"dl-label\">下载</span></a>\
+         <span class=\"row-more more-menu\" hidden><button class=\"dl more-btn\" type=\"button\" \
+         aria-label=\"更多操作\" data-tip=\"更多\">{more}</button>\
+         <div class=\"more-panel\" hidden><div class=\"page-actions\"></div></div></span>\
+         </span></div>",
+        file = escape_html(name),
+        size_bytes = size_bytes,
+        mtime_secs = mtime_secs,
+        media_attrs = media_attrs,
+        file_icon = file_icon,
+        name = escape_html(name),
+        size = size_label,
+        time = time_label,
+        source_link = source_link,
+        download = icon("download"),
+        more = icon("more")
+    )
 }
 
 pub(super) async fn list_dir(state: &AppState, path: &Path, rel: &str, is_head: bool) -> Response {
@@ -230,6 +629,7 @@ async fn list_dir_with(
         }
     };
     let mut entries = Vec::new();
+    let mut filtered = 0usize;
     loop {
         let entry = match dir.next_entry().await {
             Ok(Some(entry)) => entry,
@@ -247,14 +647,17 @@ async fn list_dir_with(
             Ok(meta) => meta,
             Err(error) => {
                 eprintln!("list_dir: 无法读取条目 {}: {error}", entry.path().display());
+                filtered += 1;
                 continue;
             }
         };
         let is_dir = metadata.is_dir();
         if is_dir && (name.starts_with('.') || SKIP_DIRS.contains(&name.as_str())) {
+            filtered += 1;
             continue;
         }
         if !is_dir && state.safe && !allowed_in_safe_mode(&entry.path()) {
+            filtered += 1;
             continue;
         }
         entries.push((is_dir, name, metadata));
@@ -266,124 +669,29 @@ async fn list_dir_with(
 
     // Folder zips would bypass the untrusted-file interstitial and --safe
     // filtering, so both modes keep the action off the page and the route shut.
-    let can_zip = archive.is_none() && state.trust.trusted && !state.safe;
-    let mut dir_rows = String::new();
-    let mut file_rows = String::new();
+    // Archive virtual directories use the same zipped-subtree route; the
+    // caller has already canonicalized the target inside the extraction cache.
+    let can_zip = state.trust.trusted && !state.safe;
+    // At the deepest allowed layer any archive file in this directory is an
+    // ordinary download, not a container. Detect that before draining entries
+    // into rows so the page can explain the limit.
+    let archive_at_limit = archive
+        .is_some_and(|view| view.depth >= state.archive_max_depth as usize)
+        && entries.iter().any(|(is_dir, name, _)| {
+            !*is_dir && archive::ArchiveKind::detect(Path::new(name)).is_some()
+        });
+    let mut rows = String::new();
     for (is_dir, name, metadata) in &entries {
-        let href_raw = join_href(rel, name, *is_dir);
-        let href = escape_html(&href_raw);
-        let mtime = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-        let mtime_secs = mtime
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map(|duration| duration.as_secs())
-            .unwrap_or(0);
-        let time_label = format_mtime(mtime);
         if *is_dir {
-            let zip_link = if can_zip {
-                format!(
-                    "<a class=\"dl zip\" href=\"{href}?download=zip\" \
-                     aria-label=\"打包下载 {name}\" data-tip=\"下载\" data-zip=\"1\">{download}\
-                     <span class=\"dl-label\">下载</span></a>",
-                    name = escape_html(name),
-                    download = icon("download")
-                )
-            } else {
-                String::new()
-            };
-            dir_rows.push_str(&format!(
-                "<div class=\"dir-row\" data-kind=\"dir\" data-mtime=\"{mtime_secs}\">\
-                 <span class=\"file-icon folder\">{icon}</span>\
-                 <a class=\"nm\" href=\"{href}\" title=\"{name}\">{name}</a>\
-                 <span class=\"meta-size\">—</span>\
-                 <span class=\"meta-time\">{time_label}</span>\
-                 <span class=\"row-actions\">{zip_link}</span></div>",
-                icon = icon("folder"),
-                name = escape_html(name),
-                time_label = time_label,
-                zip_link = zip_link
-            ));
+            rows.push_str(&dir_row_html(rel, name, metadata, can_zip));
         } else {
-            let size_bytes = metadata.len();
-            let size_label = format_size(size_bytes);
-            let html = html_plugin::is_html_path(Path::new(name));
-            let source_link = if html && !state.safe && state.plugins.action(ActionKind::HtmlSource)
-            {
-                format!(
-                    "<a class=\"dl\" href=\"{href}?raw=1\" title=\"查看 {name} 源码\" \
-                     aria-label=\"查看 {name} 源码\">{code}<span class=\"dl-label\">源码</span></a>",
-                    name = escape_html(name),
-                    code = icon("code")
-                )
-            } else {
-                String::new()
-            };
-            let media = if state.plugins.preview(PreviewKind::Media) {
-                media_plugin::media_kind(Path::new(name))
-            } else {
-                None
-            };
-            let media_attrs = media
-                .map(|kind| {
-                    format!(
-                        " data-media=\"{kind}\" data-media-src=\"{src}\" data-media-name=\"{label}\"",
-                        kind = kind,
-                        src = escape_html(&href_raw),
-                        label = escape_html(name),
-                    )
-                })
-                .unwrap_or_default();
-            let file_icon = match file_icons::file_icon_for(name) {
-                Some((_, svg)) => format!("<span class=\"file-icon\">{svg}</span>"),
-                None => format!("<span class=\"file-icon\">{}</span>", icon("file")),
-            };
-            file_rows.push_str(&format!(
-                "<div class=\"dir-row\" data-file=\"{file}\" data-kind=\"file\" \
-                 data-size=\"{size_bytes}\" data-mtime=\"{mtime_secs}\"{media_attrs}>\
-                 {file_icon}\
-                 <a class=\"nm\" href=\"{href}\" title=\"{name}\">{name}</a>\
-                 <span class=\"meta-size\">{size}</span>\
-                 <span class=\"meta-time\">{time}</span>\
-                 <span class=\"row-actions\">{source_link}\
-                 <a class=\"dl\" href=\"{href}?download=1\" data-tip=\"下载\" \
-                 aria-label=\"下载 {name}\">{download}<span class=\"dl-label\">下载</span></a>\
-                 <span class=\"row-more more-menu\" hidden><button class=\"dl more-btn\" type=\"button\" \
-                 aria-label=\"更多操作\" data-tip=\"更多\">{more}</button>\
-                 <div class=\"more-panel\" hidden><div class=\"page-actions\"></div></div></span>\
-                 </span></div>",
-                file = escape_html(name),
-                size_bytes = size_bytes,
-                mtime_secs = mtime_secs,
-                media_attrs = media_attrs,
-                file_icon = file_icon,
-                name = escape_html(name),
-                size = size_label,
-                time = time_label,
-                source_link = source_link,
-                download = icon("download"),
-                more = icon("more")
-            ));
+            rows.push_str(&file_row_html(state, rel, name, metadata));
         }
     }
-    let mut list = String::new();
-    list.push_str(&dir_rows);
-    list.push_str(&file_rows);
-    let sections = if list.is_empty() {
-        "<div class=\"empty-state\">这个目录是空的。</div>".to_string()
+    let sections = if rows.is_empty() {
+        empty_state_html(rel, filtered, state.safe)
     } else {
-        let header = "<div class=\"dir-head\" role=\"row\">\
-             <span class=\"head-icon\" aria-hidden=\"true\"></span>\
-             <span class=\"head-col head-name\" role=\"columnheader\" aria-sort=\"none\">\
-             <button class=\"dir-sort\" type=\"button\" data-sort=\"name\" title=\"按名称排序\" disabled>\
-             名称<span class=\"sort-mark\" aria-hidden=\"true\"></span></button></span>\
-             <span class=\"head-col head-size\" role=\"columnheader\" aria-sort=\"none\">\
-             <button class=\"dir-sort\" type=\"button\" data-sort=\"size\" title=\"按大小排序\" disabled>\
-             大小<span class=\"sort-mark\" aria-hidden=\"true\"></span></button></span>\
-             <span class=\"head-col head-time\" role=\"columnheader\" aria-sort=\"none\">\
-             <button class=\"dir-sort\" type=\"button\" data-sort=\"time\" title=\"按修改时间排序\" disabled>\
-             修改时间<span class=\"sort-mark\" aria-hidden=\"true\"></span></button></span>\
-             <span class=\"head-col head-actions\" role=\"columnheader\">操作</span>\
-             </div>";
-        format!("<div class=\"dir-list\">{header}{list}</div>")
+        format!("<div class=\"dir-list\">{DIR_HEAD_HTML}{rows}</div>")
     };
     let dir_name = if rel.is_empty() {
         root_name(state)
@@ -405,11 +713,17 @@ async fn list_dir_with(
             false,
         )
     });
+    let mut notice = archive
+        .map(|view| archive_notice_html(view.skipped))
+        .unwrap_or_default();
+    if archive_at_limit {
+        notice.push_str(&archive_depth_notice_html(state.archive_max_depth));
+    }
     let body = format!(
-        "<div class=\"content-card\">{island_head}{sections}</div>{overlay}",
+        "<div class=\"content-card\">{island_head}{notice}{sections}</div>",
         island_head = island_head.as_deref().unwrap_or_default(),
-        sections = sections,
-        overlay = if can_zip { zip_overlay_html() } else { "" }
+        notice = notice,
+        sections = sections
     );
     html_page(
         state,

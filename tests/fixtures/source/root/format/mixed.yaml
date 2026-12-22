@@ -1,0 +1,9 @@
+name: 'mirador'
+owner: "perry"
+server: {host:'127.0.0.1',port:8000,safe:false}
+items: ['source',"search",media]
+# keep 'single' and "double" quotes verbatim: https://example.com/docs?view=1&mode=full
+description: >-
+  block scalar lines
+  must keep their indentation
+  exactly as written

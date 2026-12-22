@@ -162,13 +162,13 @@ export function refreshServerRecord(server) {
   return record;
 }
 
-export async function startServer({ root, mode = 'trusted', extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false, noSettings = false } = {}) {
+export async function startServer({ root, mode = 'trusted', extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false, noSettings = false, port: requestedPort, portTries = 0, cwd } = {}) {
   if (!root) throw new Error('startServer requires root');
   const binary = findBinary();
   let lastError = '';
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    const port = await freePort();
-    const flags = ['--host', '127.0.0.1', '--port', String(port), '--port-tries', '0'];
+    const port = requestedPort ?? await freePort();
+    const flags = ['--host', '127.0.0.1', '--port', String(port), '--port-tries', String(portTries)];
     if (!omitRoot) flags.push('--root', root);
     if (mode === 'trusted') flags.push('--trust');
     if (mode === 'untrusted') flags.push('--untrusted');
@@ -177,24 +177,28 @@ export async function startServer({ root, mode = 'trusted', extraArgs = [], env 
     if (setupConfig) await setupConfig(configDir);
     const child = spawn(binary, flags, {
       stdio: ['ignore', 'ignore', 'pipe'],
+      cwd,
       env: { ...process.env, MIRADOR_CONFIG_DIR: configDir, ...env },
     });
     let log = '';
     child.stderr.on('data', (chunk) => { log += chunk.toString(); });
     let exited = false;
     child.once('exit', () => { exited = true; });
-    const url = `http://127.0.0.1:${port}`;
+    let url = `http://127.0.0.1:${port}`;
     let runtimeRecord = null;
     const deadline = Date.now() + 10000;
     while (Date.now() < deadline) {
       if (exited) break;
       try {
-        const response = await fetch(`${url}/`);
-        if (response.status < 500) {
-          const records = await readRuntimeRecords(configDir);
-          runtimeRecord = records.find((record) => record.pid === child.pid) || null;
-          if (runtimeRecord) break;
+        const records = await readRuntimeRecords(configDir);
+        runtimeRecord = records.find((record) => record.pid === child.pid) || null;
+        if (!runtimeRecord) {
+          await sleep(50);
+          continue;
         }
+        if (runtimeRecord.main_port) url = `http://127.0.0.1:${runtimeRecord.main_port}`;
+        const response = await fetch(`${url}/`);
+        if (response.status < 500) break;
       } catch { /* still starting */ }
       await sleep(50);
     }
@@ -249,7 +253,7 @@ export async function startServer({ root, mode = 'trusted', extraArgs = [], env 
       };
       const server = {
         url,
-        port,
+        port: runtimeRecord.main_port || port,
         root,
         binary,
         configDir,
@@ -421,6 +425,10 @@ export async function launchBrowser({ ignoreCertificateErrors = false } = {}) {
   const child = spawn(chrome, [
     headless, '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage',
     ...(ignoreCertificateErrors ? ['--ignore-certificate-errors'] : []),
+    // Linux 容器里的 headless Chrome 默认没有指针设备，会报告 (hover: none) /
+    // (pointer: coarse)，使依赖 @media (hover: hover) 的真实桌面悬停样式无法测试。
+    // 与 Playwright 一样声明一个可悬停的细指针；触摸测试仍可显式启 touch emulation。
+    '--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2',
     '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0',
     `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -450,6 +458,129 @@ export async function launchBrowser({ ignoreCertificateErrors = false } = {}) {
     await rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {});
   };
   return { openPage, close };
+}
+
+/**
+ * Add artificial network latency so a document navigation stays in flight long
+ * enough for the delayed loading overlay to appear. Pass 0 to disable.
+ */
+export async function setNetworkLatency(page, latencyMs) {
+  await page.send('Network.enable');
+  await page.send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency: latencyMs,
+    downloadThroughput: latencyMs > 0 ? 20 * 1024 * 1024 : -1,
+    uploadThroughput: latencyMs > 0 ? 20 * 1024 * 1024 : -1,
+  });
+}
+
+/**
+ * Record loading-overlay lifecycle events on the page and persist them to
+ * sessionStorage on pagehide. CDP Runtime.evaluate is deferred while a document
+ * navigation is pending, so navigation tests with network latency read this log
+ * after the destination page loads. Each show event captures the card text,
+ * ARIA role/live attributes, spinner presence and geometry.
+ */
+export async function installLoadingRecorder(page) {
+  await page.evaluate(`(() => {
+    const events = [];
+    let shown = null;
+    let settleTimer = 0;
+    const snapshot = () => {
+      const overlay = document.querySelector('.loading-overlay');
+      if (!overlay) return null;
+      const card = overlay.querySelector('.loading-card');
+      const rect = card?.getBoundingClientRect();
+      const overlayRect = overlay.getBoundingClientRect();
+      return {
+        t: Math.round(performance.now()),
+        text: (card?.textContent || '').trim(),
+        role: card?.getAttribute('role') || '',
+        live: card?.getAttribute('aria-live') || '',
+        spinner: !!card?.querySelector('.loading-spinner'),
+        dock: overlay.dataset.dock || '',
+        position: getComputedStyle(overlay).position,
+        overlayAnimation: getComputedStyle(overlay).animationName,
+        cardAnimation: card ? getComputedStyle(card).animationName : '',
+        spinnerAnimation: card?.querySelector('.loading-spinner')
+          ? getComputedStyle(card.querySelector('.loading-spinner')).animationName
+          : '',
+        overlayOpacity: getComputedStyle(overlay).opacity,
+        full: Math.abs(overlayRect.width - innerWidth) <= 1 && Math.abs(overlayRect.height - innerHeight) <= 1,
+        card: rect ? {
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+          left: Math.round(rect.left),
+          top: Math.round(rect.top),
+        } : null,
+        viewport: { width: innerWidth, height: innerHeight },
+      };
+    };
+    const record = () => {
+      const state = snapshot();
+      if (state && !shown) {
+        shown = state;
+        const event = { type: 'show', ...state };
+        events.push(event);
+        // The scrim/card entry animations start at opacity 0 and a 6px offset;
+        // record a settled snapshot once they finish for geometry assertions.
+        if (settleTimer) clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(() => {
+          settleTimer = 0;
+          const settled = snapshot();
+          if (settled) {
+            event.settled = settled;
+            persist();
+          }
+        }, 260);
+      } else if (!state && shown) {
+        shown = null;
+        events.push({ type: 'hide', t: Math.round(performance.now()) });
+      }
+    };
+    const persist = () => {
+      try { sessionStorage.setItem('__loadingEvents', JSON.stringify(events)); } catch { /* ignore */ }
+    };
+    const observer = new MutationObserver(record);
+    observer.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('pagehide', () => {
+      record();
+      events.push({
+        type: 'pagehide',
+        t: Math.round(performance.now()),
+        overlay: document.querySelector('.loading-overlay') ? 'present' : 'absent',
+      });
+      persist();
+    });
+    window.addEventListener('pageshow', (event) => {
+      events.push({
+        type: 'pageshow',
+        t: Math.round(performance.now()),
+        persisted: Boolean(event.persisted),
+        overlay: document.querySelector('.loading-overlay') ? 'present' : 'absent',
+      });
+      persist();
+    });
+    try {
+      sessionStorage.removeItem('__loadingEvents');
+      sessionStorage.removeItem('__loadingClickAt');
+    } catch { /* ignore */ }
+    persist();
+  })()`);
+}
+
+/** Read the loading lifecycle log persisted by installLoadingRecorder(). */
+export async function readLoadingEvents(page) {
+  return page.evaluate(`(() => {
+    try {
+      return {
+        events: JSON.parse(sessionStorage.getItem('__loadingEvents') || '[]'),
+        clickAt: Number(sessionStorage.getItem('__loadingClickAt') || '0'),
+      };
+    } catch {
+      return { events: [], clickAt: 0 };
+    }
+  })()`);
 }
 
 export function hasCommand(name) {

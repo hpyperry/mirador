@@ -94,7 +94,9 @@ mirador 的源码是自有代码；交付二进制嵌入了以下第三方资产
 
 ## 许可证状态
 
-本仓库自身采用 **MIT**（见 `LICENSE`，Copyright © 2026 hpy）。
+本仓库自身采用 **MITNC-1.0**（MIT + NO CLAUDE License，见 `LICENSE`，Copyright © 2026 hpy；
+协议来源：<https://github.com/the-shop/mitnc>）。该限制仅适用于本仓库原创部分，
+不改变下列第三方组件各自的 MIT / Apache-2.0 / OFL 等许可与声明。
 发布前用 `cargo deny` / `cargo license` 复核传递依赖的许可证；
 `tools/spike/` 里的 markdown-it / parse5 等 Node 依赖只用于开发探针，
 不进入交付二进制。

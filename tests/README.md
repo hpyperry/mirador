@@ -6,9 +6,10 @@
 |---|---|---|
 | `run-feature.mjs` | 模块 feature 测试运行器；按模块或全部并行运行，`--jobs N` 控制并发 | `node tests/run-feature.mjs markdown` / `node tests/run-feature.mjs --jobs 4` |
 | `features/harness.mjs` | 启动真实二进制、临时复制夹具、`fetchText` 与 headless Chrome CDP 封装 | — |
-| `features/*.test.mjs` | 15 个模块的真实浏览器/HTTP 测试：`markdown` `directory` `search` `source` `encoding` `layout` `navigation` `html` `archives` `media` `export` `security` `settings` `plugins` `baseline` | `node tests/run-feature.mjs <module>` |
+| `features/*.test.mjs` | 16 个模块的真实浏览器/HTTP 测试：`markdown` `directory` `search` `source` `encoding` `layout` `navigation` `html` `archives` `media` `export` `security` `settings` `plugins` `limits` `baseline` | `node tests/run-feature.mjs <module>` |
 | `fixtures/` | 模块夹具：每个目录 `README.md` + `root/`，索引见 [`fixtures/README.md`](fixtures/README.md) | 直接 `--root tests/fixtures/<module>/root` |
 | `render_compat.rs` / `golden.rs` / `golden/` | 渲染契约与 32 条 golden 逐字节快照 | `cargo test` |
+| `archive_special_entries.rs` / `archive_folder_zip.rs` / `directory_empty.rs` | 压缩包链接/设备/FIFO 跳过、虚拟目录文件夹打包下载、空目录空态的服务端路由断言 | `cargo test` |
 | `baseline-probe.mjs` | 在真实浏览器里跑 Chromium 111/109/105 基线自检页 | `node tests/baseline-probe.mjs --profile=111` |
 | `format-probe.mjs` | 逐个打开 `/format/` 全部 33 个格式化夹具（含 Java）、触发格式化、检查多行/溢出并生成 PNG 截图 | `node tests/format-probe.mjs <out-dir>` |
 | `format-stress.mjs` | 可选大文件格式化压力探针：1–5 MB JSON/JS/Markdown/Java 与本机 PATH 工具，检查耗时、分块渲染与超时；夹具固定写到 `tests/tmp-format-stress/`（git 忽略，可 `--dir` 覆盖），可直接对该目录启动服务 | `MIRADOR_BIN=<mirador> node tests/format-stress.mjs` |

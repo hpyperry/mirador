@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -16,12 +17,28 @@ use tokio::process::Command;
 use tokio::sync::Semaphore;
 
 use crate::fsutil::{self, LockMode, WriteMode};
+use crate::limits::FormatLimits;
 
 pub const PLUGIN_API_VERSION: u32 = 1;
-const FORMAT_OUTPUT_LIMIT: usize = 32 * 1024 * 1024;
-const MAX_FORMAT_CONCURRENCY: usize = 2;
 
-static FORMAT_SLOTS: Semaphore = Semaphore::const_new(MAX_FORMAT_CONCURRENCY);
+/// Runtime gate for system formatter processes: the concurrency semaphore and
+/// stdout cap come from the effective `FormatLimits` (#207) and are shared by
+/// every `/_format` request handled by this `PluginHost`.
+struct FormatGate {
+    slots: Arc<Semaphore>,
+    output_limit: usize,
+}
+
+impl FormatGate {
+    fn new(limits: FormatLimits) -> Self {
+        Self {
+            // Validation rejects 0; clamp defensively so a library caller
+            // cannot deadlock the process-wide gate.
+            slots: Arc::new(Semaphore::new(limits.max_concurrency.max(1))),
+            output_limit: usize::try_from(limits.max_output_bytes).unwrap_or(usize::MAX),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -476,6 +493,7 @@ pub struct PluginHost {
     pub diagnostics: Vec<String>,
     pub plugin_dirs: Vec<PathBuf>,
     pub missing_system_tools: Vec<String>,
+    format_gate: Arc<FormatGate>,
 }
 
 impl PluginHost {
@@ -665,7 +683,7 @@ const SYSTEM_TOOLS: &[SystemToolSpec] = &[
         tool: "shfmt",
         command: "shfmt",
         label: "Shell · shfmt",
-        description: "处理 Shell 脚本（.sh/.bash）",
+        description: "处理 Shell 脚本（.sh/.bash）；Shell 无内置格式化器，需本机安装 shfmt（PATH 或设置页路径配置）",
         extensions: &["sh", "bash"],
         args: &[],
     },
@@ -673,7 +691,7 @@ const SYSTEM_TOOLS: &[SystemToolSpec] = &[
         tool: "fish_indent",
         command: "fish_indent",
         label: "Fish · fish_indent",
-        description: "处理 Fish 脚本（.fish）",
+        description: "处理 Fish 脚本（.fish）；Shell 无内置格式化器，需本机安装 fish_indent（PATH 或设置页路径配置）",
         extensions: &["fish"],
         args: &[],
     },
@@ -1298,10 +1316,18 @@ fn compose(
         diagnostics: ctx.diagnostics,
         plugin_dirs,
         missing_system_tools,
+        format_gate: Arc::new(FormatGate::new(FormatLimits::default())),
     }
 }
 
 impl PluginHost {
+    /// Apply the effective formatter limits. The host is built once per
+    /// process, so the gate (semaphore + output cap) is fixed for that run.
+    pub fn with_format_limits(mut self, limits: FormatLimits) -> Self {
+        self.format_gate = Arc::new(FormatGate::new(limits));
+        self
+    }
+
     /// Built-in composition used by unit tests and library callers; includes
     /// Prettier, never probes the host machine or reads plugin directories.
     pub fn builtins() -> Self {
@@ -1383,6 +1409,7 @@ impl PluginHost {
 }
 
 pub async fn execute_format_provider(
+    host: &PluginHost,
     provider: &FormatProvider,
     content: &str,
     filename: &str,
@@ -1395,7 +1422,9 @@ pub async fn execute_format_provider(
     else {
         return Err("该格式化器在浏览器端 Worker 运行".to_string());
     };
-    let _permit = FORMAT_SLOTS
+    let gate = &host.format_gate;
+    let _permit = gate
+        .slots
         .try_acquire()
         .map_err(|_| "格式化任务繁忙，请稍后重试".to_string())?;
     let safe_name = Path::new(filename)
@@ -1456,8 +1485,11 @@ pub async fn execute_format_provider(
             format!("格式化失败：{detail}")
         });
     }
-    if result.stdout.len() > FORMAT_OUTPUT_LIMIT {
-        return Err("格式化输出超过上限".to_string());
+    if result.stdout.len() > gate.output_limit {
+        return Err(format!(
+            "格式化输出超过上限（{}）",
+            crate::limits::size_label(gate.output_limit as u64)
+        ));
     }
     String::from_utf8(result.stdout).map_err(|_| "格式化输出不是 UTF-8".to_string())
 }
@@ -1863,6 +1895,47 @@ mod tests {
                 .as_deref()
                 .unwrap_or_default()
                 .contains("no.such.service")
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn configured_format_limits_govern_output_and_concurrency() {
+        let provider = FormatProvider {
+            id: "test-cat".to_string(),
+            plugin_id: "test".to_string(),
+            label: "cat".to_string(),
+            extensions: vec!["txt".to_string()],
+            file_names: Vec::new(),
+            engine: FormatEngine::System {
+                program: PathBuf::from("/bin/cat"),
+                args: Vec::new(),
+                timeout_ms: 5000,
+            },
+            priority: 1,
+        };
+        let host = PluginHost::builtins().with_format_limits(FormatLimits {
+            max_output_bytes: 4,
+            max_concurrency: 1,
+            ..Default::default()
+        });
+        let error = execute_format_provider(&host, &provider, "hello", "a.txt")
+            .await
+            .unwrap_err();
+        assert!(error.contains("格式化输出超过上限"), "{error}");
+        assert_eq!(
+            execute_format_provider(&host, &provider, "hi", "a.txt")
+                .await
+                .unwrap(),
+            "hi"
+        );
+        let _held = host.format_gate.slots.try_acquire().unwrap();
+        let busy = execute_format_provider(&host, &provider, "hi", "a.txt")
+            .await
+            .unwrap_err();
+        assert!(
+            busy.contains("格式化繁忙") || busy.contains("繁忙"),
+            "{busy}"
         );
     }
 }

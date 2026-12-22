@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use clap::Parser;
 use mirador::fsutil::{self, LockMode};
-use mirador::{cli, instance, server, settings, trust};
+use mirador::{cli, instance, instances_cli, server, settings, trust};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -73,41 +73,11 @@ async fn main() -> anyhow::Result<()> {
                 }
                 return Ok(());
             }
-            cli::Commands::Instances => {
+            cli::Commands::Instances { json } => {
                 let base =
                     settings::config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
                 let records = instance::list_live_instances(&base);
-                if records.is_empty() {
-                    println!("没有正在运行的 mirador 实例");
-                    return Ok(());
-                }
-                println!("运行码\t类型\t配置标识\t根目录\t主地址\t设置页地址\t配置目录");
-                for record in records {
-                    let kind = record.kind.label();
-                    let (config_id, config_dir) = match record.kind {
-                        instance::InstanceKind::Ephemeral => {
-                            ("无（内存配置）".to_string(), "—".to_string())
-                        }
-                        instance::InstanceKind::Profile => (
-                            record
-                                .config_id
-                                .clone()
-                                .or_else(|| record.profile.clone())
-                                .unwrap_or_else(|| "—".to_string()),
-                            record.config_dir.clone().unwrap_or_else(|| "—".to_string()),
-                        ),
-                    };
-                    println!(
-                        "{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                        record.code,
-                        kind,
-                        config_id,
-                        record.root,
-                        record.main_origin,
-                        record.settings_origin,
-                        config_dir
-                    );
-                }
+                instances_cli::print_instances(&records, *json)?;
                 return Ok(());
             }
         }
@@ -135,6 +105,7 @@ async fn main() -> anyhow::Result<()> {
     let root = cli.resolve_root()?;
     let max_preview = cli.max_preview_bytes()?;
     let export_max_bytes = cli.export_max_bytes_value()?;
+    let limits = cli.limits()?;
     let tls = match cli.tls_files()? {
         None => None,
         Some((cert, key)) => Some(server::load_tls(cert, key)?),
@@ -164,6 +135,7 @@ async fn main() -> anyhow::Result<()> {
         root.clone(),
         max_preview,
         export_max_bytes,
+        limits,
         trust,
         tls,
         effective,

@@ -79,7 +79,7 @@ pub(super) const SPECS: &[PrettierSpec] = &[
         parser: "graphql",
     },
     PrettierSpec {
-        extensions: &["xml"],
+        extensions: &["xml", "xsd"],
         file_names: &[],
         parser: "xml",
     },

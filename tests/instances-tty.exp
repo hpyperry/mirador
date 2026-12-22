@@ -1,0 +1,6 @@
+#!/usr/bin/env expect
+# Render `mirador instances` under a real pty with a fixed terminal width.
+# Environment: BIN, CONFIG_DIR, COLUMNS.
+set timeout 20
+spawn env MIRADOR_CONFIG_DIR=$env(CONFIG_DIR) COLUMNS=$env(COLUMNS) $env(BIN) instances
+expect eof
