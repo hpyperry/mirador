@@ -425,6 +425,10 @@ export async function launchBrowser({ ignoreCertificateErrors = false } = {}) {
   const child = spawn(chrome, [
     headless, '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage',
     ...(ignoreCertificateErrors ? ['--ignore-certificate-errors'] : []),
+    // Linux 容器里的 headless Chrome 默认没有指针设备，会报告 (hover: none) /
+    // (pointer: coarse)，使依赖 @media (hover: hover) 的真实桌面悬停样式无法测试。
+    // 与 Playwright 一样声明一个可悬停的细指针；触摸测试仍可显式启 touch emulation。
+    '--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2',
     '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0',
     `--user-data-dir=${profile}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
