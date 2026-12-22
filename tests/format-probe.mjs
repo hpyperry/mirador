@@ -23,6 +23,7 @@ const fixtures = [
   ['/format/data.jsonc', 'data.jsonc'], ['/format/tag.vue', 'tag.vue'],
   ['/format/widget.svelte', 'widget.svelte'], ['/format/schema.graphql', 'schema.graphql'],
   ['/format/query.gql', 'query.gql'], ['/format/config.xml', 'config.xml'],
+  ['/format/schema.xsd', 'schema.xsd'],
   ['/format/settings.ini', 'settings.ini'], ['/format/legacy.cfg', 'legacy.cfg'],
   ['/format/legacy.conf', 'legacy.conf'], ['/format/app.properties', 'app.properties'],
   ['/format/app.env', 'app.env'], ['/format/.editorconfig', '.editorconfig'],

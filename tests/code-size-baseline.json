@@ -23,7 +23,7 @@
     "src/server/settings_ui.rs::render_settings_page": 587,
     "src/server/settings_ui.rs::run_settings_process": 174,
     "src/server/settings_ui.rs::settings_save": 575,
-    "src/server/source.rs::source_page": 271,
+    "src/server/source.rs::source_page": 236,
     "web/src/islands/cardscroll.ts::mountCardScrollbar": 203,
     "web/src/islands/export.ts::buildStandaloneHtml": 176,
     "web/src/islands/export.ts::mountExport": 219,

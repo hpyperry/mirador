@@ -120,6 +120,7 @@ export default async function run(check) {
       'schema.graphql': 8,
       'query.gql': 8,
       'config.xml': 6,
+      'schema.xsd': 8,
       'settings.ini': 4,
       'legacy.cfg': 4,
       'legacy.conf': 3,
@@ -155,6 +156,7 @@ export default async function run(check) {
       ['/format/schema.graphql', 'schema.graphql'],
       ['/format/query.gql', 'query.gql'],
       ['/format/config.xml', 'config.xml'],
+      ['/format/schema.xsd', 'schema.xsd'],
       ['/format/settings.ini', 'settings.ini'],
       ['/format/legacy.cfg', 'legacy.cfg'],
       ['/format/legacy.conf', 'legacy.conf'],
@@ -165,6 +167,10 @@ export default async function run(check) {
     ];
     for (const [fixturePath, label] of formatFixtures) {
       await page.goto(`${server.url}${fixturePath}`);
+      if (label === 'schema.xsd') {
+        check.eq('xsd label shown', await page.evaluate(`document.querySelector('.source-kind')?.textContent`), 'XSD');
+        check.eq('xsd highlights as xml', await page.evaluate(`document.querySelector('.source-wrap code')?.className.includes('language-xml')`), true);
+      }
       const hasButton = await page.evaluate(`document.getElementById('format-toggle') !== null`);
       if (!hasButton) {
         check.eq(`format button present for ${label}`, hasButton, true);
@@ -183,6 +189,13 @@ export default async function run(check) {
           return text.includes('<project name="mirador" version="3.4.1">\\n  <modules>\\n    <module name="web" path="./web" />');
         })()`), true);
       }
+      if (label === 'schema.xsd') {
+        check.eq('XSD formatting expands nested schema tags', await page.evaluate(`(() => {
+          const text = document.querySelector('.source-format-view code')?.textContent || '';
+          return text.includes('<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">\\n  <xs:element name="note" type="noteType" />') &&
+            text.includes('    <xs:sequence>\\n      <xs:element name="to" type="xs:string" />');
+        })()`), true);
+      }
       if (label === 'Sample.java') {
         check.eq('Java formatting uses dedicated worker', await page.evaluate(`(() => {
           const text = document.querySelector('.source-format-view code')?.textContent || '';
@@ -197,6 +210,29 @@ export default async function run(check) {
             text.includes('    "exportMaxPages": 200\\n  }');
         })()`), true);
       }
+    }
+    for (const [fixturePath, label, expectedClass, noteNeedle] of [
+      ['/format/legacy.dtd', 'DTD', 'language-xml', 'DTD 无内置格式化器'],
+      ['/format/script.bat', 'BAT', 'language-dos', 'BAT/CMD 无内置格式化器'],
+      ['/format/helper.cmd', 'BAT', 'language-dos', 'BAT/CMD 无内置格式化器'],
+    ]) {
+      await page.goto(`${server.url}${fixturePath}`);
+      await page.waitFor(`document.querySelectorAll('code.hljs span').length > 0`, 4000);
+      const unsupported = await page.evaluate(`(() => ({
+        label: document.querySelector('.source-kind')?.textContent || '',
+        highlight: document.querySelector('.source-wrap code')?.className || '',
+        hasFormatButton: document.getElementById('format-toggle') !== null,
+        note: document.querySelector('.source-format-note')?.textContent || '',
+        noteMarked: document.querySelector('.source-format-note')?.dataset.formatUnsupported === '1',
+        highlighted: document.querySelectorAll('code.hljs span').length > 0,
+      }))()`);
+      check.eq(`${label} label for ${fixturePath}`, unsupported.label, label);
+      check.includes(`${label} highlight class for ${fixturePath}`, unsupported.highlight, expectedClass);
+      check.eq(`${label} source highlights for ${fixturePath}`, unsupported.highlighted, true);
+      check.eq(`${label} hides format button for ${fixturePath}`, unsupported.hasFormatButton, false);
+      check.includes(`${label} explains missing formatter for ${fixturePath}`, unsupported.note, noteNeedle);
+      check.eq(`${label} marks formatter note for ${fixturePath}`, unsupported.noteMarked, true);
+      check.includes(`${label} points at plugin directory for ${fixturePath}`, unsupported.note, '插件目录清单');
     }
     await page.goto(`${server.url}/minimap-long.rs`);
     const codeLeftBefore = await page.evaluate(`document.querySelector('.source-wrap .code code')?.getBoundingClientRect().left || 0`);
@@ -267,6 +303,17 @@ export default async function run(check) {
   } finally {
     await browser.close();
     await server.stop();
+  }
+  const noTools = await startServer({ root: join(FIXTURES, 'source/root'), env: { PATH: '' }, noSettings: true });
+  try {
+    const shellPage = await fetchText(`${noTools.url}/format/deploy.sh`);
+    check.includes('shell source label', shellPage.text, '>Shell<');
+    check.includes('shell source explains missing formatter', shellPage.text, 'Shell 无内置格式化器');
+    check.includes('shell source points at shfmt', shellPage.text, 'shfmt');
+    check.includes('shell source points at settings path', shellPage.text, '插件与能力');
+    check.excludes('shell source hides format button without shfmt', shellPage.text, 'format-toggle');
+  } finally {
+    await noTools.stop();
   }
   const temp = await withTempRoot('source', async (root) => {
     const lines = Array.from({ length: 8000 }, (_, i) => `line ${i + 1} the quick brown fox jumps over the lazy dog`);
