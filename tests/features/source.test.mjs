@@ -1,6 +1,119 @@
 import { FIXTURES, startServer, launchBrowser, withTempRoot, fetchText } from './harness.mjs';
 import { join } from 'node:path';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
+import { preservesContent } from '../../web/src/format/content.ts';
+
+// 测试侧独立的 token 视图：注释/字面量原文逐字保留，其余非空白字符序列一致。
+// 它与实现共用同一套断言口径，但自行扫描，避免只依赖生产校验自证。
+const RAW_LEX = {
+  js: { line: ['//'], block: [['/*', '*/']], quotes: ["'", '"', '`'] },
+  json: { line: [], block: [], quotes: ['"'] },
+  json5: { line: ['//'], block: [['/*', '*/']], quotes: ["'", '"'] },
+  java: { line: ['//'], block: [['/*', '*/']], quotes: ["'", '"'] },
+  css: { line: [], block: [['/*', '*/']], quotes: ["'", '"'] },
+  scss: { line: ['//'], block: [['/*', '*/']], quotes: ["'", '"'] },
+  less: { line: ['//'], block: [['/*', '*/']], quotes: ["'", '"'] },
+  html: { line: [], block: [['<!--', '-->']], quotes: ["'", '"'] },
+  xml: { line: [], block: [['<!--', '-->']], quotes: ["'", '"'] },
+  yaml: { line: ['#'], block: [], quotes: ["'", '"'] },
+  graphql: { line: ['#'], block: [], quotes: ['"'] },
+  properties: { line: ['#', '!'], block: [], quotes: [] },
+  ini: { line: [';', '#'], block: [], quotes: [] },
+  md: { line: [], block: [], quotes: [] },
+};
+
+function rawTokenAt(text, index, mode) {
+  const rules = RAW_LEX[mode];
+  for (const [open, close] of rules.block) {
+    if (text.startsWith(open, index)) {
+      const end = text.indexOf(close, index + open.length);
+      return end < 0 ? text.length : end + close.length;
+    }
+  }
+  for (const open of rules.line) {
+    if (text.startsWith(open, index)) {
+      let end = index;
+      while (end < text.length && text[end] !== '\n' && text[end] !== '\r') end += 1;
+      return end;
+    }
+  }
+  for (const quote of rules.quotes) {
+    if (text[index] !== quote) continue;
+    let cursor = index + 1;
+    while (cursor < text.length) {
+      if (text[cursor] === '\\' && quote !== '`') {
+        cursor += 2;
+        continue;
+      }
+      if (text[cursor] === quote) return cursor + 1;
+      cursor += 1;
+    }
+    return -1;
+  }
+  return -1;
+}
+
+function contentSignature(text, mode) {
+  const parts = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    if (/\s/.test(text[cursor])) {
+      cursor += 1;
+      continue;
+    }
+    const end = rawTokenAt(text, cursor, mode);
+    if (end > cursor) {
+      parts.push(`\u0000R${end - cursor}:${text.slice(cursor, end)}`);
+      cursor = end;
+      continue;
+    }
+    parts.push(text[cursor]);
+    cursor += 1;
+  }
+  return parts.join('');
+}
+
+// 每个格式化夹具的独立断言口径：[测试侧词法模式, 服务端声明的 parser]。
+const FORMAT_CONTENT = {
+  'data.json': ['json', 'json'],
+  'script.js': ['js', 'babel'],
+  'no-semi.js': ['js', 'babel'],
+  'mixed-quotes.js': ['js', 'babel'],
+  'module.mjs': ['js', 'babel'],
+  'legacy.cjs': ['js', 'babel'],
+  'component.jsx': ['js', 'babel'],
+  'types.ts': ['js', 'typescript'],
+  'component.tsx': ['js', 'typescript'],
+  'styles.css': ['css', 'css'],
+  'normal.css': ['css', 'css'],
+  'styles.scss': ['scss', 'scss'],
+  'styles.less': ['less', 'less'],
+  'page.html': ['html', 'html'],
+  'legacy.htm': ['html', 'html'],
+  'page.xhtml': ['html', 'html'],
+  'page.xht': ['html', 'html'],
+  'tag.vue': ['html', 'vue'],
+  'widget.svelte': ['html', 'svelte'],
+  'notes.md': ['md', 'markdown'],
+  'guide.markdown': ['md', 'markdown'],
+  'doc.mdx': ['md', 'mdx'],
+  'config.yaml': ['yaml', 'yaml'],
+  'config.yml': ['yaml', 'yaml'],
+  'mixed.yaml': ['yaml', 'yaml'],
+  'data.json5': ['json5', 'json5'],
+  'data.jsonc': ['json5', 'jsonc'],
+  'schema.graphql': ['graphql', 'graphql'],
+  'query.gql': ['graphql', 'graphql'],
+  'config.xml': ['xml', 'xml'],
+  'settings.ini': ['ini', 'ini'],
+  'legacy.cfg': ['ini', 'ini'],
+  'legacy.conf': ['ini', 'ini'],
+  '.editorconfig': ['ini', 'ini'],
+  'app.properties': ['properties', 'dot-properties'],
+  'long.properties': ['properties', 'dot-properties'],
+  'app.env': ['properties', 'dot-properties'],
+  'Sample.java': ['java', 'java'],
+};
 
 export default async function run(check) {
   const server = await startServer({ root: join(FIXTURES, 'source/root') });
@@ -99,10 +212,11 @@ export default async function run(check) {
       'script.js': 8,
       'module.mjs': 5,
       'legacy.cjs': 5,
-      'component.jsx': 10,
+      'component.jsx': 3,
       'types.ts': 8,
-      'component.tsx': 8,
+      'component.tsx': 3,
       'styles.css': 12,
+      'normal.css': 4,
       'styles.scss': 12,
       'styles.less': 10,
       'page.html': 12,
@@ -112,11 +226,11 @@ export default async function run(check) {
       'notes.md': 8,
       'guide.markdown': 7,
       'config.yaml': 4,
-      'config.yml': 4,
+      'config.yml': 3,
       'doc.mdx': 3,
       'data.jsonc': 4,
-      'tag.vue': 8,
-      'widget.svelte': 7,
+      'tag.vue': 7,
+      'widget.svelte': 2,
       'schema.graphql': 8,
       'query.gql': 8,
       'config.xml': 6,
@@ -126,17 +240,24 @@ export default async function run(check) {
       'app.properties': 3,
       'app.env': 3,
       '.editorconfig': 4,
-      'Sample.java': 10,
+      'Sample.java': 9,
+      'no-semi.js': 8,
+      'mixed-quotes.js': 7,
+      'mixed.yaml': 9,
+      'long.properties': 4,
     };
     const formatFixtures = [
       ['/format/data.json', 'data.json'],
       ['/format/script.js', 'script.js'],
+      ['/format/no-semi.js', 'no-semi.js'],
+      ['/format/mixed-quotes.js', 'mixed-quotes.js'],
       ['/format/module.mjs', 'module.mjs'],
       ['/format/legacy.cjs', 'legacy.cjs'],
       ['/format/component.jsx', 'component.jsx'],
       ['/format/types.ts', 'types.ts'],
       ['/format/component.tsx', 'component.tsx'],
       ['/format/styles.css', 'styles.css'],
+      ['/format/normal.css', 'normal.css'],
       ['/format/styles.scss', 'styles.scss'],
       ['/format/styles.less', 'styles.less'],
       ['/format/page.html?raw=1', 'page.html'],
@@ -147,6 +268,7 @@ export default async function run(check) {
       ['/format/guide.markdown?raw=1', 'guide.markdown'],
       ['/format/config.yaml', 'config.yaml'],
       ['/format/config.yml', 'config.yml'],
+      ['/format/mixed.yaml', 'mixed.yaml'],
       ['/format/doc.mdx', 'doc.mdx'],
       ['/format/data.json5', 'data.json5'],
       ['/format/data.jsonc', 'data.jsonc'],
@@ -159,6 +281,7 @@ export default async function run(check) {
       ['/format/legacy.cfg', 'legacy.cfg'],
       ['/format/legacy.conf', 'legacy.conf'],
       ['/format/app.properties', 'app.properties'],
+      ['/format/long.properties', 'long.properties'],
       ['/format/app.env', 'app.env'],
       ['/format/.editorconfig', '.editorconfig'],
       ['/format/Sample.java', 'Sample.java'],
@@ -173,9 +296,82 @@ export default async function run(check) {
       await page.evaluate(`document.getElementById('format-toggle').click()`);
       const formatted = await page.waitFor(`document.querySelector('.source-format-view code') !== null && (document.querySelector('.source-format-view code')?.textContent || '').trim().length > 0`, 6000);
       check.eq(`format works for ${label}`, formatted, true);
+      const formattedText = await page.evaluate(`document.querySelector('.source-format-view code')?.textContent || ''`);
+      const sourceText = await readFile(join(FIXTURES, 'source/root/format', label), 'utf8');
+      const content = FORMAT_CONTENT[label];
+      if (content) {
+        const [mode, parser] = content;
+        check.eq(`${label} keeps token sequence and raw literals`, contentSignature(formattedText, mode), contentSignature(sourceText, mode));
+        check.eq(`${label} passes content-preservation gate`, preservesContent(sourceText, formattedText, parser), true);
+        check.eq(`${label} formatted text drops trailing newline`, formattedText.endsWith('\n'), false);
+        const anchors = await page.evaluate(`document.querySelectorAll('.source-format-view .gutter a').length`);
+        check.eq(`${label} line numbers match formatted lines`, anchors, formattedText.split('\n').length);
+      }
       if (expectedLines[label]) {
         const lineCount = await page.evaluate(`(document.querySelector('.source-format-view code')?.textContent || '').split('\\n').length`);
         check.eq(`${label} formats into multiple lines`, lineCount >= expectedLines[label], true);
+      }
+      if (label === 'script.js') {
+        const semis = (text) => (text.match(/;/g) || []).length;
+        check.eq('script.js keeps original mixed semicolon positions', semis(formattedText), semis(sourceText));
+        check.eq('script.js gets no Prettier-added semicolon after return', formattedText.includes('return prefix+" world"\n  }'), true);
+      }
+      if (label === 'no-semi.js') {
+        check.eq('no-semi.js keeps zero semicolons', formattedText.includes(';'), false);
+        check.eq('no-semi.js keeps single quotes', formattedText.includes("'HELLO'") && !formattedText.includes('"'), true);
+        check.eq('no-semi.js uses style-matched Prettier layout', formattedText.includes("  const prefix = options && options.upper ? 'HELLO' : 'hello'"), true);
+      }
+      if (label === 'mixed-quotes.js') {
+        check.eq('mixed-quotes.js keeps double-quoted first literal', formattedText.includes('const label="mirador";'), true);
+        check.eq('mixed-quotes.js keeps single-quoted second literal', formattedText.includes("const mode='compact';"), true);
+        check.eq('mixed-quotes.js keeps original semicolon count', (formattedText.match(/;/g) || []).length, (sourceText.match(/;/g) || []).length);
+      }
+      if (label === 'app.properties') {
+        check.eq('properties colon separator is not rewritten to equals', formattedText.includes('app.version: 3.4.1'), true);
+      }
+      if (label === 'long.properties') {
+        check.includes('properties long comment keeps .aspx URL intact', formattedText, 'aa752574(v=vs.85).aspx');
+        check.eq('properties long comments are not folded into extra comment lines', (formattedText.match(/^# /gm) || []).length, 2);
+        check.eq('properties long URL stays on one line', formattedText.includes('width?with=query&and=more'), true);
+        check.eq('properties long value stays on one line', (formattedText.split('\n').find((line) => line.startsWith('description')) || '').length > 100, true);
+      }
+      if (label === 'mixed.yaml') {
+        check.eq('YAML single quote preserved', formattedText.includes("name: 'mirador'"), true);
+        check.eq('YAML double quote preserved', formattedText.includes('owner: "perry"'), true);
+        check.eq('YAML mixed quotes are not normalized', formattedText.includes('name: "mirador"') || formattedText.includes("owner: 'perry'"), false);
+        check.eq('YAML flow map keeps single-quoted host', formattedText.includes("host:'127.0.0.1'"), true);
+        check.eq('YAML flow list keeps double-quoted item', formattedText.includes('"search"'), true);
+        check.eq('YAML block scalar keeps indentation and lines', formattedText.includes('  block scalar lines\n  must keep their indentation\n  exactly as written'), true);
+        check.eq('YAML comment raw text preserved', formattedText.includes("# keep 'single' and \"double\" quotes verbatim: https://example.com/docs?view=1&mode=full"), true);
+      }
+      if (label === 'config.yaml') {
+        check.eq('YAML double-quoted values stay double quoted', formattedText.includes('server: { host: "127.0.0.1", port: 8000, safe: false }') && !formattedText.includes("'"), true);
+      }
+      if (label === 'data.json5') {
+        check.eq('JSON5 keeps its original trailing comma', formattedText.includes('  ],\n}'), true);
+      }
+      if (label === 'data.jsonc') {
+        check.eq('JSONC does not gain a trailing comma', formattedText.includes(',\n}'), false);
+        check.eq('JSONC comment raw text preserved', formattedText.includes('// preview limit'), true);
+      }
+      if (label === 'normal.css') {
+        check.eq('normal CSS still formats through Prettier', formattedText.includes('  margin: 0;') && formattedText.includes('  color: #1f2933;'), true);
+      }
+      if (label === 'styles.css') {
+        check.eq('CSS fallback adds no semicolons', (formattedText.match(/;/g) || []).length, (sourceText.match(/;/g) || []).length);
+        check.eq('CSS fallback keeps selector/value spacing', formattedText.includes('  grid-template-columns:240px 1fr;') && formattedText.includes('@media (max-width:900px) {'), true);
+      }
+      if (label === 'styles.scss' || label === 'styles.less') {
+        check.eq(`${label} fallback adds no semicolons`, (formattedText.match(/;/g) || []).length, (sourceText.match(/;/g) || []).length);
+      }
+      if (label === 'page.html' || label === 'legacy.htm') {
+        check.eq(`${label} does not get self-closing void slashes added`, formattedText.includes('/>'), false);
+      }
+      if (label === 'tag.vue') {
+        check.eq('Vue script content is preserved verbatim', formattedText.includes('<script setup>const title="Vue Fixture";let count=0</script>'), true);
+      }
+      if (label === 'widget.svelte') {
+        check.eq('Svelte script content is preserved verbatim without added semicolons', formattedText.includes('<script>let count=0;function inc(){count+=1}</script>'), true);
       }
       if (label === 'config.xml') {
         check.eq('XML formatting expands nested tags', await page.evaluate(`(() => {
@@ -203,6 +399,18 @@ export default async function run(check) {
     await page.evaluate(`document.getElementById('format-toggle').click()`);
     check.eq('large formatted view uses chunks', await page.waitFor(`document.querySelectorAll('.source-format-view .source-chunk').length > 0`, 8000), true);
     check.eq('large formatted view restores lazy highlight', await page.waitFor(`document.querySelectorAll('.source-format-view code.hljs span').length > 0`, 8000), true);
+    const largeFormatted = await page.evaluate(`(() => {
+      const chunks = Array.from(document.querySelectorAll('.source-format-view .source-chunk'));
+      const codes = chunks.map((chunk) => chunk.querySelector('.code code')?.textContent || '');
+      return {
+        rows: chunks.reduce((sum, chunk) => sum + Number(chunk.dataset.rows || 0), 0),
+        joined: codes.join('\\n'),
+      };
+    })()`);
+    const largeSource = await readFile(join(FIXTURES, 'source/root/minimap-long.rs'), 'utf8');
+    check.eq('large formatted view chunks cover every line', largeFormatted.joined.split('\n').length, largeFormatted.rows);
+    check.eq('large formatted view drops the trailing newline line', largeFormatted.joined.endsWith('\n'), false);
+    check.eq('large formatted view keeps token content', preservesContent(largeSource, largeFormatted.joined, 'rs'), true);
     const codeLeftAfter = await page.evaluate(`document.querySelector('.source-format-view .code code')?.getBoundingClientRect().left || 0`);
     check.eq('large formatted view keeps code column aligned', Math.abs(codeLeftBefore - codeLeftAfter) <= 1, true);
     await page.goto(`${server.url}/plain.txt`);
