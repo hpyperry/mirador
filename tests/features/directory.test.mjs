@@ -1,4 +1,6 @@
 import { FIXTURES, startServer, launchBrowser, fetchText } from './harness.mjs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export default async function run(check) {
@@ -147,6 +149,108 @@ export default async function run(check) {
       const last = actions[actions.length - 1]?.getBoundingClientRect();
       return Boolean(last) && last.bottom <= card.bottom && last.bottom <= window.innerHeight;
     })()`, 2000), true);
+
+    // #203: empty directory states and parent navigation. A dedicated temp root
+    // keeps truly-empty and filtered-empty directories deterministic without
+    // writing into the committed fixture.
+    const emptyRoot = await mkdtemp(join(tmpdir(), 'mirador-directory-empty-'));
+    const emptyRootOnly = await mkdtemp(join(tmpdir(), 'mirador-directory-empty-root-'));
+    const safeRoot = await mkdtemp(join(tmpdir(), 'mirador-directory-safe-'));
+    let emptyServer;
+    let rootEmptyServer;
+    let safeServer;
+    try {
+      await mkdir(join(emptyRoot, 'empty'));
+      await mkdir(join(emptyRoot, 'parent', 'child-empty'), { recursive: true });
+      await mkdir(join(emptyRoot, 'filtered', '.hidden'), { recursive: true });
+      await writeFile(join(emptyRoot, 'filtered', '.hidden', '.keep'), 'hidden\n');
+      await mkdir(join(emptyRoot, 'filtered', 'node_modules'), { recursive: true });
+      await writeFile(join(emptyRoot, 'filtered', 'node_modules', 'x.js'), 'module.exports = 1;\n');
+      await mkdir(join(emptyRoot, 'skipped-only', 'node_modules'), { recursive: true });
+      await writeFile(join(emptyRoot, 'skipped-only', 'node_modules', 'x.js'), '');
+      await mkdir(join(emptyRoot, 'safe-only'), { recursive: true });
+      await writeFile(join(emptyRoot, 'safe-only', 'note.txt'), 'not shown when safe\n');
+      await mkdir(join(emptyRoot, 'filled'), { recursive: true });
+      await writeFile(join(emptyRoot, 'filled', 'a.md'), '# A\n');
+      await mkdir(join(emptyRoot, '中文 目录', '空'), { recursive: true });
+      await mkdir(join(safeRoot, 'safe-only'), { recursive: true });
+      await writeFile(join(safeRoot, 'safe-only', 'note.txt'), 'hidden in safe mode\n');
+      await writeFile(join(safeRoot, 'allowed.md'), '# Allowed\n');
+      emptyServer = await startServer({ root: emptyRoot });
+      rootEmptyServer = await startServer({ root: emptyRootOnly });
+      safeServer = await startServer({ root: safeRoot, mode: 'trusted', extraArgs: ['--safe'] });
+
+      await page.setViewport(1440, 900);
+      await page.goto(`${emptyServer.url}/empty/`);
+      check.eq('empty directory renders redesigned empty state', await page.evaluate(`(() => {
+        const el = document.querySelector('.empty-state');
+        if (!el) return false;
+        return el.dataset.emptyKind === 'empty' && el.dataset.emptyFiltered === '0' &&
+          el.querySelector('h1')?.textContent === '这个目录是空的' &&
+          el.querySelector('.empty-icon .icon')?.dataset.icon === 'folder' &&
+          !document.querySelector('.dir-list') && !document.querySelector('.dir-head');
+      })()`), true);
+      check.eq('empty directory primary action returns to parent', await page.evaluate(`(() => {
+        const a = document.querySelector('[data-empty-action="parent"]');
+        return !!a && a.getAttribute('href') === '/' && a.classList.contains('primary') && a.textContent.includes('返回上一级');
+      })()`), true);
+      check.eq('empty root-level directory has no separate home action', await page.evaluate(`document.querySelector('[data-empty-action="home"]') === null`), true);
+      await page.evaluate(`document.querySelector('[data-empty-action="parent"]').click()`);
+      check.eq('empty directory parent click lands on parent page', await page.waitFor(`location.pathname === '/' && Array.from(document.querySelectorAll('.dir-row[data-kind="dir"]')).some((row) => row.querySelector('.nm')?.textContent === 'parent')`, 3000), true);
+
+      await page.goto(`${emptyServer.url}/parent/child-empty/`);
+      check.eq('nested empty directory offers parent and home', await page.evaluate(`(() => {
+        const parent = document.querySelector('[data-empty-action="parent"]');
+        const home = document.querySelector('[data-empty-action="home"]');
+        const el = document.querySelector('.empty-state');
+        return parent?.getAttribute('href') === '/parent/' && home?.getAttribute('href') === '/' &&
+          el?.dataset.emptyRoot === undefined;
+      })()`), true);
+      await page.evaluate(`document.querySelector('[data-empty-action="parent"]').click()`);
+      check.eq('nested empty directory parent click returns up', await page.waitFor(`location.pathname === '/parent/' && Array.from(document.querySelectorAll('.dir-row[data-kind="dir"]')).some((row) => row.querySelector('.nm')?.textContent === 'child-empty')`, 3000), true);
+
+      await page.goto(`${emptyServer.url}/filtered/`);
+      check.eq('filtered-only directory is not called empty', await page.evaluate(`(() => {
+        const el = document.querySelector('.empty-state');
+        return el?.dataset.emptyKind === 'filtered' && Number(el.dataset.emptyFiltered) >= 1 &&
+          el.querySelector('h1')?.textContent === '没有可显示的内容' &&
+          el.textContent.includes('隐藏或跳过') && !el.textContent.includes('这个目录是空的') &&
+          document.querySelector('[data-empty-action="parent"]')?.getAttribute('href') === '/';
+      })()`), true);
+      await page.goto(`${emptyServer.url}/skipped-only/`);
+      check.eq('SKIP_DIRS-only directory is filtered-empty', await page.evaluate(`document.querySelector('.empty-state')?.dataset.emptyKind === 'filtered' && document.querySelector('.empty-state')?.textContent.includes('隐藏或跳过')`), true);
+
+      await page.goto(`${emptyServer.url}/${encodeURIComponent('中文 目录')}/${encodeURIComponent('空')}/`);
+      check.eq('encoded empty directory returns to encoded parent', await page.evaluate(`document.querySelector('[data-empty-action="parent"]')?.getAttribute('href') === '/%E4%B8%AD%E6%96%87%20%E7%9B%AE%E5%BD%95/'`), true);
+
+      await page.goto(`${emptyServer.url}/filled/`);
+      check.eq('filled directory keeps table header and rows', await page.evaluate(`!!document.querySelector('.dir-head') && !!document.querySelector('.dir-row[data-file="a.md"]') && document.querySelector('.empty-state') === null`), true);
+
+      await page.goto(`${rootEmptyServer.url}/`);
+      check.eq('empty root shows empty state without parent actions', await page.evaluate(`(() => {
+        const el = document.querySelector('.empty-state');
+        return el?.dataset.emptyKind === 'empty' && el.dataset.emptyRoot === '1' &&
+          document.querySelector('[data-empty-action]') === null &&
+          !document.querySelector('.dir-list') && document.querySelectorAll('.empty-state .page-actions').length === 0;
+      })()`), true);
+
+      await page.goto(`${safeServer.url}/safe-only/`);
+      check.eq('safe-filtered directory is distinguished from true empty', await page.evaluate(`(() => {
+        const el = document.querySelector('.empty-state');
+        return el?.dataset.emptyKind === 'filtered' && el.textContent.includes('安全模式') &&
+          el.querySelector('h1')?.textContent === '没有可显示的内容' &&
+          document.querySelector('[data-empty-action="parent"]')?.getAttribute('href') === '/';
+      })()`), true);
+      await page.goto(`${safeServer.url}/`);
+      check.eq('safe server keeps allowed directory content', await page.evaluate(`!!document.querySelector('.dir-row[data-file="allowed.md"]') && document.querySelector('.empty-state') === null`), true);
+    } finally {
+      await emptyServer?.stop();
+      await rootEmptyServer?.stop();
+      await safeServer?.stop();
+      await rm(emptyRoot, { recursive: true, force: true });
+      await rm(emptyRootOnly, { recursive: true, force: true });
+      await rm(safeRoot, { recursive: true, force: true });
+    }
     await page.close();
   } finally {
     await browser.close();

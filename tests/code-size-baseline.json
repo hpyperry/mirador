@@ -1,13 +1,13 @@
 {
   "files": {
-    "src/archive.rs": 1229,
+    "src/archive.rs": 1336,
     "src/instance.rs": 1013,
     "src/offline.rs": 1579,
     "src/plugin.rs": 1868,
-    "src/server.rs": 6336,
+    "src/server.rs": 6313,
     "src/server/settings_ui.rs": 2924,
     "web/src/islands/export.ts": 2417,
-    "web/src/styles/app.css": 4980
+    "web/src/styles/app.css": 4984
   },
   "functions": {
     "src/main.rs::main": 173,
@@ -15,7 +15,6 @@
     "src/server.rs::handle_file": 157,
     "src/server.rs::render_page": 188,
     "src/server.rs::run": 228,
-    "src/server/browse.rs::list_dir_with": 222,
     "src/server/page.rs::html_page": 264,
     "src/server/page.rs::icon": 158,
     "src/server/settings_ui.rs::build_override_displays": 196,

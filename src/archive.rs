@@ -168,12 +168,65 @@ impl fmt::Display for ArchiveError {
 
 impl std::error::Error for ArchiveError {}
 
+/// Counts entries an archive asked us to create that we refuse to write:
+/// symlinks, hardlinks, character/block devices, FIFOs and other special
+/// files. They never become files in the extraction cache; normal entries in
+/// the same archive stay previewable and the directory page shows a notice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SkippedEntries {
+    pub symlinks: usize,
+    pub hardlinks: usize,
+    pub special: usize,
+}
+
+impl SkippedEntries {
+    pub fn total(self) -> usize {
+        self.symlinks + self.hardlinks + self.special
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.total() == 0
+    }
+
+    /// User-visible notice rendered on archive directory pages. `None` when
+    /// nothing was skipped, so ordinary archives stay silent.
+    pub fn notice(self) -> Option<String> {
+        if self.is_empty() {
+            return None;
+        }
+        let mut parts = Vec::new();
+        if self.symlinks > 0 {
+            parts.push(format!("软链接 {}", self.symlinks));
+        }
+        if self.hardlinks > 0 {
+            parts.push(format!("硬链接 {}", self.hardlinks));
+        }
+        if self.special > 0 {
+            parts.push(format!("设备/FIFO {}", self.special));
+        }
+        Some(format!(
+            "已跳过 {} 个不支持的链接或设备条目（{}）；这些条目不会被解压写出，其余内容可正常预览。",
+            self.total(),
+            parts.join("、")
+        ))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SkipKind {
+    Symlink,
+    Hardlink,
+    Special,
+}
+
 #[derive(Debug)]
 pub struct Extracted {
     pub root: PathBuf,
     pub bytes: u64,
     pub entries: usize,
     pub kind: ArchiveKind,
+    /// Link/device/FIFO entries that were safely skipped instead of extracted.
+    pub skipped: SkippedEntries,
     last_used: AtomicU64,
 }
 
@@ -328,6 +381,7 @@ impl ArchiveStore {
             bytes: extracted.bytes,
             entries: extracted.entries,
             kind: request.kind,
+            skipped: extracted.skipped,
             last_used: AtomicU64::new(tick),
         });
 
@@ -447,6 +501,7 @@ fn create_private_dir(path: &Path) -> Result<(), ArchiveError> {
 struct ExtractedMeta {
     bytes: u64,
     entries: usize,
+    skipped: SkippedEntries,
 }
 
 #[derive(Default)]
@@ -454,6 +509,7 @@ struct Budget {
     bytes: u64,
     entries: usize,
     seen: HashSet<String>,
+    skipped: SkippedEntries,
 }
 
 impl Budget {
@@ -472,6 +528,14 @@ impl Budget {
         }
         Ok(())
     }
+
+    fn skip(&mut self, kind: SkipKind) {
+        match kind {
+            SkipKind::Symlink => self.skipped.symlinks += 1,
+            SkipKind::Hardlink => self.skipped.hardlinks += 1,
+            SkipKind::Special => self.skipped.special += 1,
+        }
+    }
 }
 
 fn extract_archive(request: &ArchiveRequest, dest: &Path) -> Result<ExtractedMeta, ArchiveError> {
@@ -487,6 +551,7 @@ fn extract_archive(request: &ArchiveRequest, dest: &Path) -> Result<ExtractedMet
     Ok(ExtractedMeta {
         bytes: budget.bytes,
         entries: budget.entries,
+        skipped: budget.skipped,
     })
 }
 
@@ -621,6 +686,30 @@ fn zip_mtime(value: zip::DateTime) -> Option<SystemTime> {
     (stamp >= 0).then(|| UNIX_EPOCH + Duration::from_secs(stamp as u64))
 }
 
+const UNIX_FILE_TYPE_MASK: u32 = 0o170000;
+
+/// Classify a Unix `st_mode` that names an entry we must not materialize.
+/// Type bits of 0 and regular/dir files are left to the normal extraction
+/// path; a symlink is counted separately from devices, FIFOs, sockets and
+/// unknown special types. Nothing is ever created from the returned kind.
+fn unix_special_kind(mode: u32) -> Option<SkipKind> {
+    match mode & UNIX_FILE_TYPE_MASK {
+        0 | 0o100000 | 0o040000 => None,
+        0o120000 => Some(SkipKind::Symlink),
+        _ => Some(SkipKind::Special),
+    }
+}
+
+/// 7-Zip on Unix stores `st_mode` in the high 16 bits of the Windows
+/// attributes and flags it with 0x8000 in the low word. Without that flag the
+/// entry carries ordinary DOS attributes and is treated as a regular file.
+fn seven_z_special_kind(entry: &sevenz_rust2::ArchiveEntry) -> Option<SkipKind> {
+    if !entry.has_windows_attributes || entry.windows_attributes & 0x8000 == 0 {
+        return None;
+    }
+    unix_special_kind(entry.windows_attributes >> 16)
+}
+
 fn extract_zip(path: &Path, dest: &Path, budget: &mut Budget) -> Result<(), ArchiveError> {
     let file = fs::File::open(path)
         .map_err(|error| ArchiveError::new(format!("无法打开 ZIP: {error}")))?;
@@ -633,16 +722,20 @@ fn extract_zip(path: &Path, dest: &Path, budget: &mut Budget) -> Result<(), Arch
         if file.encrypted() {
             return Err(ArchiveError::new("加密压缩包不支持预览"));
         }
-        if file.is_symlink() {
-            return Err(ArchiveError::new("压缩包包含符号链接"));
-        }
+        let unix_mode = file.unix_mode();
+        let skip = unix_mode.and_then(unix_special_kind);
         let utf8_flag = file.flags().as_u16() & 0x0800 != 0;
         let name = zip_name(&file, utf8_flag)?;
-        let is_dir = file.is_dir();
+        let is_dir =
+            file.is_dir() || unix_mode.is_some_and(|mode| mode & UNIX_FILE_TYPE_MASK == 0o040000);
         let Some(rel) = entry_relative_path(&name, is_dir)? else {
             continue;
         };
         budget.add_entry(&rel)?;
+        if let Some(kind) = skip {
+            budget.skip(kind);
+            continue;
+        }
         if is_dir {
             create_dir_entry(dest, &rel)?;
             continue;
@@ -695,14 +788,6 @@ fn extract_tar_reader<R: Read>(
         let mut entry =
             entry.map_err(|error| ArchiveError::new(format!("{label} 条目读取失败: {error}")))?;
         let kind = entry.header().entry_type();
-        if kind.is_symlink()
-            || kind.is_hard_link()
-            || kind.is_character_special()
-            || kind.is_block_special()
-            || kind.is_fifo()
-        {
-            return Err(ArchiveError::new("压缩包包含不支持的链接或设备文件"));
-        }
         if kind.is_gnu_longname()
             || kind.is_gnu_longlink()
             || kind.is_pax_global_extensions()
@@ -712,10 +797,23 @@ fn extract_tar_reader<R: Read>(
         }
         let name = decode_text(&entry.path_bytes());
         let is_dir = kind.is_dir();
+        let skip = if kind.is_symlink() {
+            Some(SkipKind::Symlink)
+        } else if kind.is_hard_link() {
+            Some(SkipKind::Hardlink)
+        } else if kind.is_character_special() || kind.is_block_special() || kind.is_fifo() {
+            Some(SkipKind::Special)
+        } else {
+            None
+        };
         let Some(rel) = entry_relative_path(&name, is_dir)? else {
             continue;
         };
         budget.add_entry(&rel)?;
+        if let Some(skip_kind) = skip {
+            budget.skip(skip_kind);
+            continue;
+        }
         if is_dir {
             create_dir_entry(dest, &rel)?;
             continue;
@@ -758,6 +856,10 @@ fn extract_7z(path: &Path, dest: &Path, budget: &mut Budget) -> Result<(), Archi
             budget
                 .add_entry(&rel)
                 .map_err(|error| sevenz_rust2::Error::Other(error.message.into()))?;
+            if let Some(kind) = seven_z_special_kind(entry) {
+                budget.skip(kind);
+                return Ok(true);
+            }
             if entry.is_directory {
                 create_dir_entry(&root, &rel)
                     .map_err(|error| sevenz_rust2::Error::Other(error.message.into()))?;
@@ -890,6 +992,7 @@ mod tests {
                 bytes,
                 entries: 0,
                 kind: ArchiveKind::Zip,
+                skipped: SkippedEntries::default(),
                 last_used: AtomicU64::new(1),
             }),
         );
@@ -900,6 +1003,7 @@ mod tests {
                 bytes,
                 entries: 0,
                 kind: ArchiveKind::Zip,
+                skipped: SkippedEntries::default(),
                 last_used: AtomicU64::new(2),
             }),
         );
@@ -942,6 +1046,7 @@ mod tests {
             bytes,
             entries: 0,
             kind: ArchiveKind::Zip,
+            skipped: SkippedEntries::default(),
             last_used: AtomicU64::new(1),
         });
         let live = old.clone();
@@ -954,6 +1059,7 @@ mod tests {
                 bytes,
                 entries: 0,
                 kind: ArchiveKind::Zip,
+                skipped: SkippedEntries::default(),
                 last_used: AtomicU64::new(2),
             }),
         );
@@ -982,6 +1088,7 @@ mod tests {
             bytes: 123,
             entries: 1,
             kind: ArchiveKind::Zip,
+            skipped: SkippedEntries::default(),
             last_used: AtomicU64::new(1),
         });
         let mut cache = CacheState {
