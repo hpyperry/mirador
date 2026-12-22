@@ -6,6 +6,10 @@
 
 use super::asset_routes::with_settings_assets;
 use super::document::{DocumentHead, document_head};
+use super::settings_runtime::{
+    PortField, displayed_port, displayed_port_string, editor_trust_values, preserve_auto_ports,
+    runtime_status_html, saved_trust_values,
+};
 use super::*;
 use crate::fsutil::{self, LockMode};
 
@@ -77,20 +81,6 @@ pub async fn run_settings_process(
         profile_location.clone(),
     ));
     runtime_ctx.set_cli_overrides(record.cli_overrides.clone());
-    let runtime = Arc::new(RuntimeSettings {
-        snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
-            effective: effective.clone(),
-            trusted,
-            security_level,
-            listening_tls: record.main_origin.starts_with("https://"),
-            default_root: record.default_root.clone(),
-        })),
-        csrf: random_nonce(),
-        settings_sessions: Arc::new(Mutex::new(HashMap::new())),
-        restart: Arc::new(tokio::sync::Notify::new()),
-        instance: runtime_ctx.clone(),
-        save_lock: Arc::new(tokio::sync::Mutex::new(())),
-    });
     let host = effective.host.clone();
     let (listener, settings_port) = bind_settings(
         &host,
@@ -120,6 +110,27 @@ pub async fn run_settings_process(
     let export_max_bytes =
         crate::cli::parse_size_for(&effective.export_max_bytes, "--export-max-bytes").unwrap_or(0);
     let plugins = Arc::new(PluginHost::load());
+    let runtime = Arc::new(RuntimeSettings {
+        snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
+            startup: effective.clone(),
+            effective: effective.clone(),
+            running: RunningState {
+                root: root.clone(),
+                main_port: record.main_port,
+                html_port: record.html_port,
+                settings_port: Some(settings_port),
+            },
+            trusted,
+            security_level,
+            listening_tls: tls_acceptor.is_some(),
+            default_root: record.default_root.clone(),
+        })),
+        csrf: random_nonce(),
+        settings_sessions: Arc::new(Mutex::new(HashMap::new())),
+        restart: Arc::new(tokio::sync::Notify::new()),
+        instance: runtime_ctx.clone(),
+        save_lock: Arc::new(tokio::sync::Mutex::new(())),
+    });
     let state = AppState::new(
         root,
         effective.safe,
@@ -383,6 +394,7 @@ pub(super) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
     if !root.is_dir() {
         return Err(format!("根目录不是目录：{root_raw}"));
     }
+    std::fs::read_dir(&root).map_err(|_| format!("根目录无法读取（权限不足）：{root_raw}"))?;
     let size_value = |field: &str, flag: &str| -> Result<String, String> {
         if let Some(raw_value) = form.get(&format!("{field}_value")) {
             let number = raw_value.trim();
@@ -1540,24 +1552,80 @@ async fn render_settings_page(
     let snapshot = runtime.snapshot.lock().unwrap().clone();
     let effective = &snapshot.effective;
     let value = |name: &str, fallback: String| settings_field_value(form, name, fallback);
+    let instance_ctx = &runtime.instance;
+    let profile_location = instance_ctx.profile_location();
+    let ephemeral = profile_location.is_none();
+    let stored_profile = profile_location
+        .as_ref()
+        .map(|location| settings::load_stored_from(&location.settings_path()))
+        .unwrap_or_default();
+    let explicit_overrides: std::collections::HashSet<String> =
+        instance_ctx.cli_overrides().into_iter().collect();
+    // The form is profile-based: start from the saved root (or the launch
+    // default) unless an explicit `--root` flag is overriding this run.
+    let baseline = settings_baseline(
+        &stored_profile,
+        snapshot.default_root.as_deref(),
+        &snapshot.running.root.to_string_lossy(),
+    );
+    // Ephemeral instances have no profile baseline, so they always start from
+    // the launch root; a profile starts from its saved root unless an explicit
+    // --root override is active (the runtime record tracks those names).
+    let root_from_launch = ephemeral
+        || (explicit_overrides.contains("root")
+            && baseline.root.as_deref() != Some(effective.root.to_string_lossy().as_ref()));
+    let root_default = if root_from_launch {
+        effective.root.to_string_lossy().to_string()
+    } else {
+        baseline
+            .root
+            .clone()
+            .unwrap_or_else(|| effective.root.to_string_lossy().to_string())
+    };
+    // Trust follows the root being edited: when the form points at a new root
+    // its existing trust.toml entry is the baseline (and the value saved).
+    let trust_root = form
+        .and_then(|form| form.get("root"))
+        .map(|raw| std::fs::canonicalize(raw).unwrap_or_else(|_| PathBuf::from(raw)))
+        .unwrap_or_else(|| {
+            std::fs::canonicalize(&root_default).unwrap_or_else(|_| PathBuf::from(&root_default))
+        });
+    let trust_baseline = trust::stored_for_root(&trust_root);
+    let (editor_trusted, editor_level) =
+        editor_trust_values(&snapshot, &trust_root, &explicit_overrides, trust_baseline);
     let host = value("host", effective.host.clone());
-    let port = value("port", effective.port.to_string());
+    let port = value(
+        "port",
+        displayed_port_string(
+            &snapshot,
+            PortField::Main,
+            &baseline,
+            &explicit_overrides,
+            !ephemeral,
+        ),
+    );
     let port_tries = value("port_tries", effective.port_tries.to_string());
     let html_port = value(
         "html_port",
-        effective
-            .html_port
-            .map(|port| port.to_string())
-            .unwrap_or_default(),
+        displayed_port_string(
+            &snapshot,
+            PortField::Html,
+            &baseline,
+            &explicit_overrides,
+            !ephemeral,
+        ),
     );
     let settings_port = value(
         "settings_port",
-        effective
-            .settings_port
-            .map(|port| port.to_string())
-            .unwrap_or_default(),
+        displayed_port_string(
+            &snapshot,
+            PortField::Settings,
+            &baseline,
+            &explicit_overrides,
+            !ephemeral,
+        ),
     );
-    let root = value("root", effective.root.to_string_lossy().to_string());
+    let root = value("root", root_default);
     let profile_name_value = value("profile_name", String::new());
     let max_preview = value("max_preview", effective.max_preview.clone());
     let (max_preview_default_value, max_preview_default_unit) = split_size_display(&max_preview);
@@ -1616,15 +1684,15 @@ async fn render_settings_page(
     let verbose = settings_checked(form, "verbose", effective.verbose);
     let trusted = match form {
         Some(form) => form_checkbox(form, "trusted"),
-        None => snapshot.trusted,
+        None => editor_trusted,
     };
     let security_level = match form {
         Some(form) => form
             .get("security_level")
             .and_then(|value| value.parse::<u8>().ok())
             .filter(|level| *level <= 3)
-            .unwrap_or(snapshot.security_level),
-        None => snapshot.security_level,
+            .unwrap_or(editor_level),
+        None => editor_level,
     };
     let checked = |flag: bool| if flag { " checked" } else { "" };
     let selected = |flag: bool| if flag { " selected" } else { "" };
@@ -1644,8 +1712,6 @@ async fn render_settings_page(
     };
     let open_attr = "";
     let chevron = icon("chevron");
-    let instance_ctx = &runtime.instance;
-    let profile_location = instance_ctx.profile_location();
     let host_local = selected(host == "127.0.0.1");
     let host_all = selected(host == "0.0.0.0");
     let host_custom_option = if host != "127.0.0.1" && host != "0.0.0.0" {
@@ -1657,14 +1723,6 @@ async fn render_settings_page(
     } else {
         String::new()
     };
-    let ephemeral = profile_location.is_none();
-    let stored_profile = profile_location
-        .as_ref()
-        .map(|location| settings::load_stored_from(&location.settings_path()))
-        .unwrap_or_default();
-    let explicit_overrides: std::collections::HashSet<String> =
-        instance_ctx.cli_overrides().into_iter().collect();
-    let trust_baseline = trust::stored_for_root(&state.root);
     let override_displays = if ephemeral {
         Vec::new()
     } else {
@@ -1716,14 +1774,27 @@ async fn render_settings_page(
             override_displays.len()
         )
     };
+    let has_saved = profile_location
+        .as_ref()
+        .is_some_and(|location| location.settings_path().exists());
     let mut baseline_map: std::collections::BTreeMap<String, String> =
         std::collections::BTreeMap::new();
     if profile_location.is_some() {
-        let baseline = settings_baseline(
-            &stored_profile,
-            snapshot.default_root.as_deref(),
-            &effective.root.to_string_lossy(),
-        );
+        let override_fields: std::collections::HashSet<&str> =
+            override_displays.iter().map(|entry| entry.field).collect();
+        // Ports use the actual bound value as the save baseline so an automatic
+        // fallback / auto assignment is not reported as an edit. A real CLI
+        // override keeps the configured baseline so the confirmation lists it,
+        // just like every other overridden field.
+        let port_baseline = |field: &str, configured: Option<u16>, shown: Option<u16>| -> String {
+            if override_fields.contains(field) {
+                configured
+                    .map(|value| value.to_string())
+                    .unwrap_or_default()
+            } else {
+                shown.map(|value| value.to_string()).unwrap_or_default()
+            }
+        };
         let bool_text = |value: bool| if value { "true" } else { "false" }.to_string();
         // If a size means the same as the effective value (20M vs 20480K),
         // keep the effective spelling so the form is not reported as edited.
@@ -1740,10 +1811,17 @@ async fn render_settings_page(
         );
         baseline_map.insert(
             "port".to_string(),
-            baseline
-                .port
-                .map(|value| value.to_string())
-                .unwrap_or_default(),
+            port_baseline(
+                "port",
+                baseline.port,
+                displayed_port(
+                    &snapshot,
+                    PortField::Main,
+                    &baseline,
+                    &explicit_overrides,
+                    !ephemeral,
+                ),
+            ),
         );
         baseline_map.insert(
             "port_tries".to_string(),
@@ -1754,17 +1832,31 @@ async fn render_settings_page(
         );
         baseline_map.insert(
             "html_port".to_string(),
-            baseline
-                .html_port
-                .map(|value| value.to_string())
-                .unwrap_or_default(),
+            port_baseline(
+                "html_port",
+                baseline.html_port,
+                displayed_port(
+                    &snapshot,
+                    PortField::Html,
+                    &baseline,
+                    &explicit_overrides,
+                    !ephemeral,
+                ),
+            ),
         );
         baseline_map.insert(
             "settings_port".to_string(),
-            baseline
-                .settings_port
-                .map(|value| value.to_string())
-                .unwrap_or_default(),
+            port_baseline(
+                "settings_port",
+                baseline.settings_port,
+                displayed_port(
+                    &snapshot,
+                    PortField::Settings,
+                    &baseline,
+                    &explicit_overrides,
+                    !ephemeral,
+                ),
+            ),
         );
         baseline_map.insert(
             "root".to_string(),
@@ -1827,6 +1919,7 @@ async fn render_settings_page(
             trust_baseline.1.unwrap_or(0).to_string(),
         );
     }
+    let runtime_banner = runtime_status_html(state, &snapshot, has_saved, &baseline);
     let baseline_json =
         escape_html(&serde_json::to_string(&baseline_map).unwrap_or_else(|_| "{}".to_string()));
     let confirm_action = match form.and_then(|form| form.get("action")).map(String::as_str) {
@@ -1920,7 +2013,9 @@ async fn render_settings_page(
          <label class=\"settings-field\"><span>端口回退次数{mark_port_tries}</span><input name=\"port_tries\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port_tries}\" required></label>\
          <label class=\"settings-field\"><span>HTML 第二 origin 端口{mark_html_port}</span><input name=\"html_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{html_port}\" placeholder=\"留空自动\"></label>\
          <label class=\"settings-field\"><span>设置页端口{mark_settings_port}</span><input name=\"settings_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{settings_port}\" placeholder=\"留空自动\"></label>\
-         <label class=\"settings-field\"><span>根目录（实例定位，只读）{mark_root}</span><input name=\"root\" value=\"{root}\" readonly required></label>\
+         <p class=\"settings-path\">端口显示当前实例启动时的实际绑定值（含自动回退/自动分配）；只保存不会改变当前运行，重启后按保存值生效。留空自动的端口保存后仍保持自动。</p>\
+         <label class=\"settings-field\"><span>根目录{mark_root}</span><input name=\"root\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" value=\"{root}\" required></label>\
+         <p class=\"settings-path\">根目录保存到 Profile，只保存不会切换当前运行根目录，重启后生效。更改根目录后，Trust 与安全级别按新根目录在 trust.toml 中的既有配置解析。</p>\
          </div></details>\
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">内容与预览</span>\
@@ -2108,8 +2203,9 @@ async fn render_settings_page(
     let body = format!(
         "<div class=\"content-card settings-standalone-card\" id=\"settings-page\" data-session-ms=\"{session_ms}\" data-instance-kind=\"{instance_kind_attr}\">\
          <header class=\"settings-standalone-head\"><h1>设置</h1></header>\
-         {notice}{override_notice}{config_banner}{form_html}{profile_dialog}\
-         <input type=\"hidden\" id=\"settings-profile-baseline\" value=\"{baseline_json}\">{confirm_dialog}</div>"
+         {notice}{override_notice}{config_banner}{runtime_banner}{form_html}{profile_dialog}\
+         <input type=\"hidden\" id=\"settings-profile-baseline\" value=\"{baseline_json}\">{confirm_dialog}</div>",
+        runtime_banner = runtime_banner,
     );
     settings_document(state, status, body, false).await
 }
@@ -2479,6 +2575,20 @@ async fn settings_save(
             return error_page(&state, StatusCode::FORBIDDEN, "不允许的跨站提交", false).await;
         }
     }
+    let profile_before = runtime.instance.profile_location();
+    let has_profile = profile_before.is_some();
+    let stored_before = profile_before
+        .as_ref()
+        .map(|location| settings::load_stored_from(&location.settings_path()))
+        .unwrap_or_default();
+    let explicit_before: std::collections::HashSet<String> =
+        runtime.instance.cli_overrides().into_iter().collect();
+    let snapshot_before = runtime.snapshot.lock().unwrap().clone();
+    let baseline_before = settings_baseline(
+        &stored_before,
+        snapshot_before.default_root.as_deref(),
+        &snapshot_before.running.root.to_string_lossy(),
+    );
     let mut stored = match settings_from_form(&form) {
         Ok(stored) => stored,
         Err(message) => {
@@ -2496,6 +2606,15 @@ async fn settings_save(
             .await;
         }
     };
+    // An untouched auto port keeps its "auto" meaning even though the form
+    // showed the actual bound port; only a different number is an edit.
+    preserve_auto_ports(
+        &mut stored,
+        &snapshot_before,
+        &baseline_before,
+        &explicit_before,
+        has_profile,
+    );
     if let Err(message) = validate_listen_preflight(&state, &stored).await {
         return render_settings_page(
             &state,
@@ -2618,6 +2737,9 @@ async fn settings_save(
         None => runtime.snapshot.lock().unwrap().security_level,
     };
     let trusted = form_checkbox(&form, "trusted");
+    let new_root = PathBuf::from(stored.root.as_deref().unwrap_or_default());
+    let (trusted, security_level) =
+        saved_trust_values(trusted, security_level, &snapshot_before, &new_root);
     let formatter_paths_update = if form_checkbox(&form, "format_paths_form") {
         match formatter_paths_from_form(&form) {
             Ok(paths) => Some(paths),
@@ -2753,7 +2875,6 @@ async fn settings_save(
             }
         }
     }
-    stored.root = Some(state.root.to_string_lossy().to_string());
     if let Err(error) = settings::save_stored_to(&save_location.settings_path(), &stored) {
         drop(prepared_plugins.take());
         return render_settings_page(
@@ -2769,7 +2890,7 @@ async fn settings_save(
         )
         .await;
     }
-    if let Err(error) = crate::trust::persist_values(&state.root, trusted, security_level) {
+    if let Err(error) = crate::trust::persist_values(&new_root, trusted, security_level) {
         eprintln!("warning: could not persist trust values: {error}");
     }
     if let Some(prepared) = prepared_plugins.take()
@@ -2854,7 +2975,7 @@ async fn settings_save(
             port_tries: stored.port_tries.unwrap_or(current.port_tries),
             html_port: stored.html_port,
             settings_port: stored.settings_port,
-            root: state.root.clone(),
+            root: new_root,
             safe: stored.safe.unwrap_or(current.safe),
             max_preview: stored
                 .max_preview

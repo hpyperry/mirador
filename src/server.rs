@@ -54,6 +54,7 @@ mod http;
 mod nav;
 mod page;
 mod search;
+mod settings_runtime;
 mod settings_ui;
 mod source;
 use browse::{handle_archive, list_dir};
@@ -211,9 +212,27 @@ const MAX_FORMATTER_UPLOAD_BYTES: usize = 256 * 1024 * 1024;
 /// click, but embedded `<script>` elements do not run.
 const SVG_SANDBOX_CSP: &str = "sandbox allow-top-navigation-by-user-activation";
 
+/// Actual listener and root values of the running process. These are fixed at
+/// startup: a save-only edit moves `RuntimeSnapshot.effective` forward for the
+/// next start but must never change what this process is serving.
+#[derive(Clone)]
+pub struct RunningState {
+    pub root: PathBuf,
+    pub main_port: u16,
+    pub html_port: Option<u16>,
+    pub settings_port: Option<u16>,
+}
+
 #[derive(Clone)]
 pub struct RuntimeSnapshot {
+    /// Settings-page snapshot for the next start. It begins as the launch
+    /// configuration and follows save-only edits.
     pub effective: EffectiveSettings,
+    /// Configuration this process was launched with (CLI overrides applied).
+    /// Used to tell an actual fallback port from a saved but unapplied edit.
+    pub startup: EffectiveSettings,
+    /// What the process is actually serving right now; save-only never touches it.
+    pub running: RunningState,
     pub trusted: bool,
     pub security_level: u8,
     pub listening_tls: bool,
@@ -808,26 +827,10 @@ pub async fn run(
         .ok()
         .and_then(|dir| std::fs::canonicalize(dir).ok())
         .map(|dir| dir.to_string_lossy().to_string());
-    let runtime = Arc::new(RuntimeSettings {
-        snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
-            effective,
-            trusted: trust.trusted,
-            security_level: trust.security_level,
-            listening_tls: tls.is_some(),
-            default_root: default_root.clone(),
-        })),
-        csrf: random_nonce(),
-        settings_sessions: Arc::new(Mutex::new(HashMap::new())),
-        restart: Arc::new(tokio::sync::Notify::new()),
-        instance: instance_ctx.clone(),
-        save_lock: Arc::new(tokio::sync::Mutex::new(())),
-    });
-    let restart_signal = runtime.restart.clone();
     let mut state = AppState::new(root, cli.safe, cli.no_search, max_preview, trust)
         .with_verbose(cli.verbose)
         .with_tls(tls.is_some())
         .with_export_limits(export_max_bytes, cli.export_max_pages, cli.export_max_depth)
-        .with_runtime(runtime.clone())
         .with_plugins(plugins);
 
     let mut bound = None;
@@ -839,7 +842,11 @@ pub async fn run(
         let addr = format_addr(&cli.host, port);
         match tokio::net::TcpListener::bind(&addr).await {
             Ok(listener) => {
-                bound = Some((listener, port));
+                let actual = listener
+                    .local_addr()
+                    .map(|addr| addr.port())
+                    .unwrap_or(port);
+                bound = Some((listener, actual));
                 break;
             }
             Err(err) => last_err = Some(err),
@@ -865,6 +872,29 @@ pub async fn run(
     state = state
         .with_html_port(html_port)
         .with_listen_ports(port, None);
+    let runtime = Arc::new(RuntimeSettings {
+        snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
+            startup: effective.clone(),
+            effective,
+            running: RunningState {
+                root: state.root.clone(),
+                main_port: port,
+                html_port,
+                settings_port: None,
+            },
+            trusted: trust.trusted,
+            security_level: trust.security_level,
+            listening_tls: tls.is_some(),
+            default_root: default_root.clone(),
+        })),
+        csrf: random_nonce(),
+        settings_sessions: Arc::new(Mutex::new(HashMap::new())),
+        restart: Arc::new(tokio::sync::Notify::new()),
+        instance: instance_ctx.clone(),
+        save_lock: Arc::new(tokio::sync::Mutex::new(())),
+    });
+    let restart_signal = runtime.restart.clone();
+    state = state.with_runtime(runtime.clone());
 
     let app = app(state.clone());
     let html_app = html_listener.as_ref().map(|_| app_static(state.clone()));
@@ -3026,12 +3056,20 @@ mod tests {
         let links_dir = tempfile::tempdir().unwrap();
         let first = settings_link::generate_in_dir(links_dir.path()).unwrap();
         let link_path = settings_link::link_path_in(links_dir.path());
+        let effective = crate::settings::EffectiveSettings::from_cli(
+            &Cli::try_parse_from(["mirador"]).unwrap(),
+            &root,
+        );
         let runtime = Arc::new(RuntimeSettings {
             snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
-                effective: crate::settings::EffectiveSettings::from_cli(
-                    &Cli::try_parse_from(["mirador"]).unwrap(),
-                    &root,
-                ),
+                startup: effective.clone(),
+                effective,
+                running: RunningState {
+                    root: root.clone(),
+                    main_port: 0,
+                    html_port: None,
+                    settings_port: None,
+                },
                 trusted: true,
                 security_level: 0,
                 listening_tls: false,

@@ -3,11 +3,12 @@ import { join } from 'node:path';
 import { readFile, readdir, realpath } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import https from 'node:https';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { settingsField, settingsText, settingsChecked, settingsSelected, settingsFormValues, postSettings, readSettingsPage, trustRootSections } from './settings-helpers.mjs';
 
 export default async function run(check) {
   const server = await startServer({ root: join(FIXTURES, 'settings/root') });
@@ -91,7 +92,7 @@ export default async function run(check) {
     check.eq('settings banner omits settings dir for ephemeral', settingsHtml.includes('id="settings-config-path"'), false);
     check.includes('settings banner shows plugins.toml path', settingsHtml, 'plugins.toml');
     check.includes('settings banner shows trust.toml path', settingsHtml, 'trust.toml');
-    check.eq('settings root field is readonly', /name="root"[^>]*readonly|readonly[^>]*name="root"/.test(settingsHtml), true);
+    check.eq('settings root field is editable', /name="root"[^>]*readonly|readonly[^>]*name="root"/.test(settingsHtml), false);
     check.eq('settings page has theme/palette bootstrap before stylesheet', settingsHtml.indexOf("localStorage.getItem('mirador-theme')") > 0 && settingsHtml.indexOf("localStorage.getItem('mirador-theme')") < settingsHtml.indexOf('/_assets/app.css'), true);
     const homePage = await fetchText(`${server.url}/`);
     check.eq('main page no longer renders instance footer', homePage.text.includes('class="app-foot"'), false);
@@ -446,6 +447,7 @@ export default async function run(check) {
       const profilePage = await fetchText(`${profileServer.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: profileSession.cookie } });
       check.includes('manual profile settings page shows profile dir', profilePage.text, profileServer.instanceDir);
       check.includes('manual profile settings page reads stored max preview', profilePage.text, 'value="777K"');
+      check.eq('profile-backed root field is editable', /name="root"[^>]*readonly/.test(profilePage.text), false);
       check.eq('manual profile settings page marks saved config', profilePage.text.includes('settings.toml') && profilePage.text.includes('is-saved">已保存'), true);
     } finally {
       await profileServer.stop();
@@ -467,6 +469,7 @@ export default async function run(check) {
         const priorityPage = await fetchText(`${priorityServer.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: prioritySession.cookie } });
         check.includes('profile settings still apply when not overridden', priorityPage.text, 'value="777K"');
         check.includes('settings page notices CLI overrides', priorityPage.text, 'settings-override-notice');
+        check.eq('CLI root override field is editable', /name="root"[^>]*readonly/.test(priorityPage.text), false);
         check.includes('root field marked as CLI override', priorityPage.text, 'data-override-field="root"');
         check.includes('override mark shows original profile root', priorityPage.text, join(FIXTURES, 'settings/root'));
         check.eq('CLI host equal to default is not marked as override', priorityPage.text.includes('data-override-field="host"'), false);
@@ -1021,6 +1024,205 @@ export default async function run(check) {
     } finally {
       await portMove.stop().catch(() => {});
       await rm(portMoveConfig, { recursive: true, force: true }).catch(() => {});
+    }
+
+    // #199: actual startup ports (main fallback + auto html/settings ports).
+    const actualConfigDir = await mkdtemp(join(tmpdir(), 'mirador-actual-ports-'));
+    const occupied = net.createServer();
+    await new Promise((resolve) => occupied.listen(0, '127.0.0.1', resolve));
+    const occupiedPort = occupied.address().port;
+    const actualServer = await startServer({
+      root: join(FIXTURES, 'settings/root'), mode: 'untrusted', configDir: actualConfigDir,
+      port: occupiedPort, portTries: 1,
+    });
+    try {
+      const actualRecord = (await readRuntimeRecords(actualConfigDir)).find((item) => item.code === actualServer.runtimeCode);
+      const actualPort = actualServer.port;
+      const actualSettingsPort = new URL(actualServer.settingsUrl).port;
+      const actualHtmlPort = String(actualRecord.html_port);
+      check.eq('occupied main port triggers fallback', actualPort !== occupiedPort && actualPort > occupiedPort, true);
+      const actualSession = await openSettingsLink(newSettingsLink(actualServer));
+      const actualHtml = await readSettingsPage(actualServer, actualSession.cookie);
+      check.eq('settings page shows actual fallback main port', settingsField(actualHtml, 'port'), String(actualPort));
+      check.eq('settings page shows actual auto html port', settingsField(actualHtml, 'html_port'), actualHtmlPort);
+      check.eq('settings page shows actual auto settings port', settingsField(actualHtml, 'settings_port'), actualSettingsPort);
+      check.includes('runtime card marks main port fallback', actualHtml, `由 ${occupiedPort} 自动回退`);
+      check.eq('runtime card shows current running main port', settingsText(actualHtml, 'settings-running-main-port'), String(actualPort));
+      const actualSave = await postSettings(actualServer, actualSession.cookie, settingsFormValues(actualHtml, { profile_name: 'actuals', action: 'save' }));
+      check.eq('saving actual ports without restart succeeds', actualSave.status, 303);
+      const actualToml = await readFile(join(actualConfigDir, 'instances', 'actuals', 'settings.toml'), 'utf8');
+      check.includes('save pins actual fallback main port', actualToml, `port = ${actualPort}`);
+      check.eq('save keeps untouched html port auto', /^html_port\s*=/m.test(actualToml), false);
+      check.eq('save keeps untouched settings port auto', /^settings_port\s*=/m.test(actualToml), false);
+      const actualAfter = await readSettingsPage(actualServer, actualSession.cookie);
+      check.includes('save-only page says saved config matches running', actualAfter, '已保存配置与当前运行一致');
+      const nextPort = await freePort();
+      const pendingSave = await postSettings(actualServer, actualSession.cookie, settingsFormValues(actualAfter, { profile_name: 'actuals', action: 'save', port: String(nextPort) }));
+      check.eq('save-only port change succeeds', pendingSave.status, 303);
+      const pendingHtml = await readSettingsPage(actualServer, actualSession.cookie);
+      check.eq('save-only keeps running main port', settingsText(pendingHtml, 'settings-running-main-port'), String(actualPort));
+      check.eq('saved main port is the pending value', settingsText(pendingHtml, 'settings-saved-main-port'), String(nextPort));
+      check.includes('pending summary names listening port', pendingHtml, '已保存待重启：监听端口');
+      check.eq('pending port is shown in the form', settingsField(pendingHtml, 'port'), String(nextPort));
+      check.eq('old port still serves before restart', (await fetchText(`${actualServer.url}/small.txt`)).status, 200);
+      check.eq('pending port is not listening before restart', await fetchText(`http://127.0.0.1:${nextPort}/`).then(() => false).catch(() => true), true);
+      const portRestart = await postSettings(actualServer, actualSession.cookie, settingsFormValues(pendingHtml, { profile_name: 'actuals', action: 'restart' }));
+      check.eq('save-and-restart with changed port succeeds', portRestart.status, 303);
+      check.eq('server comes back on the saved port', await waitHttp(`http://127.0.0.1:${nextPort}/`, 8000), true);
+      await sleep(150);
+      check.eq('old port closes after port restart', await fetchText(`${actualServer.url}/`).then(() => false).catch(() => true), true);
+    } finally {
+      await actualServer.stop().catch(() => {});
+      await new Promise((resolve) => occupied.close(resolve));
+      await rm(actualConfigDir, { recursive: true, force: true }).catch(() => {});
+    }
+
+    // #200: editable root saved via profile, per-new-root trust resolution.
+    const rootEditConfig = await mkdtemp(join(tmpdir(), 'mirador-root-edit-'));
+    const rootA = join(rootEditConfig, 'a');
+    const rootB = join(rootEditConfig, 'b');
+    await mkdir(rootA, { recursive: true });
+    await mkdir(rootB, { recursive: true });
+    await writeFile(join(rootA, 'a-only.txt'), 'root A\n');
+    await writeFile(join(rootB, 'b-only.txt'), 'root B\n');
+    await writeFile(join(rootB, 'page.html'), '<!doctype html><title>B</title><p>root B html</p>\n');
+    const realA = await realpath(rootA);
+    const realB = await realpath(rootB);
+    await mkdir(join(rootEditConfig, 'instances', 'rootedit'), { recursive: true });
+    await writeFile(join(rootEditConfig, 'instances', 'rootedit', 'settings.toml'), `root = "${realA}"\n`);
+    await writeFile(join(rootEditConfig, 'trust.toml'), `[roots."${realA}"]\ntrusted = true\nsecurity_level = 0\n\n[roots."${realB}"]\ntrusted = false\nsecurity_level = 2\n`);
+    const rootServer = await startServer({ root: realA, mode: 'none', configDir: rootEditConfig, omitRoot: true, extraArgs: ['--profile', 'rootedit'] });
+    try {
+      const rootSession = await openSettingsLink(newSettingsLink(rootServer));
+      const rootHtml = await readSettingsPage(rootServer, rootSession.cookie);
+      check.eq('profile root is the starting form value', settingsField(rootHtml, 'root'), realA);
+      check.eq('trust starts from running root config', settingsChecked(rootHtml, 'trusted'), true);
+      const rootSave = await postSettings(rootServer, rootSession.cookie, settingsFormValues(rootHtml, { profile_name: 'rootedit', root: realB, action: 'save' }));
+      check.eq('save-only root change succeeds', rootSave.status, 303);
+      const rootToml = await readFile(join(rootEditConfig, 'instances', 'rootedit', 'settings.toml'), 'utf8');
+      check.includes('profile stores the edited root', rootToml, `root = "${realB}"`);
+      const trustAfterRoot = await readFile(join(rootEditConfig, 'trust.toml'), 'utf8');
+      const trustSections = trustRootSections(trustAfterRoot);
+      check.includes('old root trust entry is kept', trustSections[realA] || '', 'trusted = true');
+      check.includes('new root adopts existing trusted=false', trustSections[realB] || '', 'trusted = false');
+      check.includes('new root adopts existing security_level=2', trustSections[realB] || '', 'security_level = 2');
+      check.eq('old root still serves after save-only root change', (await fetchText(`${rootServer.url}/a-only.txt`)).status, 200);
+      check.eq('new root is not served before restart', (await fetchText(`${rootServer.url}/b-only.txt`)).status, 404);
+      const rootAfter = await readSettingsPage(rootServer, rootSession.cookie);
+      check.eq('runtime card shows current running root', settingsText(rootAfter, 'settings-running-root'), realA);
+      check.eq('runtime card shows saved root', settingsText(rootAfter, 'settings-saved-root'), realB);
+      check.includes('pending summary names root', rootAfter, '已保存待重启：根目录');
+      check.eq('root form keeps the saved root value', settingsField(rootAfter, 'root'), realB);
+      check.eq('form adopts new root trust after save-only', settingsChecked(rootAfter, 'trusted'), false);
+      check.eq('form adopts new root security level after save-only', settingsSelected(rootAfter, 'security_level'), '2');
+      const rootRestart = await postSettings(rootServer, rootSession.cookie, settingsFormValues(rootAfter, { profile_name: 'rootedit', action: 'restart' }));
+      check.eq('save-and-restart root change succeeds', rootRestart.status, 303);
+      await sleep(700);
+      check.eq('server answers after root restart', await waitHttp(`${rootServer.url}/`, 8000), true);
+      check.eq('new root serves its file after restart', (await fetchText(`${rootServer.url}/b-only.txt`)).status, 200);
+      check.eq('old root file is gone after restart', (await fetchText(`${rootServer.url}/a-only.txt`)).status, 404);
+      check.eq('restarted root resolves trust from its own config', (await fetch(`${rootServer.url}/page.html`, { redirect: 'manual' })).status, 302);
+      const restartedSession = await openSettingsLink(newSettingsLink(rootServer));
+      const restartedHtml = await readSettingsPage(rootServer, restartedSession.cookie);
+      check.eq('restarted settings page keeps saved root', settingsField(restartedHtml, 'root'), realB);
+      const trustEdit = await postSettings(rootServer, restartedSession.cookie, settingsFormValues(restartedHtml, { profile_name: 'rootedit', trusted: 'on', security_level: '1', action: 'restart' }));
+      check.eq('editing trust with unchanged root saves and restarts', trustEdit.status, 303);
+      await sleep(700);
+      check.eq('server answers after trust restart', await waitHttp(`${rootServer.url}/`, 8000), true);
+      check.eq('edited trust applies to new root after restart', (await fetchText(`${rootServer.url}/page.html`)).status, 200);
+      const trustEdited = trustRootSections(await readFile(join(rootEditConfig, 'trust.toml'), 'utf8'));
+      check.includes('edited trust is persisted under new root', trustEdited[realB] || '', 'trusted = true');
+      check.includes('edited security level is persisted under new root', trustEdited[realB] || '', 'security_level = 1');
+    } finally {
+      await rootServer.stop().catch(() => {});
+    }
+
+    // #200: an explicit --root override is editable; saving + restarting with
+    // the profile only clears the override and applies the new root.
+    const cliRootConfig = join(rootEditConfig, 'cli-config');
+    const cliA = join(rootEditConfig, 'cli-a');
+    const cliB = join(rootEditConfig, 'cli-b');
+    const cliOld = join(rootEditConfig, 'cli-old');
+    for (const dir of [cliA, cliB, cliOld]) await mkdir(dir, { recursive: true });
+    await writeFile(join(cliA, 'a-only.txt'), 'cli root A\n');
+    await writeFile(join(cliB, 'b-only.txt'), 'cli root B\n');
+    await writeFile(join(cliOld, 'old-only.txt'), 'cli root old\n');
+    const realCliA = await realpath(cliA);
+    const realCliB = await realpath(cliB);
+    const realCliOld = await realpath(cliOld);
+    await mkdir(join(cliRootConfig, 'instances', 'cliedit'), { recursive: true });
+    await writeFile(join(cliRootConfig, 'instances', 'cliedit', 'settings.toml'), `root = "${realCliOld}"\n`);
+    await writeFile(join(cliRootConfig, 'trust.toml'), `[roots."${realCliA}"]\ntrusted = true\nsecurity_level = 0\n`);
+    const cliRootServer = await startServer({ root: realCliA, mode: 'none', configDir: cliRootConfig, extraArgs: ['--profile', 'cliedit'] });
+    try {
+      const cliRootSession = await openSettingsLink(newSettingsLink(cliRootServer));
+      const cliRootHtml = await readSettingsPage(cliRootServer, cliRootSession.cookie);
+      check.eq('CLI --root override fills editable root field', settingsField(cliRootHtml, 'root'), realCliA);
+      check.eq('CLI --root override is still marked', /data-override-field="root"/.test(cliRootHtml), true);
+      const cliRootSave = await postSettings(cliRootServer, cliRootSession.cookie, settingsFormValues(cliRootHtml, { profile_name: 'cliedit', root: realCliB, action: 'restart' }));
+      check.eq('CLI --root override allows editing root and restarting', cliRootSave.status, 303);
+      await sleep(700);
+      check.eq('server answers after CLI root override restart', await waitHttp(`${cliRootServer.url}/`, 8000), true);
+      check.eq('edited CLI root serves new root after restart', (await fetchText(`${cliRootServer.url}/b-only.txt`)).status, 200);
+      check.eq('old CLI root is gone after restart', (await fetchText(`${cliRootServer.url}/a-only.txt`)).status, 404);
+      const cliRootToml = await readFile(join(cliRootConfig, 'instances', 'cliedit', 'settings.toml'), 'utf8');
+      check.includes('CLI root override is cleared into profile', cliRootToml, `root = "${realCliB}"`);
+      const cliRestartedSession = await openSettingsLink(newSettingsLink(cliRootServer));
+      const cliRestartedHtml = await readSettingsPage(cliRootServer, cliRestartedSession.cookie);
+      check.eq('restarted settings page drops CLI root override mark', /data-override-field="root"/.test(cliRestartedHtml), false);
+      check.eq('restarted settings page shows edited root', settingsField(cliRestartedHtml, 'root'), realCliB);
+    } finally {
+      await cliRootServer.stop().catch(() => {});
+    }
+
+    // #200: default cwd root (ephemeral) is editable; changing it creates a
+    // profile with the new root and never switches the running root.
+    const cwdConfigDir = join(rootEditConfig, 'cwd-config');
+    const cwdRoot = join(rootEditConfig, 'cwd-root');
+    const cwdOther = join(rootEditConfig, 'cwd-other');
+    await mkdir(cwdRoot, { recursive: true });
+    await mkdir(cwdOther, { recursive: true });
+    await writeFile(join(cwdRoot, 'cwd-only.txt'), 'cwd root\n');
+    await writeFile(join(cwdOther, 'other-only.txt'), 'other root\n');
+    const realCwd = await realpath(cwdRoot);
+    const realCwdOther = await realpath(cwdOther);
+    const cwdServer = await startServer({ root: realCwd, mode: 'trusted', configDir: cwdConfigDir, omitRoot: true, cwd: realCwd });
+    try {
+      const cwdSession = await openSettingsLink(newSettingsLink(cwdServer));
+      const cwdHtml = await readSettingsPage(cwdServer, cwdSession.cookie);
+      check.eq('default cwd root fills editable root field', settingsField(cwdHtml, 'root'), realCwd);
+      const missingRoot = await postSettings(cwdServer, cwdSession.cookie, settingsFormValues(cwdHtml, { root: join(rootEditConfig, 'missing-root'), profile_name: 'cwdroot', action: 'save' }));
+      check.eq('settings rejects missing root', missingRoot.status, 400);
+      check.includes('missing root error explains cause', await missingRoot.text(), '根目录不存在或无法访问');
+      const nonDirRoot = await postSettings(cwdServer, cwdSession.cookie, settingsFormValues(cwdHtml, { root: join(cwdRoot, 'cwd-only.txt'), profile_name: 'cwdroot', action: 'save' }));
+      check.eq('settings rejects non-directory root', nonDirRoot.status, 400);
+      check.includes('non-directory root error explains cause', await nonDirRoot.text(), '根目录不是目录');
+      check.eq('rejected root creates no profile', existsSync(join(cwdConfigDir, 'instances', 'cwdroot')), false);
+      const blockedRoot = join(rootEditConfig, 'blocked-root');
+      await mkdir(blockedRoot, { recursive: true });
+      await writeFile(join(blockedRoot, 'x.txt'), 'x\n');
+      if (process.getuid?.() !== 0) {
+        await chmod(blockedRoot, 0o000);
+        try {
+          const unreadable = await postSettings(cwdServer, cwdSession.cookie, settingsFormValues(cwdHtml, { root: blockedRoot, profile_name: 'cwdroot', action: 'save' }));
+          check.eq('settings rejects unreadable root', unreadable.status, 400);
+          check.includes('unreadable root error explains cause', await unreadable.text(), '根目录无法读取');
+        } finally {
+          await chmod(blockedRoot, 0o755);
+        }
+      }
+      const cwdSave = await postSettings(cwdServer, cwdSession.cookie, settingsFormValues(cwdHtml, { root: realCwdOther, profile_name: 'cwdroot', action: 'save' }));
+      check.eq('ephemeral cwd root change creates profile', cwdSave.status, 303);
+      const cwdToml = await readFile(join(cwdConfigDir, 'instances', 'cwdroot', 'settings.toml'), 'utf8');
+      check.includes('promoted profile stores the edited root', cwdToml, `root = "${realCwdOther}"`);
+      const cwdAfter = await readSettingsPage(cwdServer, cwdSession.cookie);
+      check.eq('cwd running root stays current after save-only', settingsText(cwdAfter, 'settings-running-root'), realCwd);
+      check.eq('cwd saved root shows the pending root', settingsText(cwdAfter, 'settings-saved-root'), realCwdOther);
+      check.eq('cwd old root still serves after save-only', (await fetchText(`${cwdServer.url}/cwd-only.txt`)).status, 200);
+      check.eq('cwd new root is not served before restart', (await fetchText(`${cwdServer.url}/other-only.txt`)).status, 404);
+    } finally {
+      await cwdServer.stop().catch(() => {});
+      await rm(rootEditConfig, { recursive: true, force: true }).catch(() => {});
     }
 
     await page.goto(`${server.url}/`);
