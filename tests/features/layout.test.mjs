@@ -419,10 +419,15 @@ export default async function run(check) {
     check.eq('download links are not intercepted by the loading overlay', await page.evaluate(`location.pathname === '/doc.md' && location.hash === '#section-b' && document.querySelector('.loading-overlay') === null`), true);
     const metaPoint = await page.evaluate(`(() => { const r = document.getElementById('probe-meta').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: metaPoint.x, y: metaPoint.y, button: 'none' });
-    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: metaPoint.x, y: metaPoint.y, button: 'left', buttons: 1, clickCount: 1, modifiers: 4 });
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: metaPoint.x, y: metaPoint.y, button: 'left', buttons: 0, clickCount: 1, modifiers: 4 });
+    // 新标签页的修饰键在 macOS 是 Cmd(Meta=4)，Linux/Windows 是 Ctrl(2)；
+    // 用 Meta 在 Linux 不会新开标签而会直接导航，导致断言误报。
+    const openInNewTabModifier = process.platform === 'darwin' ? 4 : 2;
+    const openInNewTabLabel = process.platform === 'darwin' ? 'Cmd' : 'Ctrl';
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: metaPoint.x, y: metaPoint.y, button: 'left', buttons: 1, clickCount: 1, modifiers: openInNewTabModifier });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: metaPoint.x, y: metaPoint.y, button: 'left', buttons: 0, clickCount: 1, modifiers: openInNewTabModifier });
     await new Promise((r) => setTimeout(r, 280));
-    check.eq('modified click (Cmd) is not intercepted by the loading overlay', await page.evaluate(`location.pathname === '/doc.md' && document.querySelector('.loading-overlay') === null`), true);
+    check.eq(`modified click (${openInNewTabLabel}) is not intercepted by the loading overlay`, await page.evaluate(`location.pathname === '/doc.md' && document.querySelector('.loading-overlay') === null`), true);
+    await page.send('Page.bringToFront');
     await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: metaPoint.x, y: metaPoint.y, button: 'middle', buttons: 4, clickCount: 1 });
     await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: metaPoint.x, y: metaPoint.y, button: 'middle', buttons: 0, clickCount: 1 });
     await new Promise((r) => setTimeout(r, 280));
