@@ -1561,18 +1561,18 @@ async function buildStandaloneHtml(
   const extra = `
 ${fontFaces}
 html, body { height: auto; overflow: visible; }
-html { background: var(--surface); }
-body { margin: 0; background: var(--surface); color: var(--fg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html { background: var(--surface); } body { margin: 0; background: var(--surface); color: var(--fg); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body > .doc-prose { padding: 0 16px 48px; }
 .doc-prose .markdown-body { max-width: min(1200px, calc(100vw - 32px)); margin: 0 auto; padding: 25px 30px 40px; }
 html.no-export-js .copy-btn { display: none; }
 @media print {
   @page { margin: 16mm 14mm; }
-  html { color-scheme: light; }
-  html, body { background: #ffffff !important; color: var(--fg) !important; }
-  .code-bar, .copy-btn { display: none; }
-  body > .doc-prose { padding: 0; }
+  html { color-scheme: light; } html, body { background: #ffffff !important; color: var(--fg) !important; }
+  .code-bar, .copy-btn { display: none; } body > .doc-prose { padding: 0; }
   .doc-prose .markdown-body { max-width: none; padding: 0; }
+  /* 单文件导出不含 app.css 的 @media print；这里补齐表格打印兜底，避免宽表裁列/横向溢出。 */
+  .markdown-body .table-scroll { overflow: visible !important; background: transparent !important; } .markdown-body table, .markdown-body .table-scroll > table { display: table !important; width: 100% !important; min-width: 0 !important; max-width: 100% !important; table-layout: fixed !important; overflow: visible !important; break-inside: auto; }
+  .markdown-body th, .markdown-body td { min-width: 0 !important; white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; } .markdown-body th *, .markdown-body td * { white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
 }`;
 
   const html = `<!doctype html><html lang="zh-CN" class="no-export-js" data-theme="${theme}" data-palette="${palette}">` +

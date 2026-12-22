@@ -1,0 +1,514 @@
+{
+  "jdbc1440": {
+    "viewport": 1440,
+    "documentScrollWidth": 1440,
+    "pageOverflow": false,
+    "scrollWidth": 1250,
+    "clientWidth": 1129,
+    "overflowX": "auto",
+    "tableWidth": 1250,
+    "headers": [
+      {
+        "text": "环境",
+        "width": 63,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "数据库名",
+        "width": 120,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "用户名",
+        "width": 98,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "Schema",
+        "width": 79,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "JDBC URL",
+        "width": 890,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      }
+    ],
+    "cells": [
+      {
+        "text": "生产",
+        "width": 63,
+        "lines": 1
+      },
+      {
+        "text": "orders_prod",
+        "width": 120,
+        "lines": 1
+      },
+      {
+        "text": "orders_app",
+        "width": 98,
+        "lines": 1
+      },
+      {
+        "text": "public",
+        "width": 79,
+        "lines": 1
+      },
+      {
+        "text": "jdbc:postgresql://db-prod-01.internal.example.com:5432/orders_prod?ssl=true&sslmode=verify-full&ApplicationName=orders-service",
+        "width": 890,
+        "lines": 1
+      }
+    ]
+  },
+  "jdbc1280": {
+    "viewport": 1280,
+    "documentScrollWidth": 1280,
+    "pageOverflow": false,
+    "scrollWidth": 1250,
+    "clientWidth": 990,
+    "overflowX": "auto",
+    "tableWidth": 1250,
+    "headers": [
+      {
+        "text": "环境",
+        "width": 63,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "数据库名",
+        "width": 120,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "用户名",
+        "width": 98,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "Schema",
+        "width": 79,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "JDBC URL",
+        "width": 890,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      }
+    ],
+    "cells": [
+      {
+        "text": "生产",
+        "width": 63,
+        "lines": 1
+      },
+      {
+        "text": "orders_prod",
+        "width": 120,
+        "lines": 1
+      },
+      {
+        "text": "orders_app",
+        "width": 98,
+        "lines": 1
+      },
+      {
+        "text": "public",
+        "width": 79,
+        "lines": 1
+      },
+      {
+        "text": "jdbc:postgresql://db-prod-01.internal.example.com:5432/orders_prod?ssl=true&sslmode=verify-full&ApplicationName=orders-service",
+        "width": 890,
+        "lines": 1
+      }
+    ]
+  },
+  "jdbc390": {
+    "viewport": 390,
+    "documentScrollWidth": 390,
+    "pageOverflow": false,
+    "scrollWidth": 1250,
+    "clientWidth": 334,
+    "overflowX": "auto",
+    "tableWidth": 1250,
+    "headers": [
+      {
+        "text": "环境",
+        "width": 63,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "数据库名",
+        "width": 120,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "用户名",
+        "width": 98,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "Schema",
+        "width": 79,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "JDBC URL",
+        "width": 890,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      }
+    ],
+    "cells": [
+      {
+        "text": "生产",
+        "width": 63,
+        "lines": 1
+      },
+      {
+        "text": "orders_prod",
+        "width": 120,
+        "lines": 1
+      },
+      {
+        "text": "orders_app",
+        "width": 98,
+        "lines": 1
+      },
+      {
+        "text": "public",
+        "width": 79,
+        "lines": 1
+      },
+      {
+        "text": "jdbc:postgresql://db-prod-01.internal.example.com:5432/orders_prod?ssl=true&sslmode=verify-full&ApplicationName=orders-service",
+        "width": 890,
+        "lines": 1
+      }
+    ]
+  },
+  "mainPrint": {
+    "viewport": 688,
+    "documentScrollWidth": 688,
+    "pageOverflow": false,
+    "tableLayout": "fixed",
+    "overflowX": "visible",
+    "tableLeft": 0,
+    "tableRight": 688,
+    "contentRight": 688,
+    "cellsClipped": 0,
+    "cellsOutside": 0,
+    "thWhiteSpace": [
+      "normal",
+      "normal",
+      "normal",
+      "normal",
+      "normal"
+    ],
+    "cellOverflowWrap": [
+      "anywhere"
+    ],
+    "cellWordBreak": [
+      "break-word"
+    ],
+    "cellMinWidth": [
+      "0px"
+    ],
+    "urlCellHeight": 221
+  },
+  "mainPdf": {
+    "bytes": 79432,
+    "magic": "%PDF-"
+  },
+  "exportScreen": {
+    "viewport": 1440,
+    "documentScrollWidth": 1440,
+    "pageOverflow": false,
+    "scrollWidth": 1250,
+    "clientWidth": 1140,
+    "overflowX": "auto",
+    "tableWidth": 1250,
+    "headers": [
+      {
+        "text": "环境",
+        "width": 63,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "数据库名",
+        "width": 120,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "用户名",
+        "width": 98,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "Schema",
+        "width": 79,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "JDBC URL",
+        "width": 890,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      }
+    ],
+    "cells": [
+      {
+        "text": "生产",
+        "width": 63,
+        "lines": 1
+      },
+      {
+        "text": "orders_prod",
+        "width": 120,
+        "lines": 1
+      },
+      {
+        "text": "orders_app",
+        "width": 98,
+        "lines": 1
+      },
+      {
+        "text": "public",
+        "width": 79,
+        "lines": 1
+      },
+      {
+        "text": "jdbc:postgresql://db-prod-01.internal.example.com:5432/orders_prod?ssl=true&sslmode=verify-full&ApplicationName=orders-service",
+        "width": 890,
+        "lines": 1
+      }
+    ]
+  },
+  "exportPrint": {
+    "viewport": 688,
+    "documentScrollWidth": 688,
+    "pageOverflow": false,
+    "tableLayout": "fixed",
+    "overflowX": "visible",
+    "tableLeft": 0,
+    "tableRight": 688,
+    "contentRight": 688,
+    "cellsClipped": 0,
+    "cellsOutside": 0,
+    "thWhiteSpace": [
+      "normal",
+      "normal",
+      "normal",
+      "normal",
+      "normal"
+    ],
+    "cellOverflowWrap": [
+      "anywhere"
+    ],
+    "cellWordBreak": [
+      "break-word"
+    ],
+    "cellMinWidth": [
+      "0px"
+    ],
+    "urlCellHeight": 221
+  },
+  "exportPdf": {
+    "bytes": 78897,
+    "magic": "%PDF-"
+  },
+  "offlineCssHasPrintTableRules": true,
+  "offlineScreen": {
+    "viewport": 1440,
+    "documentScrollWidth": 1440,
+    "pageOverflow": false,
+    "scrollWidth": 1250,
+    "clientWidth": 1140,
+    "overflowX": "auto",
+    "tableWidth": 1250,
+    "headers": [
+      {
+        "text": "环境",
+        "width": 63,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "数据库名",
+        "width": 120,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "用户名",
+        "width": 98,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "Schema",
+        "width": 79,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      },
+      {
+        "text": "JDBC URL",
+        "width": 890,
+        "lines": 1,
+        "whiteSpace": "nowrap"
+      }
+    ],
+    "cells": [
+      {
+        "text": "生产",
+        "width": 63,
+        "lines": 1
+      },
+      {
+        "text": "orders_prod",
+        "width": 120,
+        "lines": 1
+      },
+      {
+        "text": "orders_app",
+        "width": 98,
+        "lines": 1
+      },
+      {
+        "text": "public",
+        "width": 79,
+        "lines": 1
+      },
+      {
+        "text": "jdbc:postgresql://db-prod-01.internal.example.com:5432/orders_prod?ssl=true&sslmode=verify-full&ApplicationName=orders-service",
+        "width": 890,
+        "lines": 1
+      }
+    ]
+  },
+  "offlinePrint": {
+    "viewport": 688,
+    "documentScrollWidth": 688,
+    "pageOverflow": false,
+    "tableLayout": "fixed",
+    "overflowX": "visible",
+    "tableLeft": 0,
+    "tableRight": 688,
+    "contentRight": 688,
+    "cellsClipped": 0,
+    "cellsOutside": 0,
+    "thWhiteSpace": [
+      "normal",
+      "normal",
+      "normal",
+      "normal",
+      "normal"
+    ],
+    "cellOverflowWrap": [
+      "anywhere"
+    ],
+    "cellWordBreak": [
+      "break-word"
+    ],
+    "cellMinWidth": [
+      "0px"
+    ],
+    "urlCellHeight": 221
+  },
+  "offlinePdf": {
+    "bytes": 79046,
+    "magic": "%PDF-"
+  },
+  "dirHover1440": {
+    "viewport": 1440,
+    "button": {
+      "left": 937.4,
+      "right": 992,
+      "width": 54.6,
+      "height": 28
+    },
+    "text": {
+      "left": 943.4,
+      "right": 972
+    },
+    "column": {
+      "left": 894,
+      "right": 986
+    },
+    "padding": [
+      "6px",
+      "6px"
+    ],
+    "margin": [
+      "-6px",
+      "-6px"
+    ],
+    "stateLayer": {
+      "opacity": "0.08",
+      "top": "0px",
+      "right": "0px",
+      "bottom": "0px",
+      "left": "0px",
+      "radius": "8px"
+    },
+    "buttonBackground": "rgba(0, 0, 0, 0)",
+    "textAlignedToColumn": true,
+    "pageOverflow": false
+  },
+  "dirHover390": {
+    "viewport": 390,
+    "button": {
+      "left": 230.3,
+      "right": 280.9,
+      "width": 50.6,
+      "height": 32
+    },
+    "text": {
+      "left": 234.3,
+      "right": 262.9
+    },
+    "column": {
+      "left": 234.3,
+      "right": 276.9
+    },
+    "padding": [
+      "4px",
+      "4px"
+    ],
+    "margin": [
+      "-4px",
+      "-4px"
+    ],
+    "stateLayer": {
+      "opacity": "0.08",
+      "top": "0px",
+      "right": "0px",
+      "bottom": "0px",
+      "left": "0px",
+      "radius": "8px"
+    },
+    "buttonBackground": "rgba(0, 0, 0, 0)",
+    "textAlignedToColumn": true,
+    "pageOverflow": false
+  }
+}
