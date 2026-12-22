@@ -4551,7 +4551,6 @@ mod tests {
         let html = String::from_utf8(body).unwrap();
         assert!(html.contains("download=zip"), "{html}");
         assert!(html.contains("data-zip=\"1\""), "{html}");
-        assert!(html.contains("id=\"zip-overlay\""), "{html}");
 
         let untrusted = app(state_untrusted(dir.path(), false, 0, 0));
         let (status, _, _) = call(untrusted.clone(), Method::GET, "/sub/?download=zip").await;
@@ -4559,7 +4558,7 @@ mod tests {
         let (_, _, body) = call(untrusted, Method::GET, "/").await;
         let html = String::from_utf8(body).unwrap();
         assert!(!html.contains("download=zip"), "{html}");
-        assert!(!html.contains("id=\"zip-overlay\""), "{html}");
+        assert!(!html.contains("data-zip"), "{html}");
 
         let safe = app(state(dir.path(), true, 0, 0));
         let (status, _, _) = call(safe.clone(), Method::GET, "/sub/?download=zip").await;

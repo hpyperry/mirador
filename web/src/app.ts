@@ -1,6 +1,7 @@
 import './styles/app.css';
 import { islands } from './islands';
 import type { IslandDefinition } from './types';
+import { installNavigationLoading } from './ui/loading';
 
 type IdleWindow = Window & {
   requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
@@ -98,6 +99,7 @@ function initRipple(): void {
 function boot(): void {
   document.documentElement.classList.remove('no-js');
   document.documentElement.classList.add('js');
+  installNavigationLoading();
   wrapRawTables();
   initRipple();
   window.__miradorIslands = { mounted: [], errors: [] };

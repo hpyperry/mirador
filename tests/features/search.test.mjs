@@ -1,4 +1,4 @@
-import { FIXTURES, startServer, launchBrowser, withTempRoot, fetchText } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, withTempRoot, fetchText, installLoadingRecorder, readLoadingEvents, setNetworkLatency } from './harness.mjs';
 import { join } from 'node:path';
 import { writeFile, mkdir } from 'node:fs/promises';
 
@@ -122,6 +122,48 @@ export default async function run(check) {
       return { overflow: document.documentElement.scrollWidth <= window.innerWidth + 1, align: getComputedStyle(inner).alignItems, leftDelta: Math.abs(head.left - form.left), headWidth: head.width };
     })()`);
     check.eq('mobile search header stays left aligned', mobileSearch.overflow && mobileSearch.align === 'stretch' && mobileSearch.leftDelta <= 1 && mobileSearch.headWidth > 250, true);
+
+    // #209: submitting the topbar search form is a full-page navigation. The
+    // unified loading card appears after the anti-flash delay with "正在搜索…".
+    // A page-side recorder captures the overlay because CDP evaluate is deferred
+    // while the navigation is pending.
+    await page.setViewport(1440, 900);
+    await page.goto(`${server.url}/doc.md`);
+    await page.waitFor(`window.__miradorIslands?.mounted.includes('search')`, 2000);
+    await installLoadingRecorder(page);
+    await setNetworkLatency(page, 900);
+    await page.evaluate(`(() => {
+      sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now())));
+      document.getElementById('search-input').value = 'second';
+      document.getElementById('search-form').requestSubmit();
+    })()`);
+    check.eq('topbar search submit lands on results', await page.waitFor(`location.pathname === '/search' && location.search.includes('q=second') && document.readyState === 'complete'`, 9000), true);
+    await setNetworkLatency(page, 0);
+    let searchLog = await readLoadingEvents(page);
+    let shows = searchLog.events.filter((event) => event.type === 'show');
+    const searchShow = shows[0] || null;
+    const searchSettled = (searchShow && searchShow.settled) || searchShow;
+    const searchDelay = searchShow && searchLog.clickAt ? searchShow.t - searchLog.clickAt : 0;
+    check.eq('search submit shows the unified loading card with 正在搜索', Boolean(searchShow && searchShow.text.includes('正在搜索') && searchShow.role === 'status' && searchShow.live === 'polite' && searchShow.spinner), true);
+    check('search submit loading card appears after the anti-flash delay', searchDelay >= 150 && searchDelay <= 700, `delay=${searchDelay}ms`);
+    check.eq('search submit loading card is compact and centered', Boolean(searchSettled && searchSettled.position === 'fixed' && searchSettled.full && searchSettled.overlayOpacity === '1' && searchSettled.card && searchSettled.card.width < Math.min(searchSettled.viewport.width * 0.45, 420) && searchSettled.card.height < 140 && Math.abs((searchSettled.card.left + searchSettled.card.width / 2) - searchSettled.viewport.width / 2) <= 2 && Math.abs((searchSettled.card.top + searchSettled.card.height / 2) - searchSettled.viewport.height / 2) <= 2), true, JSON.stringify(searchSettled));
+    check.eq('search result page has no leftover loading overlay', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
+
+    // The search page's own form uses the same label and lifecycle.
+    await installLoadingRecorder(page);
+    await setNetworkLatency(page, 900);
+    await page.evaluate(`(() => {
+      sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now())));
+      const form = document.querySelector('.search-page-form');
+      form.querySelector('input[name="q"]').value = 'needle';
+      form.requestSubmit();
+    })()`);
+    check.eq('search page form submit lands on results', await page.waitFor(`location.search.includes('q=needle') && document.readyState === 'complete'`, 9000), true);
+    await setNetworkLatency(page, 0);
+    searchLog = await readLoadingEvents(page);
+    shows = searchLog.events.filter((event) => event.type === 'show');
+    check.eq('search page form submit shows the 正在搜索 loading card', Boolean(shows[0] && shows[0].text.includes('正在搜索')), true);
+    check.eq('search page form submit removes the loading card', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
     await page.close();
   } finally {
     await browser.close();

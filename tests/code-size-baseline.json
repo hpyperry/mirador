@@ -4,11 +4,11 @@
     "src/instance.rs": 1013,
     "src/offline.rs": 1579,
     "src/plugin.rs": 1941,
-    "src/server.rs": 7105,
+    "src/server.rs": 7104,
     "src/server/settings_ui.rs": 3737,
     "tests/features/settings.test.mjs": 1559,
-    "web/src/islands/export.ts": 2417,
-    "web/src/styles/app.css": 4985
+    "web/src/islands/export.ts": 2395,
+    "web/src/styles/app.css": 4942
   },
   "functions": {
     "src/offline.rs::build_zip": 259,
@@ -26,7 +26,7 @@
     "src/settings.rs::apply_stored": 151,
     "web/src/islands/cardscroll.ts::mountCardScrollbar": 203,
     "web/src/islands/export.ts::buildStandaloneHtml": 176,
-    "web/src/islands/export.ts::mountExport": 219,
+    "web/src/islands/export.ts::mountExport": 196,
     "web/src/islands/media.tsx::MediaViewer": 578,
     "web/src/islands/minimap.ts::mountMinimap": 482,
     "web/src/islands/nav.tsx::NavApp": 230,

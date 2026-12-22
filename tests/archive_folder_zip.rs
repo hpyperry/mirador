@@ -71,7 +71,6 @@ async fn archive_folder_rows_offer_zip_while_real_folders_stay_unchanged() {
         "{html}"
     );
     assert!(html.contains("data-zip=\"1\""), "{html}");
-    assert!(html.contains("id=\"zip-overlay\""), "{html}");
     // The archive container itself still downloads by ?download=1.
     assert!(html.contains("href=\"/folders.zip?download=1\""), "{html}");
 
@@ -83,14 +82,12 @@ async fn archive_folder_rows_offer_zip_while_real_folders_stay_unchanged() {
         "{html}"
     );
     assert!(html.contains("data-zip=\"1\""), "{html}");
-    assert!(html.contains("id=\"zip-overlay\""), "{html}");
 
     let (status, _, body) = call(app.clone(), Method::GET, "/").await;
     assert_eq!(status, StatusCode::OK);
     let html = String::from_utf8(body).unwrap();
     assert!(html.contains("href=\"/docs/?download=zip\""), "{html}");
     assert!(html.contains("data-zip=\"1\""), "{html}");
-    assert!(html.contains("id=\"zip-overlay\""), "{html}");
 
     let (status, headers, body) = call(app, Method::GET, "/docs/?download=zip").await;
     assert_eq!(status, StatusCode::OK);
@@ -246,7 +243,6 @@ async fn archive_folder_zip_is_disabled_for_untrusted_and_safe_modes() {
     let html = String::from_utf8(body).unwrap();
     assert!(!html.contains("download=zip"), "{html}");
     assert!(!html.contains("data-zip"), "{html}");
-    assert!(!html.contains("id=\"zip-overlay\""), "{html}");
     for uri in [
         "/folders.zip/?download=zip",
         "/folders.zip/docs/?download=zip",

@@ -1,4 +1,4 @@
-import { FIXTURES, startServer, launchBrowser, fetchText, openSettingsSession } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, fetchText, openSettingsSession, installLoadingRecorder, readLoadingEvents, setNetworkLatency } from './harness.mjs';
 import { settingsField, settingsFormValues, postSettings, readSettingsPage } from './settings-helpers.mjs';
 import { join } from 'node:path';
 import http from 'node:http';
@@ -71,7 +71,7 @@ export default async function run(check) {
     check.includes('nested layer breadcrumb links outer archive', richInner.text, 'href="/nested.zip/"');
     check.includes('nested layer breadcrumb current', richInner.text, 'class="current">inner.zip');
     check.includes('nested layer downloads inner archive', richInner.text, 'href="/nested.zip/inner.zip?download=1"');
-    check.includes('nested layer keeps zip overlay', richInner.text, 'id="zip-overlay"');
+    check.excludes('nested layer leaves loading overlay to shared module', richInner.text, 'id="zip-overlay"');
     check.includes('nested layer shows depth limit notice', richInner.text, 'archive-depth-notice');
     check.includes('nested layer notice names configured depth', richInner.text, '最深嵌套层（2 层）');
     const richInnerMd = await fetchText(`${server.url}/nested.zip/inner.zip/note.md`);
@@ -233,7 +233,7 @@ export default async function run(check) {
     );
     check.includes('archive folder row keeps data-zip', foldersRoot.text, 'data-zip="1"');
     check.includes('archive folder row has zip label', foldersRoot.text, 'aria-label="打包下载 docs"');
-    check.includes('archive folder page keeps zip overlay', foldersRoot.text, 'id="zip-overlay"');
+    check.excludes('archive folder page leaves the loading overlay to the shared module', foldersRoot.text, 'loading-overlay');
     const foldersNestedPage = await fetchText(`${server.url}/folders.zip/docs/`);
     check.includes(
       'archive nested folder row has zip href',
@@ -317,7 +317,7 @@ export default async function run(check) {
     check.eq('nested browser folder row exposes zip wiring', await page.evaluate(`(() => {
       const link = document.querySelector('a[data-zip]');
       return !!link && link.getAttribute('href') === '/nested.zip/inner.zip/docs/sub/?download=zip' &&
-        document.getElementById('zip-overlay')?.hidden === true;
+        document.querySelector('.loading-overlay') === null;
     })()`), true);
     // #188: archive virtual directories are not real search scopes. The topbar
     // search must not pass an ignored `dir`, and a stale `dir` URL must fall
@@ -358,24 +358,105 @@ export default async function run(check) {
     await page.goto(`${server.url}/folders.zip/docs/`);
     check.eq('archive folder row exposes zip island wiring', await page.evaluate(`(() => {
       const link = document.querySelector('a[data-zip]');
-      const overlay = document.getElementById('zip-overlay');
       return !!link && link.getAttribute('href') === '/folders.zip/docs/sub/?download=zip' &&
-        !!overlay && overlay.hidden === true;
+        document.querySelector('.loading-overlay') === null;
     })()`), true);
     await page.evaluate(`(() => {
       window.__archiveZip = {};
       window.fetch = (url) => {
         window.__archiveZip.prepare = String(url);
-        return Promise.resolve({ ok: true, json: async () => ({ token: 'archive-tok' }) });
+        return new Promise((resolve) => {
+          window.__archiveZip.release = () => resolve({ ok: true, json: async () => ({ token: 'archive-tok' }) });
+        });
       };
       HTMLAnchorElement.prototype.click = function () {
         window.__archiveZip.anchor = this.href;
       };
       document.querySelector('a[data-zip]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
     })()`);
+    check.eq('archive folder zip shows unified loading card while preparing', await page.waitFor(`(() => {
+      const overlay = document.querySelector('.loading-overlay');
+      const card = overlay?.querySelector('.loading-card');
+      return !!overlay && overlay.dataset.dock !== 'bottom' && !!card &&
+        card.getAttribute('role') === 'status' && card.getAttribute('aria-live') === 'polite' &&
+        card.textContent.includes('正在压缩文件夹') &&
+        card.querySelector('.loading-cancel')?.textContent === '取消' &&
+        document.activeElement?.classList.contains('loading-cancel');
+    })()`, 2000), true);
     check.eq('archive folder zip click requests prepare for virtual folder', await page.waitFor(`window.__archiveZip?.prepare?.includes('/folders.zip/docs/sub/?download=zip&prepare=1') === true`, 3000), true);
+    await page.evaluate(`window.__archiveZip.release()`);
     check.eq('archive folder zip click appends one-time token', await page.waitFor(`window.__archiveZip?.anchor?.includes('/folders.zip/docs/sub/?download=zip&token=archive-tok') === true`, 3000), true);
-    check.eq('archive folder zip overlay hidden after prepare', await page.evaluate(`document.getElementById('zip-overlay').hidden`), true);
+    check.eq('archive folder zip loading card removed after prepare', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2000), true);
+
+    // The shared loading card is cancellable for folder zip preparation: the
+    // cancel button (or Escape through the dismiss layer stack) aborts the
+    // in-flight prepare request and tears the overlay down.
+    await page.evaluate(`(() => {
+      window.__archiveZipCancel = {};
+      window.fetch = (url, init) => new Promise((resolve, reject) => {
+        init.signal.addEventListener('abort', () => {
+          window.__archiveZipCancel.aborted = true;
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+      document.querySelector('a[data-zip]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    })()`);
+    check.eq('archive folder zip cancel is reachable from the loading card', await page.waitFor(`document.querySelector('.loading-cancel') !== null && document.activeElement?.classList.contains('loading-cancel')`, 2000), true);
+    await page.evaluate(`document.querySelector('.loading-cancel').click()`);
+    check.eq('archive folder zip cancel aborts prepare and removes overlay', await page.waitFor(`window.__archiveZipCancel.aborted === true && document.querySelector('.loading-overlay') === null`, 2000), true);
+
+    // Escape goes through the shared dismiss layer stack and cancels too.
+    await page.evaluate(`(() => {
+      window.__archiveZipCancel.aborted = false;
+      document.querySelector('a[data-zip]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    })()`);
+    check.eq('archive folder zip Escape probe shows the cancelable overlay', await page.waitFor(`document.querySelector('.loading-cancel') !== null && window.__archiveZipCancel.aborted === false`, 2000), true);
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+    check.eq('archive folder zip Escape cancels prepare and removes overlay', await page.waitFor(`window.__archiveZipCancel.aborted === true && document.querySelector('.loading-overlay') === null`, 2000), true);
+
+    // #209: archive entry and nested-folder navigation show "正在解压…" after
+    // the anti-flash delay; leaving the archive returns to "正在加载…".
+    const navPage = await browser.openPage();
+    await navPage.setViewport(1440, 900);
+    try {
+      const showsOf = (log) => log.events.filter((event) => event.type === 'show');
+      await navPage.goto(`${server.url}/`);
+      await navPage.waitFor(`window.__miradorIslands?.mounted.includes('dirzip')`, 2000);
+      await installLoadingRecorder(navPage);
+      await setNetworkLatency(navPage, 900);
+      await navPage.evaluate(`sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now()))); document.querySelector('.dir-row a.nm[href="/sample.zip"]')?.click();`);
+      check.eq('archive entry lands on the virtual root', await navPage.waitFor(`location.pathname === '/sample.zip/' && document.readyState === 'complete'`, 9000), true);
+      await setNetworkLatency(navPage, 0);
+      let navLog = await readLoadingEvents(navPage);
+      let navShow = showsOf(navLog)[0] || null;
+      const entryDelay = navShow && navLog.clickAt ? navShow.t - navLog.clickAt : 0;
+      check.eq('archive entry shows the unified 正在解压 loading card', Boolean(navShow && navShow.text.includes('正在解压') && navShow.role === 'status' && navShow.spinner), true);
+      check('archive entry loading card appears after the anti-flash delay', entryDelay >= 150 && entryDelay <= 700, `delay=${entryDelay}ms`);
+      check.eq('archive entry page has no leftover loading card', await navPage.evaluate(`document.querySelector('.loading-overlay') === null`), true);
+
+      await navPage.goto(`${server.url}/folders.zip/docs/`);
+      await installLoadingRecorder(navPage);
+      await setNetworkLatency(navPage, 900);
+      await navPage.evaluate(`sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now()))); document.querySelector('.dir-row a.nm[href="/folders.zip/docs/sub/"]')?.click();`);
+      check.eq('nested archive directory navigation lands', await navPage.waitFor(`location.pathname === '/folders.zip/docs/sub/' && document.readyState === 'complete'`, 9000), true);
+      await setNetworkLatency(navPage, 0);
+      navLog = await readLoadingEvents(navPage);
+      navShow = showsOf(navLog)[0] || null;
+      check.eq('nested archive directory entry shows the 正在解压 loading card', Boolean(navShow && navShow.text.includes('正在解压')), true);
+
+      await navPage.goto(`${server.url}/sample.zip/`);
+      await installLoadingRecorder(navPage);
+      await setNetworkLatency(navPage, 900);
+      await navPage.evaluate(`sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now()))); document.querySelector('.crumbs a[href="/"]')?.click();`);
+      check.eq('leaving the archive lands on the real root', await navPage.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 9000), true);
+      await setNetworkLatency(navPage, 0);
+      navLog = await readLoadingEvents(navPage);
+      navShow = showsOf(navLog)[0] || null;
+      check.eq('leaving an archive uses the generic 正在加载 label', Boolean(navShow && navShow.text.includes('正在加载') && !navShow.text.includes('正在解压')), true);
+    } finally {
+      await navPage.close();
+    }
 
     // #202 trust/safe boundaries on a separate untrusted server and safe mode.
     const untrusted = await startServer({ root: join(FIXTURES, 'archives/root'), mode: 'untrusted' });
@@ -384,7 +465,7 @@ export default async function run(check) {
       check.eq('untrusted archive root still previews', untrustedRoot.status, 200);
       check.excludes('untrusted archive has no folder zip link', untrustedRoot.text, 'download=zip');
       check.excludes('untrusted archive has no data-zip', untrustedRoot.text, 'data-zip');
-      check.excludes('untrusted archive has no zip overlay', untrustedRoot.text, 'id="zip-overlay"');
+      check.excludes('untrusted archive has no loading overlay markup', untrustedRoot.text, 'loading-overlay');
       const untrustedZip = await fetch(`${untrusted.url}/folders.zip/docs/?download=zip`, { redirect: 'manual' });
       check.eq('untrusted archive folder zip forbidden', untrustedZip.status, 403);
       const untrustedPrepare = await fetch(`${untrusted.url}/folders.zip/docs/?download=zip&prepare=1`);

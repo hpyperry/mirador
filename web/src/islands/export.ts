@@ -3,6 +3,7 @@ import { abortAfter, showToast } from '../utils';
 import { bindHelpTip, createInfoGlyph, type HelpTipHandle } from '../help-tip';
 import { resolvedPalette, resolvedTheme } from '../theme';
 import { pushLayer } from '../ui/layers';
+import { showLoading, type LoadingHandle } from '../ui/loading';
 import { openModal, type ModalHandle } from '../ui/modal';
 import { highlightInWorker } from '../worker-highlight';
 
@@ -2213,58 +2214,35 @@ export function mountExport(): void {
   const buttons = [pngButton, pdfButton, htmlButton].filter(Boolean) as HTMLButtonElement[];
   const exportMenu = htmlButton ? createExportMenu(htmlButton) : null;
   let busy = false;
-  let bar: HTMLElement | null = null;
-  let fill: HTMLElement | null = null;
+  let progressHandle: LoadingHandle | null = null;
 
   const updateProgress: Progress = (value, label, options) => {
-    if (!bar || !fill) return;
-    const text = bar.querySelector<HTMLElement>('.export-progress-label');
+    if (!progressHandle) return;
     if (options?.indeterminate) {
-      bar.classList.add('is-indeterminate');
-      bar.removeAttribute('aria-valuenow');
-      bar.setAttribute('aria-valuetext', label);
-      if (text) text.textContent = `${label}…`;
-      fill.style.width = '';
+      progressHandle.setMessage(`${label}…`);
+      progressHandle.setProgress({ indeterminate: true, label: '导出进度' });
       return;
     }
-    bar.classList.remove('is-indeterminate');
-    bar.removeAttribute('aria-valuetext');
     const pct = Math.round(Math.max(0, Math.min(1, value)) * 100);
-    bar.setAttribute('aria-valuenow', String(pct));
-    if (text) text.textContent = `${label}… ${pct}%`;
-    fill.style.width = `${pct}%`;
+    progressHandle.setMessage(`${label}… ${pct}%`);
+    progressHandle.setProgress({ value, label: '导出进度' });
   };
 
   const startProgress = (label: string): void => {
-    if (!bar) {
-      bar = document.createElement('div');
-      bar.className = 'export-progress';
-      bar.setAttribute('role', 'progressbar');
-      bar.setAttribute('aria-valuemin', '0');
-      bar.setAttribute('aria-valuemax', '100');
-      bar.setAttribute('aria-label', '导出进度');
-      const text = document.createElement('div');
-      text.className = 'export-progress-label';
-      const track = document.createElement('div');
-      track.className = 'export-progress-track';
-      fill = document.createElement('div');
-      fill.className = 'export-progress-fill';
-      track.appendChild(fill);
-      bar.append(text, track);
-      document.body.appendChild(bar);
+    if (!progressHandle) {
+      progressHandle = showLoading({
+        message: label,
+        dock: 'bottom',
+        progress: { value: 0, label: '导出进度' },
+      });
     }
-    bar.hidden = false;
     updateProgress(0, label);
     for (const button of buttons) button.disabled = true;
   };
 
   const endProgress = (): void => {
-    if (bar) {
-      const node = bar;
-      bar = null;
-      fill = null;
-      node.remove();
-    }
+    progressHandle?.close();
+    progressHandle = null;
     for (const button of buttons) {
       if (!button.classList.contains('is-done')) button.disabled = false;
     }

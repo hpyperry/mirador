@@ -1,45 +1,21 @@
 /**
- * Folder download: ask the server to build the zip first, keep a full-screen
- * overlay up while it is compressing, then hand the one-time token to the
- * browser so it can save the file without leaving the page.
+ * Folder download: ask the server to build the zip first, keep the shared
+ * loading overlay up while it is compressing, then hand the one-time token to
+ * the browser so it can save the file without leaving the page.
  */
-import { pushLayer } from '../ui/layers';
+import { showLoading, type LoadingHandle } from '../ui/loading';
 
 export function mountDirZip(): void {
-  const overlay = document.getElementById('zip-overlay');
-  const message = document.getElementById('zip-message');
-  const close = document.getElementById('zip-close');
-  if (!overlay || !message || !close) return;
-
   let busy = false;
   let controller: AbortController | null = null;
   let timer = 0;
   let currentRun = 0;
-  let offLayer: (() => void) | null = null;
+  let overlay: LoadingHandle | null = null;
   const ZIP_TIMEOUT = 120000;
 
-  function show(text: string, closable: boolean): void {
-    message!.textContent = text;
-    close!.hidden = !closable;
-    overlay!.hidden = false;
-    if (closable && !offLayer) {
-      offLayer = pushLayer({
-        id: 'dirzip-overlay',
-        contains: (target) => overlay!.contains(target),
-        dismissOnOutside: false,
-        onDismiss: () => cancel(),
-      });
-    } else if (!closable) {
-      offLayer?.();
-      offLayer = null;
-    }
-  }
-
   function hide(): void {
-    overlay!.hidden = true;
-    close!.hidden = true;
-    offLayer?.();
-    offLayer = null;
+    overlay?.close();
+    overlay = null;
   }
 
   function cancel(): void {
@@ -51,8 +27,6 @@ export function mountDirZip(): void {
     busy = false;
     hide();
   }
-
-  close.addEventListener('click', cancel);
 
   document.addEventListener('click', (event) => {
     const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[data-zip]');
@@ -69,7 +43,11 @@ export function mountDirZip(): void {
       active.abort();
     }, ZIP_TIMEOUT);
     timer = runTimer;
-    show('正在压缩文件夹…', true);
+    overlay = showLoading({
+      message: '正在压缩文件夹…',
+      cancelLabel: '取消',
+      onCancel: cancel,
+    });
 
     const prepare = new URL(link.href, location.href);
     prepare.searchParams.set('prepare', '1');
@@ -92,22 +70,20 @@ export function mountDirZip(): void {
         anchor.remove();
       })
       .catch((error: unknown) => {
-        if (run !== currentRun) {
-          hide();
-          return;
-        }
+        if (run !== currentRun) return;
         if (active.signal.aborted && !timedOut) {
           hide();
           return;
         }
-        show(
+        overlay?.setMessage(
           timedOut
             ? '压缩超时，请重试'
             : error instanceof Error
               ? error.message
               : '压缩失败，请稍后重试',
-          true,
+          'error',
         );
+        overlay?.setCancel('关闭', cancel);
       })
       .finally(() => {
         window.clearTimeout(runTimer);
