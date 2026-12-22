@@ -1,0 +1,2 @@
+运行码    类型  配置标识     根目录                       主地址                  设置页地址              配置目录                                                                                                   
+p2u4e9ad  持久  qa-feedback  /private/tmp/qa410-WM9r0w/a  http://127.0.0.1:65439  http://127.0.0.1:65441  /private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/qa410-settings-config-7XPq90/instances/qa-feedback
