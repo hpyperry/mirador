@@ -6,7 +6,7 @@
 |---|---|---|
 | `run-feature.mjs` | 模块 feature 测试运行器；按模块或全部并行运行，`--jobs N` 控制并发 | `node tests/run-feature.mjs markdown` / `node tests/run-feature.mjs --jobs 4` |
 | `features/harness.mjs` | 启动真实二进制、临时复制夹具、`fetchText` 与 headless Chrome CDP 封装 | — |
-| `features/*.test.mjs` | 15 个模块的真实浏览器/HTTP 测试：`markdown` `directory` `search` `source` `encoding` `layout` `navigation` `html` `archives` `media` `export` `security` `settings` `plugins` `baseline` | `node tests/run-feature.mjs <module>` |
+| `features/*.test.mjs` | 16 个模块的真实浏览器/HTTP 测试：`markdown` `directory` `search` `source` `encoding` `layout` `navigation` `html` `archives` `media` `export` `security` `settings` `plugins` `limits` `baseline` | `node tests/run-feature.mjs <module>` |
 | `fixtures/` | 模块夹具：每个目录 `README.md` + `root/`，索引见 [`fixtures/README.md`](fixtures/README.md) | 直接 `--root tests/fixtures/<module>/root` |
 | `render_compat.rs` / `golden.rs` / `golden/` | 渲染契约与 32 条 golden 逐字节快照 | `cargo test` |
 | `archive_special_entries.rs` / `archive_folder_zip.rs` / `directory_empty.rs` | 压缩包链接/设备/FIFO 跳过、虚拟目录文件夹打包下载、空目录空态的服务端路由断言 | `cargo test` |

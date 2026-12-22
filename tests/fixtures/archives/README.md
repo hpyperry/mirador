@@ -27,6 +27,7 @@ cargo build --release
 4. 打开 `/folders.zip/` 与 `/folders.zip/docs/`：文件夹行的下载按钮带 `data-zip` 并使用 `?download=zip`，点击走同一 `dirzip` 遮罩/prepare/token 流程；`/folders.zip/docs/?download=zip` 下载 `docs.zip`（前缀 `docs/`，含 `docs/sub/b.md`），`/folders.zip/docs/sub/?download=zip` 下载 `sub.zip`（前缀 `sub/`）；`?download=1` 仍下载原压缩包，条目单文件下载不变。未信任根下没有打包按钮且直接请求返回 403；`--safe` 下压缩包完全不可见（404）。
 5. 打开 `/folders.zip/empty/`：显示包内空目录空态并提供“返回上一级”回到 `/folders.zip/`；对比真实空目录（自动测试在临时根创建）与隐藏/跳过/safe 过滤后的空态文案。
 6. 检查 `inner.zip` 不递归、`encrypted.zip` 拒绝、`high-dict.tar.xz` 拒绝、`docs/page.xhtml` 走源码页。
+7. 资源限制（F-132）：用 `--archive-max-bytes 100`、`--archive-max-entries 2`、`--archive-max-entry-bytes 30`、`--archive-max-extracted-bytes 300` 等启动并打开 `/sample.zip/`，应分别返回 413 且错误页显示实际生效的上限（默认 200M / 1G / 2 万条 / 100M / 4G 保持不变）；`--archive-cache-bytes` 控制解压缓存 LRU 上限；`--folder-zip-max-bytes 1` 时文件夹 `?download=zip&prepare=1` 返回 413“文件夹过大，无法打包下载”。这些值也可在设置页「资源限制」保存后重启生效，0 会被拒绝，见 [limits 夹具](../limits/README.md)。
 
 ## 清理
 

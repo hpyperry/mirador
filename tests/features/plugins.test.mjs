@@ -85,7 +85,7 @@ timeout_ms = 5000
     })()`), true);
     check.eq('formatter capabilities live in info tooltip not visible body', await page.evaluate(`document.querySelectorAll('.plugin-card.fmt-card .plugin-desc').length === 0 && document.querySelectorAll('.plugin-card.fmt-card .fmt-card-title .fmt-card-info[data-tip]').length > 0`), true);
     check.eq('settings renders plugin switch checked', await page.evaluate(`document.querySelector('input[name="plugin:format-prettier"]')?.checked === true`), true);
-    check.eq('settings sections are collapsible details', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure').length`), 5);
+    check.eq('settings sections are collapsible details', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure').length`), 6);
     check.eq('settings sections start collapsed', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure[open]').length`), 0);
     check.eq('settings summaries omit question help icons', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure > summary .settings-help[data-tip]').length`), 0);
     await page.evaluate(`document.querySelector('#settings-plugins > summary').click()`);

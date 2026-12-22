@@ -5,6 +5,7 @@
 //! routes and copy are unchanged.
 
 use super::*;
+use crate::limits::SearchLimits;
 
 pub(super) async fn search(
     State(state): State<AppState>,
@@ -56,6 +57,7 @@ pub(super) async fn search(
         let needle = q.clone();
         let max_preview = state.max_preview;
         let safe = state.safe;
+        let limits = state.limits.search;
         let content_search = state.plugins.service(ServiceKind::ContentSearch);
         let scope_arg = scope.clone();
         match tokio::task::spawn_blocking(move || {
@@ -67,6 +69,7 @@ pub(super) async fn search(
                 scope_arg.as_deref(),
                 cursor,
                 content_search,
+                limits,
             )
         })
         .await
@@ -126,11 +129,8 @@ pub(super) struct SearchResults {
 /// Search scans in bounded batches: a large work tree must never block the
 /// request until every file has been read. The walker is deterministic, so a
 /// cursor can resume from the next entry without re-reading skipped files.
-const SEARCH_SCAN_FILE_LIMIT: usize = 2000;
-const SEARCH_SCAN_TIME_LIMIT: Duration = Duration::from_millis(1200);
-pub(super) const SEARCH_MAX_GROUPS: usize = 40;
-const SEARCH_MAX_HITS: usize = 200;
-const SEARCH_HITS_PER_FILE: usize = 5;
+/// The batch budgets themselves are user-tunable `SearchLimits` (#207); the
+/// cursor encoding stays a fixed-width stride independent of them.
 const SEARCH_CURSOR_STRIDE: usize = 10_000_000;
 const SEARCH_MAX_CURSOR: usize = 2 * SEARCH_CURSOR_STRIDE;
 
@@ -566,6 +566,7 @@ fn search_file_group(
     max_preview: u64,
     content_search: bool,
     in_scope: bool,
+    limits: SearchLimits,
     total_hits: &mut usize,
     truncated: &mut bool,
 ) -> Option<SearchGroup> {
@@ -612,11 +613,11 @@ fn search_file_group(
             if !line.to_lowercase().contains(needle) {
                 continue;
             }
-            if *total_hits >= SEARCH_MAX_HITS {
+            if *total_hits >= limits.max_hits {
                 *truncated = true;
                 break;
             }
-            if hits.len() >= SEARCH_HITS_PER_FILE {
+            if hits.len() >= limits.hits_per_file {
                 file_truncated = true;
                 break;
             }
@@ -626,7 +627,7 @@ fn search_file_group(
                 text: snippet,
             });
             *total_hits += 1;
-            if *total_hits >= SEARCH_MAX_HITS {
+            if *total_hits >= limits.max_hits {
                 *truncated = true;
                 break;
             }
@@ -658,9 +659,11 @@ pub(super) fn search_files(
     scope_raw: Option<&str>,
     cursor: usize,
     content_search: bool,
+    limits: SearchLimits,
 ) -> SearchResults {
     let needle = needle.to_lowercase();
     let started = Instant::now();
+    let scan_time_limit = Duration::from_millis(limits.scan_time_ms);
     let scope_rel = scope_raw.and_then(|raw| search_scope_rel(root, raw));
     let scope_dir = scope_rel.as_ref().map(|rel| root.join(rel));
     let has_scope = scope_dir.is_some();
@@ -703,7 +706,7 @@ pub(super) fn search_files(
             if index < local {
                 continue;
             }
-            if scanned >= SEARCH_SCAN_FILE_LIMIT || started.elapsed() >= SEARCH_SCAN_TIME_LIMIT {
+            if scanned >= limits.scan_files || started.elapsed() >= scan_time_limit {
                 stopped_early = true;
                 exhausted = false;
                 break;
@@ -712,7 +715,7 @@ pub(super) fn search_files(
             if entry.file_type().is_dir() {
                 if let Some(group) = search_folder_group(&entry, root, &needle, phase == 0) {
                     groups.push(group);
-                    if groups.len() >= SEARCH_MAX_GROUPS {
+                    if groups.len() >= limits.max_groups {
                         stopped_early = true;
                         exhausted = false;
                         break;
@@ -734,12 +737,13 @@ pub(super) fn search_files(
                 max_preview,
                 content_search,
                 phase == 0,
+                limits,
                 &mut total_hits,
                 &mut truncated,
             );
             if let Some(group) = group {
                 groups.push(group);
-                if groups.len() >= SEARCH_MAX_GROUPS || total_hits >= SEARCH_MAX_HITS {
+                if groups.len() >= limits.max_groups || total_hits >= limits.max_hits {
                     stopped_early = true;
                     exhausted = false;
                     break;

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::Cli;
 use crate::fsutil::{self, AtomicFallback, LockMode, WriteMode};
+use crate::limits::{ArchiveLimits, FolderZipLimits, FormatLimits, Limits, SearchLimits};
 
 pub fn config_dir() -> Option<PathBuf> {
     let raw = if let Ok(dir) = std::env::var("MIRADOR_CONFIG_DIR")
@@ -72,6 +73,34 @@ pub struct StoredSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub export_max_depth: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_max_bytes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_max_extracted_bytes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_max_entries: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_max_entry_bytes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_cache_bytes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_scan_files: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_scan_time_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_max_groups: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_max_hits: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_hits_per_file: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_zip_max_bytes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format_max_upload_bytes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format_max_output_bytes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format_max_concurrency: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_search: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_cert: Option<String>,
@@ -94,6 +123,34 @@ pub struct EffectiveSettings {
     pub export_max_bytes: String,
     pub export_max_pages: u32,
     pub export_max_depth: u32,
+    #[serde(default = "crate::limits::text_archive_max_bytes")]
+    pub archive_max_bytes: String,
+    #[serde(default = "crate::limits::text_archive_max_extracted_bytes")]
+    pub archive_max_extracted_bytes: String,
+    #[serde(default = "crate::limits::default_archive_max_entries")]
+    pub archive_max_entries: usize,
+    #[serde(default = "crate::limits::text_archive_max_entry_bytes")]
+    pub archive_max_entry_bytes: String,
+    #[serde(default = "crate::limits::text_archive_cache_bytes")]
+    pub archive_cache_bytes: String,
+    #[serde(default = "crate::limits::default_search_scan_files")]
+    pub search_scan_files: usize,
+    #[serde(default = "crate::limits::default_search_scan_time_ms")]
+    pub search_scan_time_ms: u64,
+    #[serde(default = "crate::limits::default_search_max_groups")]
+    pub search_max_groups: usize,
+    #[serde(default = "crate::limits::default_search_max_hits")]
+    pub search_max_hits: usize,
+    #[serde(default = "crate::limits::default_search_hits_per_file")]
+    pub search_hits_per_file: usize,
+    #[serde(default = "crate::limits::text_folder_zip_max_bytes")]
+    pub folder_zip_max_bytes: String,
+    #[serde(default = "crate::limits::text_format_max_upload_bytes")]
+    pub format_max_upload_bytes: String,
+    #[serde(default = "crate::limits::text_format_max_output_bytes")]
+    pub format_max_output_bytes: String,
+    #[serde(default = "crate::limits::default_format_max_concurrency")]
+    pub format_max_concurrency: usize,
     pub no_search: bool,
     pub tls_cert: Option<PathBuf>,
     pub tls_key: Option<PathBuf>,
@@ -114,6 +171,20 @@ impl EffectiveSettings {
             export_max_bytes: cli.export_max_bytes.clone(),
             export_max_pages: cli.export_max_pages,
             export_max_depth: cli.export_max_depth,
+            archive_max_bytes: cli.archive_max_bytes.clone(),
+            archive_max_extracted_bytes: cli.archive_max_extracted_bytes.clone(),
+            archive_max_entries: cli.archive_max_entries,
+            archive_max_entry_bytes: cli.archive_max_entry_bytes.clone(),
+            archive_cache_bytes: cli.archive_cache_bytes.clone(),
+            search_scan_files: cli.search_scan_files,
+            search_scan_time_ms: cli.search_scan_time_ms,
+            search_max_groups: cli.search_max_groups,
+            search_max_hits: cli.search_max_hits,
+            search_hits_per_file: cli.search_hits_per_file,
+            folder_zip_max_bytes: cli.folder_zip_max_bytes.clone(),
+            format_max_upload_bytes: cli.format_max_upload_bytes.clone(),
+            format_max_output_bytes: cli.format_max_output_bytes.clone(),
+            format_max_concurrency: cli.format_max_concurrency,
             no_search: cli.no_search,
             tls_cert: cli.tls_cert.clone(),
             tls_key: cli.tls_key.clone(),
@@ -134,6 +205,20 @@ impl EffectiveSettings {
             export_max_bytes: Some(self.export_max_bytes.clone()),
             export_max_pages: Some(self.export_max_pages),
             export_max_depth: Some(self.export_max_depth),
+            archive_max_bytes: Some(self.archive_max_bytes.clone()),
+            archive_max_extracted_bytes: Some(self.archive_max_extracted_bytes.clone()),
+            archive_max_entries: Some(self.archive_max_entries),
+            archive_max_entry_bytes: Some(self.archive_max_entry_bytes.clone()),
+            archive_cache_bytes: Some(self.archive_cache_bytes.clone()),
+            search_scan_files: Some(self.search_scan_files),
+            search_scan_time_ms: Some(self.search_scan_time_ms),
+            search_max_groups: Some(self.search_max_groups),
+            search_max_hits: Some(self.search_max_hits),
+            search_hits_per_file: Some(self.search_hits_per_file),
+            folder_zip_max_bytes: Some(self.folder_zip_max_bytes.clone()),
+            format_max_upload_bytes: Some(self.format_max_upload_bytes.clone()),
+            format_max_output_bytes: Some(self.format_max_output_bytes.clone()),
+            format_max_concurrency: Some(self.format_max_concurrency),
             no_search: Some(self.no_search),
             tls_cert: self
                 .tls_cert
@@ -145,6 +230,95 @@ impl EffectiveSettings {
                 .map(|path| path.to_string_lossy().to_string()),
             verbose: Some(self.verbose),
         }
+    }
+}
+
+impl EffectiveSettings {
+    /// Parse and validate this profile's resource limits. Used by the main
+    /// process and the on-demand settings process so both share one effective
+    /// configuration; invalid persisted values fail loudly instead of being
+    /// treated as unlimited.
+    pub fn limits(&self) -> Result<Limits, String> {
+        self.to_stored().limits()
+    }
+}
+
+impl StoredSettings {
+    /// Parse and validate the resource-limit fields. Missing fields fall back
+    /// to the built-in defaults (older `settings.toml` files keep working);
+    /// explicit zero or malformed values are rejected.
+    pub fn limits(&self) -> Result<Limits, String> {
+        let defaults = Limits::default();
+        let size = |raw: &Option<String>, flag: &str, fallback: u64| -> Result<u64, String> {
+            match raw.as_deref() {
+                Some(raw) => {
+                    crate::cli::parse_size_for(raw, flag).map_err(|error| error.to_string())
+                }
+                None => Ok(fallback),
+            }
+        };
+        let limits = Limits {
+            archive: ArchiveLimits {
+                max_bytes: size(
+                    &self.archive_max_bytes,
+                    "--archive-max-bytes",
+                    defaults.archive.max_bytes,
+                )?,
+                max_extracted_bytes: size(
+                    &self.archive_max_extracted_bytes,
+                    "--archive-max-extracted-bytes",
+                    defaults.archive.max_extracted_bytes,
+                )?,
+                max_entries: self
+                    .archive_max_entries
+                    .unwrap_or(defaults.archive.max_entries),
+                max_entry_bytes: size(
+                    &self.archive_max_entry_bytes,
+                    "--archive-max-entry-bytes",
+                    defaults.archive.max_entry_bytes,
+                )?,
+                cache_bytes: size(
+                    &self.archive_cache_bytes,
+                    "--archive-cache-bytes",
+                    defaults.archive.cache_bytes,
+                )?,
+            },
+            search: SearchLimits {
+                scan_files: self.search_scan_files.unwrap_or(defaults.search.scan_files),
+                scan_time_ms: self
+                    .search_scan_time_ms
+                    .unwrap_or(defaults.search.scan_time_ms),
+                max_groups: self.search_max_groups.unwrap_or(defaults.search.max_groups),
+                max_hits: self.search_max_hits.unwrap_or(defaults.search.max_hits),
+                hits_per_file: self
+                    .search_hits_per_file
+                    .unwrap_or(defaults.search.hits_per_file),
+            },
+            folder_zip: FolderZipLimits {
+                max_bytes: size(
+                    &self.folder_zip_max_bytes,
+                    "--folder-zip-max-bytes",
+                    defaults.folder_zip.max_bytes,
+                )?,
+            },
+            format: FormatLimits {
+                max_upload_bytes: size(
+                    &self.format_max_upload_bytes,
+                    "--format-max-upload-bytes",
+                    defaults.format.max_upload_bytes,
+                )?,
+                max_output_bytes: size(
+                    &self.format_max_output_bytes,
+                    "--format-max-output-bytes",
+                    defaults.format.max_output_bytes,
+                )?,
+                max_concurrency: self
+                    .format_max_concurrency
+                    .unwrap_or(defaults.format.max_concurrency),
+            },
+        };
+        limits.validate()?;
+        Ok(limits)
     }
 }
 
@@ -215,6 +389,20 @@ pub fn explicit_flags(args: &[String]) -> HashSet<&'static str> {
             "--export-max-bytes" => "export_max_bytes",
             "--export-max-pages" => "export_max_pages",
             "--export-max-depth" => "export_max_depth",
+            "--archive-max-bytes" => "archive_max_bytes",
+            "--archive-max-extracted-bytes" => "archive_max_extracted_bytes",
+            "--archive-max-entries" => "archive_max_entries",
+            "--archive-max-entry-bytes" => "archive_max_entry_bytes",
+            "--archive-cache-bytes" => "archive_cache_bytes",
+            "--search-scan-files" => "search_scan_files",
+            "--search-scan-time-ms" => "search_scan_time_ms",
+            "--search-max-groups" => "search_max_groups",
+            "--search-max-hits" => "search_max_hits",
+            "--search-hits-per-file" => "search_hits_per_file",
+            "--folder-zip-max-bytes" => "folder_zip_max_bytes",
+            "--format-max-upload-bytes" => "format_max_upload_bytes",
+            "--format-max-output-bytes" => "format_max_output_bytes",
+            "--format-max-concurrency" => "format_max_concurrency",
             "--no-search" => "no_search",
             "--trust" => "trust",
             "--untrusted" => "untrusted",
@@ -284,6 +472,76 @@ pub fn apply_stored(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&
     {
         cli.export_max_depth = export_max_depth;
     }
+    if !explicit.contains("archive_max_bytes")
+        && let Some(value) = &stored.archive_max_bytes
+    {
+        cli.archive_max_bytes = value.clone();
+    }
+    if !explicit.contains("archive_max_extracted_bytes")
+        && let Some(value) = &stored.archive_max_extracted_bytes
+    {
+        cli.archive_max_extracted_bytes = value.clone();
+    }
+    if !explicit.contains("archive_max_entries")
+        && let Some(value) = stored.archive_max_entries
+    {
+        cli.archive_max_entries = value;
+    }
+    if !explicit.contains("archive_max_entry_bytes")
+        && let Some(value) = &stored.archive_max_entry_bytes
+    {
+        cli.archive_max_entry_bytes = value.clone();
+    }
+    if !explicit.contains("archive_cache_bytes")
+        && let Some(value) = &stored.archive_cache_bytes
+    {
+        cli.archive_cache_bytes = value.clone();
+    }
+    if !explicit.contains("search_scan_files")
+        && let Some(value) = stored.search_scan_files
+    {
+        cli.search_scan_files = value;
+    }
+    if !explicit.contains("search_scan_time_ms")
+        && let Some(value) = stored.search_scan_time_ms
+    {
+        cli.search_scan_time_ms = value;
+    }
+    if !explicit.contains("search_max_groups")
+        && let Some(value) = stored.search_max_groups
+    {
+        cli.search_max_groups = value;
+    }
+    if !explicit.contains("search_max_hits")
+        && let Some(value) = stored.search_max_hits
+    {
+        cli.search_max_hits = value;
+    }
+    if !explicit.contains("search_hits_per_file")
+        && let Some(value) = stored.search_hits_per_file
+    {
+        cli.search_hits_per_file = value;
+    }
+    if !explicit.contains("folder_zip_max_bytes")
+        && let Some(value) = &stored.folder_zip_max_bytes
+    {
+        cli.folder_zip_max_bytes = value.clone();
+    }
+    if !explicit.contains("format_max_upload_bytes")
+        && let Some(value) = &stored.format_max_upload_bytes
+    {
+        cli.format_max_upload_bytes = value.clone();
+    }
+    if !explicit.contains("format_max_output_bytes")
+        && let Some(value) = &stored.format_max_output_bytes
+    {
+        cli.format_max_output_bytes = value.clone();
+    }
+    if !explicit.contains("format_max_concurrency")
+        && let Some(value) = stored.format_max_concurrency
+    {
+        cli.format_max_concurrency = value;
+    }
     if !explicit.contains("no_search")
         && let Some(no_search) = stored.no_search
     {
@@ -348,6 +606,81 @@ mod tests {
                 .to_stored()
                 .settings_port,
             Some(9102)
+        );
+    }
+
+    #[test]
+    fn stored_limits_round_trip_and_cli_flags_override_them() {
+        let mut cli = Cli::try_parse_from(["mirador", "--search-max-groups", "7"]).unwrap();
+        let stored = StoredSettings {
+            archive_max_bytes: Some("150M".to_string()),
+            archive_max_extracted_bytes: Some("2G".to_string()),
+            archive_max_entries: Some(1234),
+            archive_max_entry_bytes: Some("50M".to_string()),
+            archive_cache_bytes: Some("3G".to_string()),
+            search_scan_files: Some(1800),
+            search_scan_time_ms: Some(900),
+            search_max_groups: Some(25),
+            search_max_hits: Some(150),
+            search_hits_per_file: Some(4),
+            folder_zip_max_bytes: Some("128M".to_string()),
+            format_max_upload_bytes: Some("100M".to_string()),
+            format_max_output_bytes: Some("16M".to_string()),
+            format_max_concurrency: Some(3),
+            ..Default::default()
+        };
+        let explicit = explicit_flags(&["mirador".into(), "--search-max-groups=7".into()]);
+        apply_stored(&mut cli, &stored, &explicit);
+        let limits = cli.limits().unwrap();
+        assert_eq!(limits.archive.max_bytes, 150 * 1024 * 1024);
+        assert_eq!(limits.archive.max_extracted_bytes, 2 * 1024 * 1024 * 1024);
+        assert_eq!(limits.archive.max_entries, 1234);
+        assert_eq!(limits.archive.max_entry_bytes, 50 * 1024 * 1024);
+        assert_eq!(limits.archive.cache_bytes, 3 * 1024 * 1024 * 1024);
+        assert_eq!(limits.search.scan_files, 1800);
+        assert_eq!(limits.search.scan_time_ms, 900);
+        // The explicit CLI flag wins over the stored profile value.
+        assert_eq!(limits.search.max_groups, 7);
+        assert_eq!(limits.search.max_hits, 150);
+        assert_eq!(limits.search.hits_per_file, 4);
+        assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
+        assert_eq!(limits.format.max_upload_bytes, 100 * 1024 * 1024);
+        assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
+        assert_eq!(limits.format.max_concurrency, 3);
+    }
+
+    #[test]
+    fn stored_limits_default_for_old_profiles_and_reject_zero() {
+        let defaults = StoredSettings::default().limits().unwrap();
+        assert_eq!(defaults, Limits::default());
+        let zero = StoredSettings {
+            archive_max_bytes: Some("0".to_string()),
+            ..Default::default()
+        };
+        assert!(zero.limits().unwrap_err().contains("必须大于 0"));
+        let search_zero = StoredSettings {
+            search_max_hits: Some(0),
+            ..Default::default()
+        };
+        assert!(search_zero.limits().unwrap_err().contains("必须大于 0"));
+        let concurrency = StoredSettings {
+            format_max_concurrency: Some(99),
+            ..Default::default()
+        };
+        assert!(concurrency.limits().unwrap_err().contains("不能超过 16"));
+        let effective = EffectiveSettings::from_cli(
+            &Cli::try_parse_from(["mirador"]).unwrap(),
+            Path::new("/tmp"),
+        );
+        assert_eq!(effective.limits().unwrap(), Limits::default());
+        let serialized = toml::to_string(&StoredSettings {
+            search_max_groups: Some(25),
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(
+            serialized.contains("search_max_groups = 25"),
+            "{serialized}"
         );
     }
 

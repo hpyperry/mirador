@@ -4341,6 +4341,7 @@ details.settings-disclosure[open] > .settings-summary { border-radius: 15px 15px
 .settings-disclosure[open] > .settings-summary { border-bottom: 1px solid var(--md-sys-color-outline-variant); }
 .settings-disclosure[open] > .settings-summary .settings-disclosure-chevron { transform: rotate(90deg); }
 .settings-disclosure-body { display: grid; gap: 10px; padding: 16px 18px 18px; }
+.settings-subgroup { margin: 4px 0 0; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-title-small); font-weight: 600; }
 .settings-plugins .plugin-group:first-of-type { padding-top: 0; border-top: 0; }
 @media (max-width: 640px) {
   .settings-summary-meta { display: none; }

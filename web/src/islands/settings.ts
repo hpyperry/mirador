@@ -8,6 +8,29 @@ import { copyWithFeedback } from '../copy-feedback';
 import { showToast } from '../utils';
 import { enableHelpTips } from '../help-tip';
 
+const SIZE_FIELD_LABELS: Record<string, string> = {
+  max_preview: '预览上限',
+  export_max_bytes: '导出资源上限',
+  archive_max_bytes: '压缩包最大体积',
+  archive_max_extracted_bytes: '压缩包解压后总量上限',
+  archive_max_entry_bytes: '压缩包单条目大小上限',
+  archive_cache_bytes: '压缩包解压缓存上限',
+  folder_zip_max_bytes: '文件夹打包临时 zip 上限',
+  format_max_upload_bytes: '格式化器上传上限',
+  format_max_output_bytes: '格式化输出上限',
+};
+const SIZE_FIELD_NAMES = Object.keys(SIZE_FIELD_LABELS);
+const ZERO_ALLOWED_SIZE_FIELDS = new Set(['max_preview', 'export_max_bytes']);
+const POSITIVE_INTEGER_FIELDS: Record<string, { label: string; max?: number }> = {
+  archive_max_entries: { label: '压缩包最多条目数' },
+  search_scan_files: { label: '搜索单批最多扫描文件数' },
+  search_scan_time_ms: { label: '搜索单批扫描时间上限' },
+  search_max_groups: { label: '搜索结果最多组数' },
+  search_max_hits: { label: '搜索结果最多条数' },
+  search_hits_per_file: { label: '搜索单文件最多条数' },
+  format_max_concurrency: { label: '格式化并发数', max: 16 },
+};
+
 type NavigationLike = {
   addEventListener?: (
     type: string,
@@ -91,10 +114,8 @@ export function mountSettings(): void {
     'plugins_revision',
     'plugins_form',
     'format_paths_form',
-    'max_preview_value',
-    'max_preview_unit',
-    'export_max_bytes_value',
-    'export_max_bytes_unit',
+    ...SIZE_FIELD_NAMES.map((name) => `${name}_value`),
+    ...SIZE_FIELD_NAMES.map((name) => `${name}_unit`),
   ]);
   function editableFields(): Array<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement> {
     if (!form) return [];
@@ -145,7 +166,7 @@ export function mountSettings(): void {
       const text = option?.textContent?.trim();
       if (text) return text;
     }
-    if (element.name === 'max_preview' || element.name === 'export_max_bytes') {
+    if (SIZE_FIELD_NAMES.includes(element.name)) {
       return formatSizeDisplay(state.value);
     }
     return state.value === '' ? '（空）' : state.value;
@@ -266,7 +287,7 @@ export function mountSettings(): void {
     return unit === 'B' ? number : `${number}${unit}`;
   }
   function syncSizeInputs(): void {
-    for (const name of ['max_preview', 'export_max_bytes']) {
+    for (const name of SIZE_FIELD_NAMES) {
       const { hiddenInput } = sizeFieldElements(name);
       if (hiddenInput) hiddenInput.value = combineSizeValue(name);
     }
@@ -302,13 +323,17 @@ export function mountSettings(): void {
   function validateSizeField(name: string): string {
     const { valueInput, unitSelect } = sizeFieldElements(name);
     if (!valueInput) return '';
-    const label = name === 'max_preview' ? '预览上限' : '导出资源上限';
+    const label = SIZE_FIELD_LABELS[name] || name;
     const number = valueInput.value.trim();
     if (!number) return `${label}不能为空`;
-    if (!/^[0-9]+$/.test(number)) return `${label}必须是 0 或正整数`;
+    if (!/^[0-9]+$/.test(number)) {
+      return `${label}${ZERO_ALLOWED_SIZE_FIELDS.has(name) ? '必须是 0 或正整数' : '必须是正整数'}`;
+    }
     const unit = unitSelect?.value || 'B';
     if (!['B', 'K', 'M', 'G'].includes(unit)) return `${label}单位无效`;
-    if (number === '0') return '';
+    if (number === '0') {
+      return ZERO_ALLOWED_SIZE_FIELDS.has(name) ? '' : `${label}必须大于 0（0 不表示不限制）`;
+    }
     const multiplier = unit === 'B' ? 1n : unit === 'K' ? 1024n : unit === 'M' ? 1048576n : 1073741824n;
     try {
       if (BigInt(number) * multiplier > 18446744073709551615n) return `${label}数值过大`;
@@ -345,8 +370,21 @@ export function mountSettings(): void {
       }
       return '';
     }
-    if (name === 'max_preview_value') return validateSizeField('max_preview');
-    if (name === 'export_max_bytes_value') return validateSizeField('export_max_bytes');
+    const sizeBase = name.endsWith('_value') ? name.slice(0, -'_value'.length) : '';
+    if (sizeBase && SIZE_FIELD_NAMES.includes(sizeBase)) return validateSizeField(sizeBase);
+    const integerSpec = POSITIVE_INTEGER_FIELDS[name];
+    if (integerSpec) {
+      if (!value) return `${integerSpec.label}不能为空`;
+      if (!/^[0-9]+$/.test(value)) return `${integerSpec.label}必须是正整数`;
+      const number = Number(value);
+      if (!Number.isSafeInteger(number)) return `${integerSpec.label}数值过大`;
+      if (number < 1 || (integerSpec.max !== undefined && number > integerSpec.max)) {
+        return integerSpec.max !== undefined
+          ? `${integerSpec.label}必须在 1–${integerSpec.max} 之间`
+          : `${integerSpec.label}必须大于 0`;
+      }
+      return '';
+    }
     if (name === 'export_max_pages' || name === 'export_max_depth') {
       const label = name === 'export_max_pages' ? '导出最大页数' : '导出最大深度';
       if (!value) return `${label}不能为空`;
@@ -364,21 +402,25 @@ export function mountSettings(): void {
     }
     return '';
   }
-  function sizeInputFor(element: Element): HTMLInputElement | null {
+  function sizeBaseName(element: Element): string {
     const name = (element as HTMLInputElement | HTMLSelectElement).name || '';
-    if (name === 'max_preview_value' || name === 'max_preview_unit') {
-      return sizeFieldElements('max_preview').valueInput;
+    for (const suffix of ['_value', '_unit']) {
+      if (name.endsWith(suffix)) {
+        const base = name.slice(0, -suffix.length);
+        if (SIZE_FIELD_NAMES.includes(base)) return base;
+      }
     }
-    if (name === 'export_max_bytes_value' || name === 'export_max_bytes_unit') {
-      return sizeFieldElements('export_max_bytes').valueInput;
-    }
-    return null;
+    return '';
+  }
+  function sizeInputFor(element: Element): HTMLInputElement | null {
+    const base = sizeBaseName(element);
+    return base ? sizeFieldElements(base).valueInput : null;
   }
   function validationElements(): Array<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement> {
     const fields = editableFields().filter(
       (element) => !(element instanceof HTMLInputElement && element.type === 'hidden'),
     );
-    for (const name of ['max_preview', 'export_max_bytes']) {
+    for (const name of SIZE_FIELD_NAMES) {
       const { valueInput } = sizeFieldElements(name);
       if (valueInput) fields.push(valueInput);
     }
@@ -462,7 +504,8 @@ export function mountSettings(): void {
     if (target.getAttribute('aria-invalid') === 'true') {
       const sizeInput = sizeInputFor(target);
       const element = sizeInput ?? target;
-      setFieldError(element, sizeInput ? validateSizeField(target.name.startsWith('max_preview') ? 'max_preview' : 'export_max_bytes') : validateFieldElement(target));
+      const sizeBase = sizeBaseName(target);
+      setFieldError(element, sizeBase ? validateSizeField(sizeBase) : validateFieldElement(target));
     }
   });
   form?.addEventListener('change', (event) => {
@@ -473,7 +516,8 @@ export function mountSettings(): void {
     if (target.type === 'hidden' || target.type === 'file' || target.type === 'checkbox') return;
     const sizeInput = sizeInputFor(target);
     const element = sizeInput ?? target;
-    setFieldError(element, sizeInput ? validateSizeField(target.name.startsWith('max_preview') ? 'max_preview' : 'export_max_bytes') : validateFieldElement(target));
+    const sizeBase = sizeBaseName(target);
+    setFieldError(element, sizeBase ? validateSizeField(sizeBase) : validateFieldElement(target));
   });
   form?.addEventListener('focusout', (event) => {
     const target = event.target;
@@ -481,7 +525,8 @@ export function mountSettings(): void {
     if (target.type === 'hidden' || target.type === 'file' || target.type === 'checkbox') return;
     const sizeInput = sizeInputFor(target);
     const element = sizeInput ?? target;
-    setFieldError(element, sizeInput ? validateSizeField(target.name.startsWith('max_preview') ? 'max_preview' : 'export_max_bytes') : validateFieldElement(target));
+    const sizeBase = sizeBaseName(target);
+    setFieldError(element, sizeBase ? validateSizeField(sizeBase) : validateFieldElement(target));
   });
 
   function showConfirmError(message: string): void {

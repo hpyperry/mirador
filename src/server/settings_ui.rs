@@ -12,6 +12,11 @@ use super::settings_runtime::{
 };
 use super::*;
 use crate::fsutil::{self, LockMode};
+use crate::limits::{
+    TEXT_ARCHIVE_CACHE_BYTES, TEXT_ARCHIVE_MAX_BYTES, TEXT_ARCHIVE_MAX_ENTRY_BYTES,
+    TEXT_ARCHIVE_MAX_EXTRACTED_BYTES, TEXT_FOLDER_ZIP_MAX_BYTES, TEXT_FORMAT_MAX_OUTPUT_BYTES,
+    TEXT_FORMAT_MAX_UPLOAD_BYTES,
+};
 
 struct SettingsProcessLock {
     path: PathBuf,
@@ -109,7 +114,10 @@ pub async fn run_settings_process(
         crate::cli::parse_size_for(&effective.max_preview, "--max-preview").unwrap_or(0);
     let export_max_bytes =
         crate::cli::parse_size_for(&effective.export_max_bytes, "--export-max-bytes").unwrap_or(0);
-    let plugins = Arc::new(PluginHost::load());
+    let limits = effective
+        .limits()
+        .map_err(|message| anyhow::anyhow!("资源限制配置无效：{message}"))?;
+    let plugins = Arc::new(PluginHost::load().with_format_limits(limits.format));
     let runtime = Arc::new(RuntimeSettings {
         snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
             startup: effective.clone(),
@@ -145,6 +153,7 @@ pub async fn run_settings_process(
         effective.export_max_pages,
         effective.export_max_depth,
     )
+    .with_limits(limits)
     .with_listen_ports(record.main_port, Some(settings_port))
     .with_html_port(record.html_port)
     .with_runtime(runtime.clone())
@@ -349,6 +358,160 @@ pub(super) fn split_size_display(raw: &str) -> (String, String) {
     (text.to_string(), "B".to_string())
 }
 
+fn form_size_value(
+    form: &HashMap<String, String>,
+    field: &str,
+    flag: &str,
+    missing_default: Option<&str>,
+) -> Result<String, String> {
+    if let Some(raw_value) = form.get(&format!("{field}_value")) {
+        let number = raw_value.trim();
+        if number.is_empty() {
+            return Err(format!("{flag} 不能为空"));
+        }
+        if !number.chars().all(|ch| ch.is_ascii_digit()) {
+            return Err(format!("{flag} 必须是 0 或正整数"));
+        }
+        let unit = form
+            .get(&format!("{field}_unit"))
+            .map(|value| value.trim().to_ascii_uppercase())
+            .unwrap_or_else(|| "B".to_string());
+        if !matches!(unit.as_str(), "B" | "K" | "M" | "G") {
+            return Err(format!("{flag} 单位必须是 B/K/M/G"));
+        }
+        let combined = if number == "0" {
+            "0".to_string()
+        } else if unit == "B" {
+            number.to_string()
+        } else {
+            format!("{number}{unit}")
+        };
+        crate::cli::parse_size_for(&combined, flag).map_err(|err| err.to_string())?;
+        Ok(combined)
+    } else if form.contains_key(field) {
+        let raw = form.get(field).map(|value| value.trim()).unwrap_or("");
+        crate::cli::parse_size_for(raw, flag).map_err(|err| err.to_string())?;
+        Ok(raw.to_string())
+    } else if let Some(default) = missing_default {
+        // Older/partial forms predate the resource-limit fields. Keep them
+        // loadable by falling back to the built-in default; an explicitly
+        // empty or malformed value is still rejected.
+        Ok(default.to_string())
+    } else {
+        Err(format!("{flag} 不能为空"))
+    }
+}
+
+struct LimitFields {
+    archive_max_bytes: String,
+    archive_max_extracted_bytes: String,
+    archive_max_entries: usize,
+    archive_max_entry_bytes: String,
+    archive_cache_bytes: String,
+    search_scan_files: usize,
+    search_scan_time_ms: u64,
+    search_max_groups: usize,
+    search_max_hits: usize,
+    search_hits_per_file: usize,
+    folder_zip_max_bytes: String,
+    format_max_upload_bytes: String,
+    format_max_output_bytes: String,
+    format_max_concurrency: usize,
+}
+
+/// Parse the `资源限制` form group. Missing fields fall back to defaults so a
+/// partial form remains compatible; explicit zero/out-of-range values fail.
+fn resource_limits_from_form(form: &HashMap<String, String>) -> Result<LimitFields, String> {
+    let default_limits = crate::limits::Limits::default();
+    let size = |field: &str, flag: &str, default: &str| -> Result<String, String> {
+        form_size_value(form, field, flag, Some(default))
+    };
+    let count = |name: &str, label: &str, default: usize| -> Result<usize, String> {
+        match form.get(name).map(|value| value.trim()) {
+            None => Ok(default),
+            Some("") => Err(format!("{label}不能为空")),
+            Some(raw) => raw
+                .parse::<usize>()
+                .map_err(|_| format!("{label}必须是正整数")),
+        }
+    };
+    let search_scan_time_ms: u64 = match form.get("search_scan_time_ms").map(|value| value.trim()) {
+        None => default_limits.search.scan_time_ms,
+        Some("") => return Err("搜索单批扫描时间上限不能为空".to_string()),
+        Some(raw) => raw
+            .parse::<u64>()
+            .map_err(|_| "搜索单批扫描时间上限必须是正整数".to_string())?,
+    };
+    Ok(LimitFields {
+        archive_max_bytes: size(
+            "archive_max_bytes",
+            "--archive-max-bytes",
+            TEXT_ARCHIVE_MAX_BYTES,
+        )?,
+        archive_max_extracted_bytes: size(
+            "archive_max_extracted_bytes",
+            "--archive-max-extracted-bytes",
+            TEXT_ARCHIVE_MAX_EXTRACTED_BYTES,
+        )?,
+        archive_max_entries: count(
+            "archive_max_entries",
+            "压缩包最多条目数",
+            default_limits.archive.max_entries,
+        )?,
+        archive_max_entry_bytes: size(
+            "archive_max_entry_bytes",
+            "--archive-max-entry-bytes",
+            TEXT_ARCHIVE_MAX_ENTRY_BYTES,
+        )?,
+        archive_cache_bytes: size(
+            "archive_cache_bytes",
+            "--archive-cache-bytes",
+            TEXT_ARCHIVE_CACHE_BYTES,
+        )?,
+        search_scan_files: count(
+            "search_scan_files",
+            "搜索单批最多扫描文件数",
+            default_limits.search.scan_files,
+        )?,
+        search_scan_time_ms,
+        search_max_groups: count(
+            "search_max_groups",
+            "搜索结果最多组数",
+            default_limits.search.max_groups,
+        )?,
+        search_max_hits: count(
+            "search_max_hits",
+            "搜索结果最多条数",
+            default_limits.search.max_hits,
+        )?,
+        search_hits_per_file: count(
+            "search_hits_per_file",
+            "搜索单文件最多条数",
+            default_limits.search.hits_per_file,
+        )?,
+        folder_zip_max_bytes: size(
+            "folder_zip_max_bytes",
+            "--folder-zip-max-bytes",
+            TEXT_FOLDER_ZIP_MAX_BYTES,
+        )?,
+        format_max_upload_bytes: size(
+            "format_max_upload_bytes",
+            "--format-max-upload-bytes",
+            TEXT_FORMAT_MAX_UPLOAD_BYTES,
+        )?,
+        format_max_output_bytes: size(
+            "format_max_output_bytes",
+            "--format-max-output-bytes",
+            TEXT_FORMAT_MAX_OUTPUT_BYTES,
+        )?,
+        format_max_concurrency: count(
+            "format_max_concurrency",
+            "格式化并发数",
+            default_limits.format.max_concurrency,
+        )?,
+    })
+}
+
 pub(super) fn settings_from_form(form: &HashMap<String, String>) -> Result<StoredSettings, String> {
     let text = |name: &str| {
         form.get(name)
@@ -395,46 +558,16 @@ pub(super) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
         return Err(format!("根目录不是目录：{root_raw}"));
     }
     std::fs::read_dir(&root).map_err(|_| format!("根目录无法读取（权限不足）：{root_raw}"))?;
-    let size_value = |field: &str, flag: &str| -> Result<String, String> {
-        if let Some(raw_value) = form.get(&format!("{field}_value")) {
-            let number = raw_value.trim();
-            if number.is_empty() {
-                return Err(format!("{flag} 不能为空"));
-            }
-            if !number.chars().all(|ch| ch.is_ascii_digit()) {
-                return Err(format!("{flag} 必须是 0 或正整数"));
-            }
-            let unit = form
-                .get(&format!("{field}_unit"))
-                .map(|value| value.trim().to_ascii_uppercase())
-                .unwrap_or_else(|| "B".to_string());
-            if !matches!(unit.as_str(), "B" | "K" | "M" | "G") {
-                return Err(format!("{flag} 单位必须是 B/K/M/G"));
-            }
-            let combined = if number == "0" {
-                "0".to_string()
-            } else if unit == "B" {
-                number.to_string()
-            } else {
-                format!("{number}{unit}")
-            };
-            crate::cli::parse_size_for(&combined, flag).map_err(|err| err.to_string())?;
-            Ok(combined)
-        } else {
-            let raw = text(field);
-            crate::cli::parse_size_for(&raw, flag).map_err(|err| err.to_string())?;
-            Ok(raw)
-        }
-    };
-    let max_preview = size_value("max_preview", "--max-preview")?;
-    let export_max_bytes = size_value("export_max_bytes", "--export-max-bytes")?;
+    let max_preview = form_size_value(form, "max_preview", "--max-preview", None)?;
+    let export_max_bytes = form_size_value(form, "export_max_bytes", "--export-max-bytes", None)?;
     let export_max_pages: u32 = text("export_max_pages")
         .parse()
         .map_err(|_| "导出最大页数必须是整数".to_string())?;
     let export_max_depth: u32 = text("export_max_depth")
         .parse()
         .map_err(|_| "导出最大深度必须是整数".to_string())?;
-    Ok(StoredSettings {
+    let limits = resource_limits_from_form(form)?;
+    let stored = StoredSettings {
         host: Some(host),
         port: Some(port),
         port_tries: Some(port_tries),
@@ -446,11 +579,27 @@ pub(super) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
         export_max_bytes: Some(export_max_bytes),
         export_max_pages: Some(export_max_pages),
         export_max_depth: Some(export_max_depth),
+        archive_max_bytes: Some(limits.archive_max_bytes),
+        archive_max_extracted_bytes: Some(limits.archive_max_extracted_bytes),
+        archive_max_entries: Some(limits.archive_max_entries),
+        archive_max_entry_bytes: Some(limits.archive_max_entry_bytes),
+        archive_cache_bytes: Some(limits.archive_cache_bytes),
+        search_scan_files: Some(limits.search_scan_files),
+        search_scan_time_ms: Some(limits.search_scan_time_ms),
+        search_max_groups: Some(limits.search_max_groups),
+        search_max_hits: Some(limits.search_max_hits),
+        search_hits_per_file: Some(limits.search_hits_per_file),
+        folder_zip_max_bytes: Some(limits.folder_zip_max_bytes),
+        format_max_upload_bytes: Some(limits.format_max_upload_bytes),
+        format_max_output_bytes: Some(limits.format_max_output_bytes),
+        format_max_concurrency: Some(limits.format_max_concurrency),
         no_search: Some(form_checkbox(form, "no_search")),
         tls_cert: None,
         tls_key: None,
         verbose: Some(form_checkbox(form, "verbose")),
-    })
+    };
+    stored.limits()?;
+    Ok(stored)
 }
 
 async fn validate_listen_preflight(
@@ -1333,11 +1482,202 @@ fn settings_baseline(
             .or(Some(defaults.export_max_bytes)),
         export_max_pages: stored.export_max_pages.or(Some(defaults.export_max_pages)),
         export_max_depth: stored.export_max_depth.or(Some(defaults.export_max_depth)),
+        archive_max_bytes: stored
+            .archive_max_bytes
+            .clone()
+            .or(Some(defaults.archive_max_bytes)),
+        archive_max_extracted_bytes: stored
+            .archive_max_extracted_bytes
+            .clone()
+            .or(Some(defaults.archive_max_extracted_bytes)),
+        archive_max_entries: stored
+            .archive_max_entries
+            .or(Some(defaults.archive_max_entries)),
+        archive_max_entry_bytes: stored
+            .archive_max_entry_bytes
+            .clone()
+            .or(Some(defaults.archive_max_entry_bytes)),
+        archive_cache_bytes: stored
+            .archive_cache_bytes
+            .clone()
+            .or(Some(defaults.archive_cache_bytes)),
+        search_scan_files: stored
+            .search_scan_files
+            .or(Some(defaults.search_scan_files)),
+        search_scan_time_ms: stored
+            .search_scan_time_ms
+            .or(Some(defaults.search_scan_time_ms)),
+        search_max_groups: stored
+            .search_max_groups
+            .or(Some(defaults.search_max_groups)),
+        search_max_hits: stored.search_max_hits.or(Some(defaults.search_max_hits)),
+        search_hits_per_file: stored
+            .search_hits_per_file
+            .or(Some(defaults.search_hits_per_file)),
+        folder_zip_max_bytes: stored
+            .folder_zip_max_bytes
+            .clone()
+            .or(Some(defaults.folder_zip_max_bytes)),
+        format_max_upload_bytes: stored
+            .format_max_upload_bytes
+            .clone()
+            .or(Some(defaults.format_max_upload_bytes)),
+        format_max_output_bytes: stored
+            .format_max_output_bytes
+            .clone()
+            .or(Some(defaults.format_max_output_bytes)),
+        format_max_concurrency: stored
+            .format_max_concurrency
+            .or(Some(defaults.format_max_concurrency)),
         no_search: stored.no_search.or(Some(defaults.no_search)),
         tls_cert: stored.tls_cert.clone(),
         tls_key: stored.tls_key.clone(),
         verbose: stored.verbose.or(Some(defaults.verbose)),
     }
+}
+
+/// CLI override marks for the `资源限制` group. Split out of
+/// `build_override_displays` so the long existing override list stays within
+/// its size baseline and the new fields share one display rule.
+fn push_limit_overrides(
+    out: &mut Vec<OverrideDisplay>,
+    explicit: &HashSet<String>,
+    stored: &StoredSettings,
+    effective: &EffectiveSettings,
+    baseline: &StoredSettings,
+) {
+    let has = |name: &str| explicit.contains(name);
+    let mut push = |field: &'static str,
+                    active: bool,
+                    differs: bool,
+                    stored_display: Option<String>,
+                    default_display: Option<String>| {
+        if !active || !differs {
+            return;
+        }
+        let text = match (stored_display, default_display) {
+            (Some(value), _) => format!("原配置值：{value}"),
+            (None, Some(value)) => format!("默认值：{value}"),
+            (None, None) => "默认值".to_string(),
+        };
+        out.push(OverrideDisplay {
+            field,
+            baseline: text,
+        });
+    };
+    {
+        let mut size = |field: &'static str,
+                        stored_value: Option<&str>,
+                        baseline_value: Option<&str>,
+                        effective_value: &str| {
+            push(
+                field,
+                has(field),
+                !baseline_value.is_some_and(|value| size_values_equal(value, effective_value)),
+                stored_value.map(str::to_string),
+                baseline_value.map(str::to_string),
+            );
+        };
+        size(
+            "archive_max_bytes",
+            stored.archive_max_bytes.as_deref(),
+            baseline.archive_max_bytes.as_deref(),
+            &effective.archive_max_bytes,
+        );
+        size(
+            "archive_max_extracted_bytes",
+            stored.archive_max_extracted_bytes.as_deref(),
+            baseline.archive_max_extracted_bytes.as_deref(),
+            &effective.archive_max_extracted_bytes,
+        );
+        size(
+            "archive_max_entry_bytes",
+            stored.archive_max_entry_bytes.as_deref(),
+            baseline.archive_max_entry_bytes.as_deref(),
+            &effective.archive_max_entry_bytes,
+        );
+        size(
+            "archive_cache_bytes",
+            stored.archive_cache_bytes.as_deref(),
+            baseline.archive_cache_bytes.as_deref(),
+            &effective.archive_cache_bytes,
+        );
+        size(
+            "folder_zip_max_bytes",
+            stored.folder_zip_max_bytes.as_deref(),
+            baseline.folder_zip_max_bytes.as_deref(),
+            &effective.folder_zip_max_bytes,
+        );
+        size(
+            "format_max_upload_bytes",
+            stored.format_max_upload_bytes.as_deref(),
+            baseline.format_max_upload_bytes.as_deref(),
+            &effective.format_max_upload_bytes,
+        );
+        size(
+            "format_max_output_bytes",
+            stored.format_max_output_bytes.as_deref(),
+            baseline.format_max_output_bytes.as_deref(),
+            &effective.format_max_output_bytes,
+        );
+    }
+    {
+        let mut number = |field: &'static str,
+                          stored_value: Option<usize>,
+                          baseline_value: Option<usize>,
+                          effective_value: usize| {
+            push(
+                field,
+                has(field),
+                baseline_value != Some(effective_value),
+                stored_value.map(|value| value.to_string()),
+                baseline_value.map(|value| value.to_string()),
+            );
+        };
+        number(
+            "archive_max_entries",
+            stored.archive_max_entries,
+            baseline.archive_max_entries,
+            effective.archive_max_entries,
+        );
+        number(
+            "search_scan_files",
+            stored.search_scan_files,
+            baseline.search_scan_files,
+            effective.search_scan_files,
+        );
+        number(
+            "search_max_groups",
+            stored.search_max_groups,
+            baseline.search_max_groups,
+            effective.search_max_groups,
+        );
+        number(
+            "search_max_hits",
+            stored.search_max_hits,
+            baseline.search_max_hits,
+            effective.search_max_hits,
+        );
+        number(
+            "search_hits_per_file",
+            stored.search_hits_per_file,
+            baseline.search_hits_per_file,
+            effective.search_hits_per_file,
+        );
+        number(
+            "format_max_concurrency",
+            stored.format_max_concurrency,
+            baseline.format_max_concurrency,
+            effective.format_max_concurrency,
+        );
+    }
+    push(
+        "search_scan_time_ms",
+        has("search_scan_time_ms"),
+        baseline.search_scan_time_ms != Some(effective.search_scan_time_ms),
+        stored.search_scan_time_ms.map(|value| value.to_string()),
+        baseline.search_scan_time_ms.map(|value| value.to_string()),
+    );
 }
 
 pub(super) fn build_override_displays(
@@ -1534,7 +1874,265 @@ pub(super) fn build_override_displays(
         trust_original.1.map(|value| value.to_string()),
         Some(baseline_level.to_string()),
     );
+    push_limit_overrides(&mut out, explicit, stored, effective, &baseline);
     out
+}
+
+/// Override mark for one resource-limit field (same markup as `mark_for`).
+fn limit_field_mark(displays: &[OverrideDisplay], field: &str) -> String {
+    displays
+        .iter()
+        .find(|entry| entry.field == field)
+        .map(|entry| {
+            format!(
+                "<span class=\"settings-override-mark\" data-override-field=\"{}\">命令行覆盖 · {}</span>",
+                entry.field,
+                escape_html(&entry.baseline)
+            )
+        })
+        .unwrap_or_default()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn limit_size_field_html(
+    form: Option<&HashMap<String, String>>,
+    displays: &[OverrideDisplay],
+    field: &'static str,
+    label: &str,
+    fallback: &str,
+) -> String {
+    let raw = settings_field_value(form, field, fallback.to_string());
+    let (default_value, default_unit) = split_size_display(&raw);
+    let value = settings_field_value(form, &format!("{field}_value"), default_value);
+    let unit = settings_field_value(form, &format!("{field}_unit"), default_unit);
+    let selected = |flag: bool| if flag { " selected" } else { "" };
+    let mark = limit_field_mark(displays, field);
+    format!(
+        "<label class=\"settings-field\"><span>{label}{mark}</span>\
+         <input type=\"hidden\" name=\"{field}\" value=\"{raw}\" data-label=\"{label}\">\
+         <div class=\"settings-size-field\"><input name=\"{field}_value\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{value}\" aria-label=\"{label}数值\" required>\
+         <select name=\"{field}_unit\" aria-label=\"{label}单位\"><option value=\"B\"{b}>字节</option><option value=\"K\"{k}>KB</option><option value=\"M\"{m}>MB</option><option value=\"G\"{g}>GB</option></select></div></label>",
+        raw = escape_html(&raw),
+        value = escape_html(&value),
+        b = selected(unit == "B"),
+        k = selected(unit == "K"),
+        m = selected(unit == "M"),
+        g = selected(unit == "G"),
+    )
+}
+
+fn limit_count_field_html(
+    form: Option<&HashMap<String, String>>,
+    displays: &[OverrideDisplay],
+    field: &'static str,
+    label: &str,
+    fallback: &str,
+) -> String {
+    let value = settings_field_value(form, field, fallback.to_string());
+    let mark = limit_field_mark(displays, field);
+    format!(
+        "<label class=\"settings-field\"><span>{label}{mark}</span><input name=\"{field}\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{value}\" required></label>",
+        value = escape_html(&value),
+    )
+}
+
+/// The `资源限制` form group (#207). All limits must be positive: zero is not
+/// "unlimited" here, and the UI states that next to the fields.
+fn resource_limits_fields_html(
+    form: Option<&HashMap<String, String>>,
+    effective: &EffectiveSettings,
+    displays: &[OverrideDisplay],
+) -> String {
+    let size = |field: &'static str, label: &str, fallback: &str| {
+        limit_size_field_html(form, displays, field, label, fallback)
+    };
+    let count = |field: &'static str, label: &str, fallback: String| {
+        limit_count_field_html(form, displays, field, label, &fallback)
+    };
+    format!(
+        "<p class=\"settings-path\">以下资源上限都必须是大于 0 的整数（0 不表示不限制）；大小类字段用数值 + B/K/M/G 单位填写。保存后需重启才生效。</p>\
+         <h3 class=\"settings-subgroup\">压缩包</h3>\
+         {}{}{}{}{}\
+         <h3 class=\"settings-subgroup\">搜索</h3>\
+         {}{}{}{}{}\
+         <h3 class=\"settings-subgroup\">文件夹打包与格式化</h3>\
+         {}{}{}{}",
+        size(
+            "archive_max_bytes",
+            "压缩包最大体积",
+            &effective.archive_max_bytes
+        ),
+        size(
+            "archive_max_extracted_bytes",
+            "压缩包解压后总量上限",
+            &effective.archive_max_extracted_bytes
+        ),
+        count(
+            "archive_max_entries",
+            "压缩包最多条目数",
+            effective.archive_max_entries.to_string()
+        ),
+        size(
+            "archive_max_entry_bytes",
+            "压缩包单条目大小上限",
+            &effective.archive_max_entry_bytes
+        ),
+        size(
+            "archive_cache_bytes",
+            "压缩包解压缓存上限",
+            &effective.archive_cache_bytes
+        ),
+        count(
+            "search_scan_files",
+            "搜索单批最多扫描文件数",
+            effective.search_scan_files.to_string()
+        ),
+        count(
+            "search_scan_time_ms",
+            "搜索单批扫描时间上限（毫秒）",
+            effective.search_scan_time_ms.to_string()
+        ),
+        count(
+            "search_max_groups",
+            "搜索结果最多组数",
+            effective.search_max_groups.to_string()
+        ),
+        count(
+            "search_max_hits",
+            "搜索结果最多条数",
+            effective.search_max_hits.to_string()
+        ),
+        count(
+            "search_hits_per_file",
+            "搜索单文件最多条数",
+            effective.search_hits_per_file.to_string()
+        ),
+        size(
+            "folder_zip_max_bytes",
+            "文件夹打包临时 zip 上限",
+            &effective.folder_zip_max_bytes
+        ),
+        size(
+            "format_max_upload_bytes",
+            "格式化器上传上限",
+            &effective.format_max_upload_bytes
+        ),
+        size(
+            "format_max_output_bytes",
+            "格式化输出上限",
+            &effective.format_max_output_bytes
+        ),
+        count(
+            "format_max_concurrency",
+            "格式化并发数（1–16）",
+            effective.format_max_concurrency.to_string()
+        ),
+    )
+}
+
+/// Baseline entries for the resource-limit fields used by the confirmation
+/// dialog's change collection. Mirrors `build_override_displays`: stored
+/// values win, otherwise defaults, with equal sizes compared numerically.
+fn insert_limit_baselines(
+    map: &mut std::collections::BTreeMap<String, String>,
+    baseline: &StoredSettings,
+    effective: &EffectiveSettings,
+) {
+    let aligned = |field: (&str, Option<&str>), effective_value: &str| -> String {
+        let raw = field.1.unwrap_or("");
+        if size_values_equal(raw, effective_value) {
+            effective_value.to_string()
+        } else {
+            raw.to_string()
+        }
+    };
+    map.insert(
+        "archive_max_bytes".to_string(),
+        aligned(
+            ("archive_max_bytes", baseline.archive_max_bytes.as_deref()),
+            &effective.archive_max_bytes,
+        ),
+    );
+    map.insert(
+        "archive_max_extracted_bytes".to_string(),
+        aligned(
+            (
+                "archive_max_extracted_bytes",
+                baseline.archive_max_extracted_bytes.as_deref(),
+            ),
+            &effective.archive_max_extracted_bytes,
+        ),
+    );
+    map.insert(
+        "archive_max_entry_bytes".to_string(),
+        aligned(
+            (
+                "archive_max_entry_bytes",
+                baseline.archive_max_entry_bytes.as_deref(),
+            ),
+            &effective.archive_max_entry_bytes,
+        ),
+    );
+    map.insert(
+        "archive_cache_bytes".to_string(),
+        aligned(
+            (
+                "archive_cache_bytes",
+                baseline.archive_cache_bytes.as_deref(),
+            ),
+            &effective.archive_cache_bytes,
+        ),
+    );
+    map.insert(
+        "folder_zip_max_bytes".to_string(),
+        aligned(
+            (
+                "folder_zip_max_bytes",
+                baseline.folder_zip_max_bytes.as_deref(),
+            ),
+            &effective.folder_zip_max_bytes,
+        ),
+    );
+    map.insert(
+        "format_max_upload_bytes".to_string(),
+        aligned(
+            (
+                "format_max_upload_bytes",
+                baseline.format_max_upload_bytes.as_deref(),
+            ),
+            &effective.format_max_upload_bytes,
+        ),
+    );
+    map.insert(
+        "format_max_output_bytes".to_string(),
+        aligned(
+            (
+                "format_max_output_bytes",
+                baseline.format_max_output_bytes.as_deref(),
+            ),
+            &effective.format_max_output_bytes,
+        ),
+    );
+    for (name, value) in [
+        ("archive_max_entries", baseline.archive_max_entries),
+        ("search_scan_files", baseline.search_scan_files),
+        ("search_max_groups", baseline.search_max_groups),
+        ("search_max_hits", baseline.search_max_hits),
+        ("search_hits_per_file", baseline.search_hits_per_file),
+        ("format_max_concurrency", baseline.format_max_concurrency),
+    ] {
+        map.insert(
+            name.to_string(),
+            value.map(|v| v.to_string()).unwrap_or_default(),
+        );
+    }
+    map.insert(
+        "search_scan_time_ms".to_string(),
+        baseline
+            .search_scan_time_ms
+            .map(|value| value.to_string())
+            .unwrap_or_default(),
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1766,6 +2364,7 @@ async fn render_settings_page(
     let mark_tls_cert = mark_for("tls_cert");
     let mark_tls_key = mark_for("tls_key");
     let mark_verbose = mark_for("verbose");
+    let resource_limits_fields = resource_limits_fields_html(form, effective, &override_displays);
     let override_notice = if override_displays.is_empty() {
         String::new()
     } else {
@@ -1918,6 +2517,7 @@ async fn render_settings_page(
             "security_level".to_string(),
             trust_baseline.1.unwrap_or(0).to_string(),
         );
+        insert_limit_baselines(&mut baseline_map, &baseline, effective);
     }
     let runtime_banner = runtime_status_html(state, &snapshot, has_saved, &baseline);
     let baseline_json =
@@ -2046,6 +2646,11 @@ async fn render_settings_page(
          <label class=\"settings-field\"><span>导出最大深度{mark_export_max_depth}</span><input name=\"export_max_depth\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{export_max_depth}\" required></label>\
          </div></details>\
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
+         <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">资源限制</span>\
+         <span class=\"settings-summary-desc\">压缩包、搜索、文件夹打包与格式化的资源上限</span></span>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <div class=\"settings-disclosure-body\">{resource_limits_fields}</div></details>\
+         <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">TLS 与诊断</span>\
          <span class=\"settings-summary-desc\">HTTPS 证书与私钥、移除 TLS、请求日志</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
@@ -2122,7 +2727,8 @@ async fn render_settings_page(
         mark_export_max_depth = mark_export_max_depth,
         mark_tls_cert = mark_tls_cert,
         mark_tls_key = mark_tls_key,
-        mark_verbose = mark_verbose
+        mark_verbose = mark_verbose,
+        resource_limits_fields = resource_limits_fields
     );
     let copy_icon = icon("copy");
     let current_panel = match &profile_location {
@@ -2530,11 +3136,15 @@ async fn settings_save(
                 }
             };
             if filename.as_deref().is_some_and(|value| !value.is_empty()) && !bytes.is_empty() {
-                if bytes.len() > MAX_FORMATTER_UPLOAD_BYTES {
+                let upload_limit = state.limits.format.max_upload_bytes;
+                if bytes.len() as u64 > upload_limit {
                     return error_page(
                         &state,
                         StatusCode::PAYLOAD_TOO_LARGE,
-                        "可执行文件不能超过 256 MB",
+                        &format!(
+                            "可执行文件超过上传上限（{}）",
+                            crate::limits::size_label(upload_limit)
+                        ),
                         false,
                     )
                     .await;
@@ -2987,6 +3597,53 @@ async fn settings_save(
                 .unwrap_or_else(|| current.export_max_bytes.clone()),
             export_max_pages: stored.export_max_pages.unwrap_or(current.export_max_pages),
             export_max_depth: stored.export_max_depth.unwrap_or(current.export_max_depth),
+            archive_max_bytes: stored
+                .archive_max_bytes
+                .clone()
+                .unwrap_or_else(|| current.archive_max_bytes.clone()),
+            archive_max_extracted_bytes: stored
+                .archive_max_extracted_bytes
+                .clone()
+                .unwrap_or_else(|| current.archive_max_extracted_bytes.clone()),
+            archive_max_entries: stored
+                .archive_max_entries
+                .unwrap_or(current.archive_max_entries),
+            archive_max_entry_bytes: stored
+                .archive_max_entry_bytes
+                .clone()
+                .unwrap_or_else(|| current.archive_max_entry_bytes.clone()),
+            archive_cache_bytes: stored
+                .archive_cache_bytes
+                .clone()
+                .unwrap_or_else(|| current.archive_cache_bytes.clone()),
+            search_scan_files: stored
+                .search_scan_files
+                .unwrap_or(current.search_scan_files),
+            search_scan_time_ms: stored
+                .search_scan_time_ms
+                .unwrap_or(current.search_scan_time_ms),
+            search_max_groups: stored
+                .search_max_groups
+                .unwrap_or(current.search_max_groups),
+            search_max_hits: stored.search_max_hits.unwrap_or(current.search_max_hits),
+            search_hits_per_file: stored
+                .search_hits_per_file
+                .unwrap_or(current.search_hits_per_file),
+            folder_zip_max_bytes: stored
+                .folder_zip_max_bytes
+                .clone()
+                .unwrap_or_else(|| current.folder_zip_max_bytes.clone()),
+            format_max_upload_bytes: stored
+                .format_max_upload_bytes
+                .clone()
+                .unwrap_or_else(|| current.format_max_upload_bytes.clone()),
+            format_max_output_bytes: stored
+                .format_max_output_bytes
+                .clone()
+                .unwrap_or_else(|| current.format_max_output_bytes.clone()),
+            format_max_concurrency: stored
+                .format_max_concurrency
+                .unwrap_or(current.format_max_concurrency),
             no_search: stored.no_search.unwrap_or(current.no_search),
             tls_cert: stored.tls_cert.as_ref().map(PathBuf::from),
             tls_key: stored.tls_key.as_ref().map(PathBuf::from),

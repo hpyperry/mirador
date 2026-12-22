@@ -17,6 +17,7 @@
 | export | [导出图片/PDF/单文件 HTML/离线包](export/README.md) | `node tests/run-feature.mjs export` | F-95 / F-104 / F-112 / F-113 / F-114 / F-115 / F-119 |
 | security | [Trust 拦截面、CSP、HTTPS、内部 URL 与路径边界](security/README.md) | `node tests/run-feature.mjs security` | F-04 / F-06 / F-07 / F-08 / F-58 / F-59 / F-60 / F-61 / F-62 / F-87 / F-88 / F-116 / F-117 |
 | settings | [设置页与重启](settings/README.md) | `node tests/run-feature.mjs settings` | F-126 |
+| limits | [资源限制（CLI + 设置页）](limits/README.md) | `node tests/run-feature.mjs limits` | F-83 / F-126 / F-132 |
 | plugins | [插件宿主与格式化能力](plugins/README.md) | `node tests/run-feature.mjs plugins` | F-128 |
 | baseline | [浏览器兼容基线自检页](baseline/README.md) | `node tests/run-feature.mjs baseline` | F-93 |
 
