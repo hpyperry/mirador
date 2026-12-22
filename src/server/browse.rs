@@ -6,13 +6,6 @@
 
 use super::*;
 
-fn zip_overlay_html() -> &'static str {
-    "<div class=\"zip-overlay\" id=\"zip-overlay\" hidden role=\"status\" aria-live=\"polite\">\
-     <div class=\"zip-dialog\"><span class=\"zip-spinner\" aria-hidden=\"true\"></span>\
-     <p class=\"zip-message\" id=\"zip-message\">正在压缩文件夹…</p>\
-     <button class=\"action\" id=\"zip-close\" type=\"button\" hidden>关闭</button></div></div>"
-}
-
 async fn load_archive(
     state: &AppState,
     request: &ArchiveRequest,
@@ -510,11 +503,10 @@ async fn list_dir_with(
         .map(|view| archive_notice_html(view.skipped))
         .unwrap_or_default();
     let body = format!(
-        "<div class=\"content-card\">{island_head}{notice}{sections}</div>{overlay}",
+        "<div class=\"content-card\">{island_head}{notice}{sections}</div>",
         island_head = island_head.as_deref().unwrap_or_default(),
         notice = notice,
-        sections = sections,
-        overlay = if can_zip { zip_overlay_html() } else { "" }
+        sections = sections
     );
     html_page(
         state,

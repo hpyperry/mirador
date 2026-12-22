@@ -52,7 +52,7 @@ export const islands: Record<string, IslandDefinition> = {
   dirzip: {
     name: 'dirzip',
     when: 'immediate',
-    root: () => document.getElementById('zip-overlay'),
+    root: () => document.querySelector('a[data-zip]'),
     mount: mountDirZip,
   },
   dirrows: {

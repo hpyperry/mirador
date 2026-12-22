@@ -183,7 +183,6 @@ async fn filled_directory_keeps_existing_table_and_row_actions() {
         html.contains("href=\"/filled/sub/?download=zip\""),
         "{html}"
     );
-    assert!(html.contains("id=\"zip-overlay\""), "{html}");
     assert!(!html.contains("data-empty-kind"), "{html}");
     assert!(!html.contains("empty-state"), "{html}");
 

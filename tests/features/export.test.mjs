@@ -119,12 +119,13 @@ export default async function run(check) {
     await page.evaluate(`(() => {
       window.__progressLog = [];
       const record = () => {
-        const bar = document.querySelector('.export-progress');
-        if (!bar) return;
+        const root = document.querySelector('.loading-overlay[data-dock="bottom"]');
+        if (!root) return;
+        const bar = root.querySelector('.loading-progress');
         const state = {
-          text: bar.querySelector('.export-progress-label')?.textContent || '',
-          now: bar.getAttribute('aria-valuenow'),
-          indeterminate: bar.classList.contains('is-indeterminate'),
+          text: root.querySelector('.loading-message')?.textContent || '',
+          now: bar?.getAttribute('aria-valuenow') ?? null,
+          indeterminate: bar?.classList.contains('is-indeterminate') || false,
         };
         const last = window.__progressLog[window.__progressLog.length - 1];
         if (!last || last.text !== state.text || last.now !== state.now || last.indeterminate !== state.indeterminate) {
@@ -296,7 +297,7 @@ export default async function run(check) {
         feedbackRestored = await warnPage.waitFor(`(() => { const b = document.getElementById('export-confirm-copy'); return b?.dataset.copyState === 'idle' && b.querySelector('.icon')?.dataset.icon === 'content_copy' && b.querySelector('.copy-label')?.textContent === '复制反馈信息' && b.getAttribute('aria-label') === '复制反馈信息'; })()`, 4500);
       }
       const capturesBefore = await warnPage.evaluate(`window.__captures.length`);
-      const progressHidden = await warnPage.evaluate(`document.querySelector('.export-progress') === null`);
+      const progressHidden = await warnPage.evaluate(`document.querySelector('.loading-overlay') === null`);
       const focused = await warnPage.evaluate(`document.activeElement?.id`);
       if (decision === 'escape') {
         await warnPage.evaluate(`document.getElementById('export-confirm-cancel')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
@@ -477,13 +478,14 @@ export default async function run(check) {
     await warnPage.waitFor(`document.getElementById('export-menu')?.hidden === false`, 1000);
     await warnPage.evaluate(`document.getElementById('export-offline').click()`);
     check.eq('offline export shows indeterminate progress while server builds', await warnPage.waitFor(`(() => {
-      const bar = document.querySelector('.export-progress');
-      const label = bar?.querySelector('.export-progress-label')?.textContent || '';
-      return Boolean(bar && bar.classList.contains('is-indeterminate') && label.includes('生成离线包') && bar.getAttribute('aria-valuenow') === null);
+      const root = document.querySelector('.loading-overlay[data-dock="bottom"]');
+      const bar = root?.querySelector('.loading-progress');
+      const label = root?.querySelector('.loading-message')?.textContent || '';
+      return Boolean(root && bar && bar.classList.contains('is-indeterminate') && label.includes('生成离线包') && bar.getAttribute('aria-valuenow') === null);
     })()`, 2000), true);
-    check.eq('offline indeterminate bar is animated', await warnPage.evaluate(`getComputedStyle(document.querySelector('.export-progress.is-indeterminate .export-progress-fill')).animationName`) !== 'none', true);
+    check.eq('offline indeterminate bar is animated', await warnPage.evaluate(`getComputedStyle(document.querySelector('.loading-progress.is-indeterminate .loading-progress-fill')).animationName`) !== 'none', true);
     await warnPage.evaluate(`window.fetch = window.__realFetch; window.__releaseOffline?.();`);
-    check.eq('offline export completes after indeterminate phase', await warnPage.waitFor(`Boolean(window.__offlineHref?.includes('token=')) && document.querySelector('.export-progress') === null`, 3000), true);
+    check.eq('offline export completes after indeterminate phase', await warnPage.waitFor(`Boolean(window.__offlineHref?.includes('token=')) && document.querySelector('.loading-overlay') === null`, 3000), true);
     await warnPage.close();
 
     // F-119: offline package contains generated HTML with selected palette/theme.

@@ -142,9 +142,9 @@ export default async function run(check) {
     check.eq('format button present for json', await page.evaluate(`document.getElementById('format-toggle') !== null`), true);
     await page.evaluate(`document.getElementById('format-toggle').click()`);
     check.eq('format button reflects active state immediately', await page.evaluate(`document.getElementById('format-toggle').classList.contains('is-active')`), true);
-    check.eq('fast format does not flash loading overlay', await page.evaluate(`document.querySelector('.source-loading-overlay') === null`), true);
+    check.eq('fast format does not flash loading overlay', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
     check.eq('format view appears', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('\\n  "name"')`, 5000), true);
-    check.eq('format loading overlay removed after completion', await page.evaluate(`document.querySelector('.source-loading-overlay') === null`), true);
+    check.eq('format loading overlay removed after completion', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
     check.eq('format view has formatted line numbers', await page.evaluate(`document.querySelectorAll('.source-format-view .gutter a').length >= 5`), true);
     check.eq('format view line numbers keep 21px line spacing', await page.evaluate(`(() => { const a = Array.from(document.querySelectorAll('.source-format-view .gutter a')); if (a.length < 2) return false; const gap = a[1].getBoundingClientRect().top - a[0].getBoundingClientRect().top; const codeGap = document.querySelector('.source-format-view .code').getBoundingClientRect().height / Math.max(1, a.length); return Math.abs(gap - 21) <= 1; })()`), true);
     check.eq('format view line anchors are unique and active', await page.evaluate(`(() => {
@@ -175,38 +175,51 @@ export default async function run(check) {
       };
     })()`);
     await page.evaluate(`document.getElementById('format-toggle').click()`);
-    check.eq('slow format hides overlay before threshold', await page.evaluate(`document.querySelector('.source-loading-overlay') === null`), true);
-    check.eq('slow format shows skeleton loading overlay after delay', await page.waitFor(`document.querySelector('.source-loading-overlay .source-skeleton-token') !== null`, 1500), true);
+    check.eq('slow format hides overlay before threshold', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
+    check.eq('slow format shows unified loading card after delay', await page.waitFor(`(() => {
+      const overlay = document.querySelector('.loading-overlay');
+      const card = overlay?.querySelector('.loading-card');
+      return !!overlay && !!card && card.getAttribute('role') === 'status' &&
+        card.getAttribute('aria-live') === 'polite' &&
+        card.textContent.includes('正在格式化') && !!card.querySelector('.loading-spinner');
+    })()`, 1500), true);
     await new Promise((r) => setTimeout(r, 60));
-    const overlayAlignment = await page.evaluate(`(() => {
-      const overlay = document.querySelector('.source-loading-overlay')?.getBoundingClientRect();
-      const wrap = document.querySelector('.source-wrap')?.getBoundingClientRect();
-      const header = document.querySelector('.island-head')?.getBoundingClientRect();
-      if (!overlay || !wrap) return { ok: false, overlay: null };
-      const left = Math.max(wrap.left, 0);
-      const top = header ? Math.max(wrap.top, header.bottom, 0) : Math.max(wrap.top, 0);
-      const right = Math.max(left, Math.min(wrap.right, innerWidth));
-      const bottom = Math.max(top, Math.min(wrap.bottom, innerHeight));
-      const ok = Math.abs(overlay.left - left) <= 2 &&
-        Math.abs(overlay.width - (right - left)) <= 2 &&
-        Math.abs(overlay.top - top) <= 2 && Math.abs(overlay.bottom - bottom) <= 2;
-      return { ok, overlay: { left: overlay.left, top: overlay.top, width: overlay.width, bottom: overlay.bottom }, expected: { left, top, width: right - left, bottom }, viewport: [innerWidth, innerHeight] };
-    })()`);
-    check('format overlay aligns with code area below header', overlayAlignment.ok, JSON.stringify(overlayAlignment));
-    check.eq('format overlay avoids minimap column', await page.evaluate(`(() => {
-      const overlay = document.querySelector('.source-loading-overlay')?.getBoundingClientRect();
-      const wrap = document.querySelector('.source-wrap')?.getBoundingClientRect();
+    const overlayMetrics = await page.evaluate(`(() => {
+      const overlayEl = document.querySelector('.loading-overlay');
+      const overlay = overlayEl?.getBoundingClientRect();
+      const card = document.querySelector('.loading-card')?.getBoundingClientRect();
+      const source = document.querySelector('.source-wrap')?.getBoundingClientRect();
       const minimap = document.querySelector('.minimap')?.getBoundingClientRect();
-      if (!overlay || !wrap) return false;
-      return !minimap || minimap.width === 0 || overlay.right <= minimap.left + 1;
-    })()`), true);
-    check.eq('format skeleton aligns with code body after gutter', await page.evaluate(`(() => {
-      const row = document.querySelector('.source-skeleton-row')?.getBoundingClientRect();
-      const code = document.querySelector('.source-wrap .code code')?.getBoundingClientRect();
-      if (!row || !code) return false;
-      return Math.abs(row.left - code.left) <= 2;
-    })()`), true);
-    check.eq('slow format completes and removes overlay', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('\\n  "name"') && document.querySelector('.source-loading-overlay') === null`, 5000), true);
+      if (!overlayEl || !overlay || !card || !source) return { ok: false };
+      const style = getComputedStyle(overlayEl);
+      const bg = style.backgroundColor;
+      const translucent = bg.startsWith('rgba(')
+        ? Number.parseFloat(bg.slice(bg.lastIndexOf(',') + 1)) < 1
+        : /\\/\\s*0?\\.\\d+\\s*\\)/.test(bg);
+      return {
+        full: Math.abs(overlay.left) <= 1 && Math.abs(overlay.top) <= 1 &&
+          Math.abs(overlay.width - innerWidth) <= 1 && Math.abs(overlay.height - innerHeight) <= 1,
+        fixed: style.position === 'fixed',
+        centered: Math.abs((card.left + card.width / 2) - innerWidth / 2) <= 2 &&
+          Math.abs((card.top + card.height / 2) - innerHeight / 2) <= 2,
+        compact: card.width < Math.min(innerWidth * 0.45, 420) && card.height < 160 &&
+          card.width < source.width - 100,
+        translucent,
+        z: Number.parseInt(style.zIndex, 10) > 100,
+        avoidsMinimapColumn: !minimap || minimap.width === 0 ||
+          card.right <= minimap.left || card.left >= minimap.right,
+      };
+    })()`);
+    check(
+      'format loading overlay is a full-screen translucent scrim with a compact centered card',
+      overlayMetrics.ok === undefined &&
+        overlayMetrics.full && overlayMetrics.fixed && overlayMetrics.centered &&
+        overlayMetrics.compact && overlayMetrics.translucent && overlayMetrics.z &&
+        overlayMetrics.avoidsMinimapColumn,
+      JSON.stringify(overlayMetrics),
+    );
+    check.eq('format loading overlay has no opaque block over the code area', await page.evaluate(`document.querySelector('.source-skeleton, .source-loading-overlay') === null`), true);
+    check.eq('slow format completes and removes overlay', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('\\n  "name"') && document.querySelector('.loading-overlay') === null`, 5000), true);
     const expectedLines = {
       'data.json': 10,
       'script.js': 8,

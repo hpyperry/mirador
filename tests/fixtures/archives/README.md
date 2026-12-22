@@ -1,6 +1,6 @@
 # 压缩包虚拟目录、格式与安全
 
-- 对应功能：F-81 / F-82 / F-83 / F-84 / F-85 / F-92 / F-131
+- 对应功能：F-81 / F-82 / F-83 / F-84 / F-85 / F-92 / F-131 / F-132
 - 夹具根：`tests/fixtures/archives/root/`
 
 启动：
@@ -24,9 +24,10 @@ cargo build --release
 1. 依次打开 `/sample.zip/`、`/sample.tar.gz/`、`/sample.tar.bz2/`、`/sample.tar.xz/`、`/sample.7z/`、`/sample.jar/`、`/sample.epub/`、`/sample.cbz/`。
 2. 检查包内 Markdown 渲染、HTML 原文/第二 origin、源码页、图片与下载；压缩包可下载原包、条目可下载。
 3. 打开 `/links.tar.gz/`、`/links.zip/`、`/links.7z/`：整包仍可预览，目录页顶部出现“已跳过 N 个不支持的链接或设备条目（软链接/硬链接/设备/FIFO 计数）”提示；`docs/ok.md`、`docs/note.txt` 可读；访问 `link-sym`、`link-hard`、`leak`、`pipe`、`dev-null`、`block-dev` 应为 404；系统临时目录的解压缓存里不能出现这些链接/设备文件（也绝不能跟随 `leak` 读 `/etc/passwd`）。
-4. 打开 `/folders.zip/` 与 `/folders.zip/docs/`：文件夹行的下载按钮带 `data-zip` 并使用 `?download=zip`，点击走同一 `dirzip` 遮罩/prepare/token 流程；`/folders.zip/docs/?download=zip` 下载 `docs.zip`（前缀 `docs/`，含 `docs/sub/b.md`），`/folders.zip/docs/sub/?download=zip` 下载 `sub.zip`（前缀 `sub/`）；`?download=1` 仍下载原压缩包，条目单文件下载不变。未信任根下没有打包按钮且直接请求返回 403；`--safe` 下压缩包完全不可见（404）。
+4. 打开 `/folders.zip/` 与 `/folders.zip/docs/`：文件夹行的下载按钮带 `data-zip` 并使用 `?download=zip`，点击走同一 `dirzip` 统一 loading（可取消按钮/Escape、120s 超时与错误关闭）/prepare/token 流程；`/folders.zip/docs/?download=zip` 下载 `docs.zip`（前缀 `docs/`，含 `docs/sub/b.md`），`/folders.zip/docs/sub/?download=zip` 下载 `sub.zip`（前缀 `sub/`）；`?download=1` 仍下载原压缩包，条目单文件下载不变。未信任根下没有打包按钮且直接请求返回 403；`--safe` 下压缩包完全不可见（404）。
 5. 打开 `/folders.zip/empty/`：显示包内空目录空态并提供“返回上一级”回到 `/folders.zip/`；对比真实空目录（自动测试在临时根创建）与隐藏/跳过/safe 过滤后的空态文案。
 6. 检查 `inner.zip` 不递归、`encrypted.zip` 拒绝、`high-dict.tar.xz` 拒绝、`docs/page.xhtml` 走源码页。
+7. 慢网络下从目录进入压缩包、进入包内嵌套目录：约 180ms 后出现统一 loading 卡片（“正在解压…”）；回到真实目录时显示“正在加载…”而不是“正在解压…”。
 
 ## 清理
 

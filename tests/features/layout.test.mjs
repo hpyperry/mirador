@@ -1,5 +1,6 @@
-import { FIXTURES, startServer, launchBrowser } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, installLoadingRecorder, readLoadingEvents, setNetworkLatency } from './harness.mjs';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
 
 export default async function run(check) {
   const server = await startServer({ root: join(FIXTURES, 'layout/root') });
@@ -297,6 +298,175 @@ export default async function run(check) {
     await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }))`);
     check.eq('plain slash opens search and focuses input', await page.waitFor(`document.getElementById('search-pop')?.hidden === false && document.activeElement?.id === 'search-input'`, 1000), true);
 
+    // #209: unified loading overlay for full-page navigation. CDP
+    // Runtime.evaluate is deferred while a navigation is pending, so a page-side
+    // recorder logs overlay lifecycle events and persists them to sessionStorage;
+    // the destination page reads the log after landing.
+    await page.setViewport(1440, 900);
+    await page.goto(`${server.url}/doc.md`);
+    await page.waitFor(`window.__miradorIslands?.mounted.includes('nav')`, 3000);
+    const probeLong = () => page.evaluate(`(() => {
+      if (document.getElementById('probe-long')) return;
+      const a = document.createElement('a');
+      a.id = 'probe-long';
+      a.href = '/long.md';
+      a.textContent = 'probe';
+      document.body.appendChild(a);
+    })()`);
+    const showEvents = (log) => log.events.filter((event) => event.type === 'show');
+    const hideEvents = (log) => log.events.filter((event) => event.type === 'hide');
+
+    // Fast navigation finishes inside the ~180ms delay and must never flash.
+    await probeLong();
+    await installLoadingRecorder(page);
+    await page.evaluate(`sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now()))); document.getElementById('probe-long').click();`);
+    check.eq('fast preview navigation lands', await page.waitFor(`location.pathname === '/long.md' && document.readyState === 'complete'`, 5000), true);
+    let log = await readLoadingEvents(page);
+    check.eq('fast navigation below the delay never shows a loading overlay', showEvents(log).length === 0 && log.events.some((event) => event.type === 'pagehide' && event.overlay === 'absent'), true);
+
+    // Slow navigation: the centered card appears after ~180ms, not before.
+    await page.goto(`${server.url}/doc.md`);
+    await probeLong();
+    await installLoadingRecorder(page);
+    await setNetworkLatency(page, 900);
+    await page.evaluate(`sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now()))); document.getElementById('probe-long').click();`);
+    check.eq('slow preview navigation lands', await page.waitFor(`location.pathname === '/long.md' && document.readyState === 'complete'`, 9000), true);
+    await setNetworkLatency(page, 0);
+    log = await readLoadingEvents(page);
+    const slowShows = showEvents(log);
+    const slowShow = slowShows[0] || null;
+    const slowSettled = (slowShow && slowShow.settled) || slowShow;
+    const slowDelay = slowShow && log.clickAt ? slowShow.t - log.clickAt : 0;
+    check.eq('slow preview navigation shows the unified loading card once', slowShows.length === 1 && slowShow.text.includes('正在加载') && slowShow.role === 'status' && slowShow.live === 'polite' && slowShow.spinner, true);
+    check('slow preview loading card appears after the ~180ms anti-flash delay', slowDelay >= 150 && slowDelay <= 700, `delay=${slowDelay}ms`);
+    check.eq('navigation loading overlay uses the shared fade-in and spinner animations', slowShow.overlayAnimation === 'loading-overlay-in' && slowShow.cardAnimation === 'loading-card-in' && slowShow.spinnerAnimation === 'loading-spin', true);
+    check(
+      'slow preview loading overlay is a compact centered card over a full-screen fixed scrim',
+      Boolean(
+        slowSettled && slowSettled.position === 'fixed' && slowSettled.full && slowSettled.dock === '' &&
+        slowSettled.overlayOpacity === '1' && slowSettled.card &&
+        slowSettled.card.width < Math.min(slowSettled.viewport.width * 0.45, 420) && slowSettled.card.height < 140 &&
+        Math.abs((slowSettled.card.left + slowSettled.card.width / 2) - slowSettled.viewport.width / 2) <= 2 &&
+        Math.abs((slowSettled.card.top + slowSettled.card.height / 2) - slowSettled.viewport.height / 2) <= 2,
+      ),
+      JSON.stringify(slowSettled),
+    );
+    check.eq('pagehide clears the loading overlay before the bfcache snapshot', log.events.some((event) => event.type === 'pagehide' && event.overlay === 'absent') && hideEvents(log).length >= 1, true);
+
+    // History back (bfcache or reload) must not leave a stale overlay or timer.
+    await page.evaluate(`history.back()`);
+    check.eq('history back restores the previous page', await page.waitFor(`location.pathname === '/doc.md' && document.readyState === 'complete'`, 5000), true);
+    await new Promise((r) => setTimeout(r, 350));
+    check.eq('history back restores the page without a stale loading overlay', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
+    log = await readLoadingEvents(page);
+    check.eq('returning to the page shows no extra loading overlay', showEvents(log).length === 1, true);
+
+    // Fallback timeout: a stalled navigation must not leave the overlay stuck.
+    await page.goto(`${server.url}/doc.md`);
+    await probeLong();
+    await installLoadingRecorder(page);
+    await setNetworkLatency(page, 900);
+    await page.evaluate(`(() => {
+      const real = window.setTimeout.bind(window);
+      window.__realTimeout = real;
+      window.setTimeout = (fn, ms, ...args) => real(fn, ms === 15000 ? 450 : ms, ...args);
+      sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now())));
+      document.getElementById('probe-long').click();
+    })()`);
+    check.eq('slow navigation with shortened fallback still lands', await page.waitFor(`location.pathname === '/long.md' && document.readyState === 'complete'`, 9000), true);
+    await setNetworkLatency(page, 0);
+    log = await readLoadingEvents(page);
+    const timeoutShow = showEvents(log)[0] || null;
+    const timeoutHide = hideEvents(log)[0] || null;
+    check(
+      'stalled navigation overlay auto-recovers after the fallback timeout before pagehide',
+      Boolean(
+        timeoutShow && timeoutHide &&
+        timeoutHide.t - timeoutShow.t >= 200 && timeoutHide.t - timeoutShow.t <= 900 &&
+        log.events.some((event) => event.type === 'pagehide' && event.overlay === 'absent'),
+      ),
+      JSON.stringify(log.events),
+    );
+
+    // Exclusions: downloads, new tabs, modifier/middle clicks, hash jumps and
+    // external origins never get the full-page loading overlay.
+    await page.goto(`${server.url}/doc.md`);
+    await page.evaluate(`(() => {
+      const add = (id, attrs) => {
+        const a = document.createElement('a');
+        a.id = id;
+        a.textContent = id;
+        for (const [key, value] of Object.entries(attrs)) a.setAttribute(key, value);
+        document.body.appendChild(a);
+      };
+      add('probe-blank', { href: '/long.md', target: '_blank' });
+      add('probe-download-attr', { href: '/long.md', download: '' });
+      add('probe-download-query', { href: '/long.md?download=1' });
+      add('probe-hash', { href: '#section-b' });
+      add('probe-meta', { href: '/long.md' });
+      const meta = document.getElementById('probe-meta');
+      meta.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:9999;padding:8px 14px;background:#fff;color:#000';
+    })()`);
+    await page.evaluate(`document.getElementById('probe-hash').click()`);
+    await new Promise((r) => setTimeout(r, 280));
+    check.eq('hash-only in-page link never shows the loading overlay', await page.evaluate(`location.pathname === '/doc.md' && location.hash === '#section-b' && document.querySelector('.loading-overlay') === null`), true);
+    await page.evaluate(`document.getElementById('probe-blank').click()`);
+    await new Promise((r) => setTimeout(r, 280));
+    check.eq('new-tab link is not intercepted by the loading overlay', await page.evaluate(`location.pathname === '/doc.md' && document.querySelector('.loading-overlay') === null`), true);
+    await page.evaluate(`document.getElementById('probe-download-attr').click()`);
+    await page.evaluate(`document.getElementById('probe-download-query').click()`);
+    await new Promise((r) => setTimeout(r, 320));
+    check.eq('download links are not intercepted by the loading overlay', await page.evaluate(`location.pathname === '/doc.md' && location.hash === '#section-b' && document.querySelector('.loading-overlay') === null`), true);
+    const metaPoint = await page.evaluate(`(() => { const r = document.getElementById('probe-meta').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: metaPoint.x, y: metaPoint.y, button: 'none' });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: metaPoint.x, y: metaPoint.y, button: 'left', buttons: 1, clickCount: 1, modifiers: 4 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: metaPoint.x, y: metaPoint.y, button: 'left', buttons: 0, clickCount: 1, modifiers: 4 });
+    await new Promise((r) => setTimeout(r, 280));
+    check.eq('modified click (Cmd) is not intercepted by the loading overlay', await page.evaluate(`location.pathname === '/doc.md' && document.querySelector('.loading-overlay') === null`), true);
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: metaPoint.x, y: metaPoint.y, button: 'middle', buttons: 4, clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: metaPoint.x, y: metaPoint.y, button: 'middle', buttons: 0, clickCount: 1 });
+    await new Promise((r) => setTimeout(r, 280));
+    check.eq('middle click is not intercepted by the loading overlay', await page.evaluate(`location.pathname === '/doc.md' && document.querySelector('.loading-overlay') === null`), true);
+
+    // A slow external origin is never intercepted.
+    const slowExternal = createServer((req, res) => {
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', connection: 'close' });
+        res.end('<!doctype html><title>external</title><h1>external</h1>');
+      }, 700);
+    });
+    await new Promise((resolve) => slowExternal.listen(0, '127.0.0.1', resolve));
+    const externalUrl = `http://127.0.0.1:${slowExternal.address().port}/slow`;
+    try {
+      await installLoadingRecorder(page);
+      await page.evaluate(`(() => { const a = document.createElement('a'); a.id = 'probe-external'; a.href = '${externalUrl}'; a.textContent = 'external'; document.body.appendChild(a); a.click(); })()`);
+      check.eq('external link navigates normally', await page.waitFor(`location.origin !== '${server.url}' && document.readyState === 'complete'`, 6000), true);
+      await page.goto(`${server.url}/doc.md`);
+      log = await readLoadingEvents(page);
+      check.eq('slower external navigation never shows the loading overlay', showEvents(log).length === 0, true);
+    } finally {
+      slowExternal.closeAllConnections?.();
+      await new Promise((resolve) => slowExternal.close(resolve));
+    }
+
+    // data-loading lets a link choose its own status copy.
+    await page.evaluate(`(() => {
+      const a = document.createElement('a');
+      a.id = 'probe-custom';
+      a.href = '/long.md';
+      a.dataset.loading = '正在打开报告…';
+      a.textContent = 'custom';
+      document.body.appendChild(a);
+    })()`);
+    await installLoadingRecorder(page);
+    await setNetworkLatency(page, 900);
+    await page.evaluate(`sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now()))); document.getElementById('probe-custom').click();`);
+    check.eq('data-loading navigation lands', await page.waitFor(`location.pathname === '/long.md' && document.readyState === 'complete'`, 9000), true);
+    await setNetworkLatency(page, 0);
+    log = await readLoadingEvents(page);
+    const customShow = showEvents(log)[0] || null;
+    check('data-loading overrides the navigation status copy', Boolean(customShow && customShow.text.includes('正在打开报告')), JSON.stringify({ customShow, clickAt: log.clickAt, events: log.events.map((event) => event.type + ':' + (event.text || '')) }));
+
     // F-71: no-JS baseline keeps content and search/source readable, hides dead controls.
     const noJsPage = await browser.openPage();
     await noJsPage.send('Emulation.setScriptExecutionDisabled', { value: true });
@@ -308,8 +478,10 @@ export default async function run(check) {
       const hidden = (sel) => { const el = document.querySelector(sel); return !el || getComputedStyle(el).display === 'none'; };
       return hidden('#export-png') && hidden('#export-pdf') && hidden('#appearance-toggle') && hidden('#nav-toggle');
     })()`), true);
-    await noJsPage.goto(`${server.url}/search?__mirador=search&q=Layout`);
-    check.eq('no-js search page readable', await noJsPage.evaluate(`document.body.textContent.includes('doc.md') && document.querySelector('.search-page-form') !== null`), true);
+    check.eq('no-js server html carries no loading overlay markup', await noJsPage.evaluate(`document.querySelector('.loading-overlay') === null`), true);
+    await noJsPage.evaluate(`(() => { document.getElementById('search-input').value = 'Layout'; document.getElementById('search-form').submit(); })()`);
+    check.eq('no-js search form submits to a readable results page', await noJsPage.waitFor(`location.pathname === '/search' && document.body.textContent.includes('doc.md') && document.querySelector('.search-page-form') !== null`, 5000), true);
+    check.eq('no-js search submit shows no loading overlay', await noJsPage.evaluate(`document.querySelector('.loading-overlay') === null`), true);
     await noJsPage.goto(`${server.url}/doc.md?raw=1`);
     check.eq('no-js source page full text readable', await noJsPage.evaluate(`document.querySelector('.source-wrap')?.textContent.includes('# Layout Doc') === true`), true);
     await noJsPage.close();
@@ -326,6 +498,16 @@ export default async function run(check) {
     })()`), true);
     await motionPage.evaluate(`(() => { const b = document.getElementById('appearance-toggle'); const r = b.getBoundingClientRect(); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: r.left + 4, clientY: r.top + 4 })); })()`);
     check.eq('reduced motion disables ripple', await motionPage.evaluate(`document.querySelector('.md-ripple') === null`), true);
+    await installLoadingRecorder(motionPage);
+    await setNetworkLatency(motionPage, 900);
+    await motionPage.evaluate(`(() => { const a = document.createElement("a"); a.href = "/long.md"; a.id = "motion-probe"; document.body.appendChild(a); a.click(); })()`);
+    check.eq("reduced motion navigation lands", await motionPage.waitFor(`location.pathname === "/long.md" && document.readyState === "complete"`, 9000), true);
+    await setNetworkLatency(motionPage, 0);
+    const motionLog = await readLoadingEvents(motionPage);
+    const motionShow = motionLog.events.find((event) => event.type === "show") || null;
+    const motionSettled = (motionShow && motionShow.settled) || motionShow;
+    check.eq("reduced motion still reveals the loading overlay", Boolean(motionShow && motionShow.text.includes("正在加载")), true);
+    check.eq("reduced motion disables loading overlay, card and spinner animation", Boolean(motionSettled && motionSettled.overlayAnimation === "none" && motionSettled.cardAnimation === "none" && motionSettled.spinnerAnimation === "none" && motionSettled.overlayOpacity === "1"), true, JSON.stringify(motionShow));
     await motionPage.close();
     await page.close();
   } finally {
