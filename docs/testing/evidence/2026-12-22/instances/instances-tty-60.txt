@@ -1,0 +1,11 @@
+运行码 ua5an37p · 临时
+  配置标识    无（内存配置）
+  根目录      /private/var/folde…d2/workspace/instances/root
+  主地址      http://127.0.0.1:65450
+  设置页地址  未启动
+  配置目录    —
+  下一步      启动设置页：
+    mirador settings-link ua5an37p
+
+提示：… 表示已截断；完整值可用 mirador instances --json 查看
+，或重定向输出（非 TTY 为完整 TSV）。

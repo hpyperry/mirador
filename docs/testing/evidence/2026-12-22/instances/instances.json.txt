@@ -1,0 +1,14 @@
+[
+  {
+    "code": "ua5an37p",
+    "kind": "ephemeral",
+    "kind_label": "临时",
+    "config_id": "无（内存配置）",
+    "root": "/private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/qa410-instances-puAzd2/workspace/instances/root",
+    "main_origin": "http://127.0.0.1:65450",
+    "settings_origin": "",
+    "settings_started": false,
+    "settings_link_command": "mirador settings-link ua5an37p",
+    "config_dir": "—"
+  }
+]

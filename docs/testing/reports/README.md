@@ -6,6 +6,7 @@
 
 | 日期 | 主题 | 报告 | 夹具/模块 |
 |---|---|---|---|
+| 2026-12-22 | 4.1.0 反馈批次集成 QA（#197–#210；集成截图 59 项、全量 1791 项、复用 #204/#209 等证据） | [`2026-12-22-4.1.0-feedback.md`](2026-12-22-4.1.0-feedback.md) | `tests/fixtures/search`、`settings`、`source`、`archives`、`layout`、`export`、`directory`；证据 `docs/testing/evidence/2026-12-22/{qa-feedback,instances}/` |
 | 2026-12-22 | 4.0.0 发布批次验收（TOC 真实鼠标修复、默认 tide/显式 fog、全量 1054 项） | [`2026-12-22-4.0.0-shared-foundation.md`](2026-12-22-4.0.0-shared-foundation.md) | `tests/fixtures/layout/root`、全模块 |
 | 2026-12-21 | 全站复制按钮统一成功/失败反馈与动效（#181） | [`2026-12-21-copy-feedback.md`](2026-12-21-copy-feedback.md) | `tests/features/markdown.test.mjs`、`tests/features/source.test.mjs`、`tests/features/settings.test.mjs`、`tests/features/export.test.mjs` |
 | 2026-12-21 | server.rs 五刀拆分后独立集成 QA（QA-A/B/C，102 场景，发现既有 TOC 点击 bug #183） | [`2026-12-21-refactor-integration-qa/README.md`](2026-12-21-refactor-integration-qa/README.md) | `tests/features/*`、真实 Chrome/CDP 场景 |

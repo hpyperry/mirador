@@ -1,0 +1,14 @@
+[
+  {
+    "code": "p2u4e9ad",
+    "kind": "profile",
+    "kind_label": "持久",
+    "config_id": "qa-feedback",
+    "root": "/private/tmp/qa410-WM9r0w/a",
+    "main_origin": "http://127.0.0.1:65439",
+    "settings_origin": "http://127.0.0.1:65441",
+    "settings_started": true,
+    "settings_link_command": "mirador settings-link p2u4e9ad",
+    "config_dir": "/private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/qa410-settings-config-7XPq90/instances/qa-feedback"
+  }
+]

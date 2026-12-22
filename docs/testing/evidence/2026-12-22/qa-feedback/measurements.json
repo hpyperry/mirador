@@ -1,0 +1,691 @@
+{
+  "generatedAt": "2026-12-22T14:46:35.830Z",
+  "binary": "/tmp/mirador-410-integration/target/release/mirador",
+  "passed": 59,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "search 1440: folder name result ranks first",
+      "ok": true,
+      "detail": "{\"kind\":\"folder\",\"match\":\"folder\",\"href\":\"/needle-folder/\",\"name\":\"needle-folder/\",\"dir\":\"\",\"marks\":[\"needle\"]}"
+    },
+    {
+      "name": "search 1440: basename result ranks second before content",
+      "ok": true,
+      "detail": "{\"kind\":\"doc\",\"match\":\"name\",\"href\":\"/needle-notes.md\",\"name\":\"needle-notes.md\",\"dir\":\"\",\"marks\":[\"needle\"]}"
+    },
+    {
+      "name": "search 1440: remaining results are content hits",
+      "ok": true,
+      "detail": "[\"content\",\"content\",\"content\"]"
+    },
+    {
+      "name": "search 1440: complete scan shows exact file/folder/result totals",
+      "ok": true,
+      "detail": "[\"8 个文件\",\"1 个文件夹\",\"11 条结果\"]"
+    },
+    {
+      "name": "search 1440: folder/basename/path-segment/snippet marks present",
+      "ok": true,
+      "detail": "{\"folder\":[\"needle\"],\"basename\":[\"needle\"],\"dir\":[\"needle\"],\"snippet\":[\"needle\",\"Needle\",\"needle\"],\"iconMarks\":0,\"badgeMarks\":0,\"nestedMarks\":0}"
+    },
+    {
+      "name": "search 1440: highlight never touches icons/badges or nests marks",
+      "ok": true,
+      "detail": "{\"iconMarks\":0,\"badgeMarks\":0,\"nestedMarks\":0}"
+    },
+    {
+      "name": "search 1440: no horizontal overflow",
+      "ok": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "search 390: header stays left aligned with the form",
+      "ok": true,
+      "detail": "{\"overflow\":true,\"scrollWidth\":390,\"innerWidth\":390,\"leftDelta\":0,\"metaLabels\":[\"8 个文件\",\"1 个文件夹\",\"11 条结果\"],\"markCount\":12}"
+    },
+    {
+      "name": "search 390: results and highlights still rendered",
+      "ok": true,
+      "detail": "[\"8 个文件\",\"1 个文件夹\",\"11 条结果\"]"
+    },
+    {
+      "name": "search batch 1440: continue-search area rendered",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "search batch 1440: first batch capped at 40 groups",
+      "ok": true,
+      "detail": "40"
+    },
+    {
+      "name": "search batch 1440: partial stats say 已显示, not a total",
+      "ok": true,
+      "detail": "[\"已显示 40 个文件\",\"已显示 40 条结果\"]"
+    },
+    {
+      "name": "search batch 1440: continue note copy + cursor link",
+      "ok": true,
+      "detail": "{\"note\":\"本批已扫描 45 个文件，还有更多文件尚未搜索。\",\"label\":\"继续搜索\",\"href\":\"/search?__mirador=search&q=batchneedle&cursor=10000047\"}"
+    },
+    {
+      "name": "search batch 1440: continue area stacks note above centered button",
+      "ok": true,
+      "detail": "{\"direction\":\"column\",\"align\":\"center\",\"noteAbove\":true,\"noteCenter\":0,\"buttonCenter\":0}"
+    },
+    {
+      "name": "search batch 1440: no horizontal overflow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "search batch 1440: 继续搜索 appends the remaining batch",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "search batch 1440: totals become exact after append, button gone",
+      "ok": true,
+      "detail": "[\"45 个文件\",\"50 条结果\"]"
+    },
+    {
+      "name": "search batch 1440: appended rows highlighted in filename and snippet",
+      "ok": true,
+      "detail": "[\"batchneedle-40.md\",\"batchneedle-41.md\",\"batchneedle-42.md\",\"batchneedle-43.md\",\"batchneedle-44.md\"]"
+    },
+    {
+      "name": "search batch 390: continue area stays stacked, centered, within width",
+      "ok": true,
+      "detail": "{\"groupCount\":40,\"noteAbove\":true,\"noteCenter\":0,\"buttonCenter\":0,\"label\":\"继续搜索\",\"labelDisplay\":\"block\",\"overflow\":true,\"scrollWidth\":390,\"innerWidth\":390}"
+    },
+    {
+      "name": "search 1440: per-file truncation shows 已显示 + 5+ 条结果, no exact total",
+      "ok": true,
+      "detail": "{\"metaLabels\":[\"已显示 1 个文件\",\"已显示 5 条结果\"],\"truncated\":\"1\",\"exact\":\"0\",\"more\":false,\"hitCount\":5,\"bodyHas5Plus\":true,\"groupTruncated\":\"1\"}"
+    },
+    {
+      "name": "format long.properties: formatted view rendered",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "format long.properties: stays 4 lines, no extra trailing line",
+      "ok": true,
+      "detail": "{\"lineCount\":4,\"gutterAnchors\":4,\"lastLine\":\"description = a long value that must stay on one line because wrapping it would change the property value tokens\"}"
+    },
+    {
+      "name": "format long.properties: .aspx URL comment and long URL stay unbroken on one line",
+      "ok": true,
+      "detail": "{\"commentLines\":2,\"hasAspxUrl\":true,\"hasLongUrl\":true,\"descriptionLength\":112}"
+    },
+    {
+      "name": "format long.properties: formatted text does not end with newline",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "format mixed.yaml: formatted view rendered",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "format mixed.yaml: single/double quotes and flow-style literals preserved",
+      "ok": true,
+      "detail": "{\"singleName\":true,\"doubleOwner\":true,\"normalizedQuote\":false,\"hostSingle\":true,\"searchDouble\":true}"
+    },
+    {
+      "name": "format mixed.yaml: block scalar and comment URL kept verbatim",
+      "ok": true,
+      "detail": "{\"blockScalar\":true,\"commentRaw\":true}"
+    },
+    {
+      "name": "format mixed.yaml: no extra trailing line, line numbers match",
+      "ok": true,
+      "detail": "{\"lineCount\":9,\"gutterAnchors\":9,\"lastLine\":\"  exactly as written\"}"
+    },
+    {
+      "name": "nested archive 1440: depth-limit notice shown at layer 2",
+      "ok": true,
+      "detail": "当前已处于允许的最深嵌套层（2 层）：此目录中的压缩包按普通文件提供下载，不再展开。"
+    },
+    {
+      "name": "nested archive 1440: breadcrumb marks nested.zip / inner.zip",
+      "ok": true,
+      "detail": "[{\"text\":\"root\",\"href\":\"/\",\"current\":false},{\"text\":\"nested.zip\",\"href\":\"/nested.zip/\",\"current\":false},{\"text\":\"inner.zip\",\"href\":\"\",\"current\":true}]"
+    },
+    {
+      "name": "nested archive 1440: docs folder row exposes nested folder zip download",
+      "ok": true,
+      "detail": "{\"kind\":\"dir\",\"name\":\"docs\",\"zip\":true,\"zipHref\":\"/nested.zip/inner.zip/docs/?download=zip\",\"zipAria\":\"打包下载 docs\"}"
+    },
+    {
+      "name": "nested archive 1440: file rows never get folder-zip buttons",
+      "ok": true,
+      "detail": "[\"deep.zip\",\"note.md\",\"page.html\",\"pic.png\",\"style.css\"]"
+    },
+    {
+      "name": "nested archive 1440: no horizontal overflow",
+      "ok": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "archive depth boundary: deep.zip is an ordinary inline zip",
+      "ok": true,
+      "detail": "{\"status\":200,\"type\":\"application/zip\",\"disposition\":null}"
+    },
+    {
+      "name": "archive depth boundary: deeper dirs/entries are 404",
+      "ok": true,
+      "detail": "{\"slash\":404,\"entry\":404}"
+    },
+    {
+      "name": "nested archive: folder zip prepare/token downloads docs.zip",
+      "ok": true,
+      "detail": "{\"prepare\":200,\"name\":\"docs.zip\",\"status\":200,\"disposition\":\"attachment; filename=\\\"docs.zip\\\"; filename*=UTF-8''docs%2Ezip\"}"
+    },
+    {
+      "name": "nested archive note: breadcrumb chain is 站点 / nested.zip / inner.zip / note.md",
+      "ok": true,
+      "detail": "[{\"text\":\"root\",\"href\":\"/\"},{\"text\":\"nested.zip\",\"href\":\"/nested.zip/\"},{\"text\":\"inner.zip\",\"href\":\"/nested.zip/inner.zip/\"},{\"text\":\"note.md\",\"href\":\"\"}]"
+    },
+    {
+      "name": "nested archive note: relative image still resolves inside inner.zip",
+      "ok": true,
+      "detail": "/nested.zip/inner.zip/pic.png"
+    },
+    {
+      "name": "nested archive docs dir: sub folder download button points at nested virtual folder",
+      "ok": true,
+      "detail": "{\"zipHref\":\"/nested.zip/inner.zip/docs/sub/?download=zip\",\"zipAria\":\"打包下载 sub\",\"crumbs\":[{\"text\":\"root\",\"href\":\"/\",\"current\":false},{\"text\":\"nested.zip\",\"href\":\"/nested.zip/\",\"current\":false},{\"text\":\"inner.zip\",\"href\":\"/nested.zip/inner.zip/\",\"current\":false},{\"text\":\"docs\",\"href\":\"\",\"current\":true}],\"overflow\":true}"
+    },
+    {
+      "name": "nested archive 390: depth notice + folder download button visible, no overflow",
+      "ok": true,
+      "detail": "{\"noticeText\":\"当前已处于允许的最深嵌套层（2 层）：此目录中的压缩包按普通文件提供下载，不再展开。\",\"noticeVisible\":true,\"zipVisible\":true,\"zipBox\":{\"width\":60,\"height\":40},\"overflow\":true,\"scrollWidth\":390,\"innerWidth\":390}"
+    },
+    {
+      "name": "settings: link opens the dedicated settings origin",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "settings: main port fell back to the actual bound port",
+      "ok": true,
+      "detail": "{\"occupiedPort\":65438,\"runningPort\":\"65439\",\"portState\":\"65439由 65438 自动回退\"}"
+    },
+    {
+      "name": "settings: runtime card shows actual HTML/settings auto ports",
+      "ok": true,
+      "detail": "{\"htmlPort\":\"65440\",\"settingsPort\":\"65441\",\"settingsUrl\":\"http://127.0.0.1:65441\"}"
+    },
+    {
+      "name": "settings: runtime root and editable root field both show the running root",
+      "ok": true,
+      "detail": "{\"runningRoot\":\"/private/tmp/qa410-WM9r0w/a\",\"rootInputValue\":\"/private/tmp/qa410-WM9r0w/a\",\"readonly\":false}"
+    },
+    {
+      "name": "settings: root field accepts the new root path",
+      "ok": true,
+      "detail": "/private/tmp/qa410-WM9r0w/b"
+    },
+    {
+      "name": "settings: save opens the confirmation dialog",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "settings: confirmation dialog lists the root change",
+      "ok": true,
+      "detail": "{\"title\":\"确认保存设置\",\"confirmLabel\":\"确认保存\",\"hasRoot\":true,\"hasNewRoot\":true}"
+    },
+    {
+      "name": "settings: save-only reloads with the saved root in the form",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "settings: save-only keeps current running root and shows saved pending root",
+      "ok": true,
+      "detail": "{\"runningRoot\":\"/private/tmp/qa410-WM9r0w/a\",\"savedRoot\":\"/private/tmp/qa410-WM9r0w/b\",\"pendingSummary\":\"已保存待重启：根目录。重启前当前实例仍按“当前运行”提供服务。\"}"
+    },
+    {
+      "name": "settings: save-only does not switch the served root before restart",
+      "ok": true,
+      "detail": "{\"rootA\":200,\"rootB\":404}"
+    },
+    {
+      "name": "settings: profile settings.toml persists the edited root",
+      "ok": true,
+      "detail": "toml has root=true"
+    },
+    {
+      "name": "settings 390: pending root state visible, no horizontal overflow",
+      "ok": true,
+      "detail": "{\"overflow\":true,\"scrollWidth\":390,\"innerWidth\":390,\"runningRoot\":\"/private/tmp/qa410-WM9r0w/a\",\"savedRoot\":\"/private/tmp/qa410-WM9r0w/b\"}"
+    },
+    {
+      "name": "instances non-TTY: 7-column TSV with full values",
+      "ok": true,
+      "detail": "{\"header\":\"运行码\\t类型\\t配置标识\\t根目录\\t主地址\\t设置页地址\\t配置目录\",\"fields\":7}"
+    },
+    {
+      "name": "instances --json: full root, not-started state and next-step command",
+      "ok": true,
+      "detail": "{\"settings_started\":false,\"settings_link_command\":\"mirador settings-link ua5an37p\"}"
+    },
+    {
+      "name": "instances TTY 60: narrow summary layout, truncation, next step within width",
+      "ok": true,
+      "detail": "maxWidth=60"
+    },
+    {
+      "name": "instances TTY 120: aligned table header, truncation and next step within width",
+      "ok": true,
+      "detail": "maxWidth=120"
+    },
+    {
+      "name": "instances TTY 300: wide table keeps the full long root and next step",
+      "ok": true,
+      "detail": "{\"width\":212}"
+    },
+    {
+      "name": "instances --json: settings-started instance exposes origin and link command",
+      "ok": true,
+      "detail": "{\"settings_started\":true,\"settings_origin\":\"http://127.0.0.1:65441\"}"
+    },
+    {
+      "name": "instances TTY: settings-started row shows the actual settings origin",
+      "ok": true,
+      "detail": "{\"settingsUrl\":\"http://127.0.0.1:65441\"}"
+    }
+  ],
+  "measurements": {
+    "search": {
+      "query": "needle",
+      "viewport": 1440,
+      "ranking": [
+        {
+          "kind": "folder",
+          "match": "folder",
+          "href": "/needle-folder/",
+          "name": "needle-folder/",
+          "dir": "",
+          "marks": [
+            "needle"
+          ]
+        },
+        {
+          "kind": "doc",
+          "match": "name",
+          "href": "/needle-notes.md",
+          "name": "needle-notes.md",
+          "dir": "",
+          "marks": [
+            "needle"
+          ]
+        },
+        {
+          "kind": "doc",
+          "match": "content",
+          "href": "/CaseFile.md",
+          "name": "CaseFile.md",
+          "dir": "",
+          "marks": []
+        },
+        {
+          "kind": "doc",
+          "match": "content",
+          "href": "/doc.md",
+          "name": "doc.md",
+          "dir": "",
+          "marks": []
+        },
+        {
+          "kind": "doc",
+          "match": "content",
+          "href": "/needle-folder/inside.md",
+          "name": "inside.md",
+          "dir": "needle-folder/",
+          "marks": [
+            "needle"
+          ]
+        }
+      ],
+      "groupCount": 9,
+      "metaLabels": [
+        "8 个文件",
+        "1 个文件夹",
+        "11 条结果"
+      ],
+      "exact": "1",
+      "state": "exact",
+      "more": false,
+      "highlight": {
+        "folder": [
+          "needle"
+        ],
+        "basename": [
+          "needle"
+        ],
+        "dir": [
+          "needle"
+        ],
+        "snippet": [
+          "needle",
+          "Needle",
+          "needle"
+        ],
+        "iconMarks": 0,
+        "badgeMarks": 0,
+        "nestedMarks": 0
+      },
+      "overflow": true,
+      "scrollWidth": 1440,
+      "mobile": {
+        "overflow": true,
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "leftDelta": 0,
+        "metaLabels": [
+          "8 个文件",
+          "1 个文件夹",
+          "11 条结果"
+        ],
+        "markCount": 12
+      }
+    },
+    "searchBatch": {
+      "first": {
+        "groupCount": 40,
+        "metaLabels": [
+          "已显示 40 个文件",
+          "已显示 40 条结果"
+        ],
+        "exact": "0",
+        "state": "partial",
+        "note": "本批已扫描 45 个文件，还有更多文件尚未搜索。",
+        "label": "继续搜索",
+        "href": "/search?__mirador=search&q=batchneedle&cursor=10000047",
+        "direction": "column",
+        "align": "center",
+        "noteAbove": true,
+        "noteCenter": 0,
+        "buttonCenter": 0,
+        "overflow": true
+      },
+      "afterAppend": {
+        "groupCount": 45,
+        "metaLabels": [
+          "45 个文件",
+          "50 条结果"
+        ],
+        "exact": "1",
+        "state": "exact",
+        "more": false,
+        "appendedNames": [
+          "batchneedle-40.md",
+          "batchneedle-41.md",
+          "batchneedle-42.md",
+          "batchneedle-43.md",
+          "batchneedle-44.md"
+        ],
+        "appendedTitleMarks": [
+          [
+            "batchneedle"
+          ],
+          [
+            "batchneedle"
+          ],
+          [
+            "batchneedle"
+          ],
+          [
+            "batchneedle"
+          ],
+          [
+            "batchneedle"
+          ]
+        ],
+        "appendedSnippetMarks": [
+          [
+            "batchneedle"
+          ],
+          [
+            "batchneedle"
+          ],
+          [
+            "batchneedle"
+          ],
+          [
+            "batchneedle"
+          ],
+          [
+            "batchneedle"
+          ]
+        ],
+        "iconMarks": 0,
+        "badgeMarks": 0
+      },
+      "mobile": {
+        "groupCount": 40,
+        "noteAbove": true,
+        "noteCenter": 0,
+        "buttonCenter": 0,
+        "label": "继续搜索",
+        "labelDisplay": "block",
+        "overflow": true,
+        "scrollWidth": 390,
+        "innerWidth": 390
+      },
+      "truncated": {
+        "metaLabels": [
+          "已显示 1 个文件",
+          "已显示 5 条结果"
+        ],
+        "truncated": "1",
+        "exact": "0",
+        "more": false,
+        "hitCount": 5,
+        "bodyHas5Plus": true,
+        "groupTruncated": "1"
+      }
+    },
+    "formatLongProperties": {
+      "text": "# Reference: https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/platform-apis/aa752574(v=vs.85).aspx\n# Long URL that default Prettier printWidth would split: https://example.com/a/very/long/path/segment/that/exceeds/the/default/print/width?with=query&and=more\ntitle = mirador\ndescription = a long value that must stay on one line because wrapping it would change the property value tokens",
+      "lineCount": 4,
+      "endsWithNewline": false,
+      "commentLines": 2,
+      "hasAspxUrl": true,
+      "hasLongUrl": true,
+      "descriptionLength": 112,
+      "gutterAnchors": 4,
+      "lastLine": "description = a long value that must stay on one line because wrapping it would change the property value tokens",
+      "trailingBlankLines": 0
+    },
+    "formatMixedYaml": {
+      "text": "name: 'mirador'\nowner: \"perry\"\nserver: { host:'127.0.0.1', port:8000, safe:false }\nitems: [ 'source', \"search\", media ]\n# keep 'single' and \"double\" quotes verbatim: https://example.com/docs?view=1&mode=full\ndescription: >-\n  block scalar lines\n  must keep their indentation\n  exactly as written",
+      "lineCount": 9,
+      "endsWithNewline": false,
+      "gutterAnchors": 9,
+      "lastLine": "  exactly as written",
+      "singleName": true,
+      "doubleOwner": true,
+      "normalizedQuote": false,
+      "hostSingle": true,
+      "searchDouble": true,
+      "blockScalar": true,
+      "commentRaw": true
+    },
+    "nestedArchiveDirectory": {
+      "rows": [
+        {
+          "kind": "dir",
+          "name": "docs",
+          "zip": true,
+          "zipHref": "/nested.zip/inner.zip/docs/?download=zip",
+          "zipAria": "打包下载 docs"
+        },
+        {
+          "kind": "file",
+          "name": "deep.zip",
+          "zip": false,
+          "zipHref": "",
+          "zipAria": ""
+        },
+        {
+          "kind": "file",
+          "name": "note.md",
+          "zip": false,
+          "zipHref": "",
+          "zipAria": ""
+        },
+        {
+          "kind": "file",
+          "name": "page.html",
+          "zip": false,
+          "zipHref": "",
+          "zipAria": ""
+        },
+        {
+          "kind": "file",
+          "name": "pic.png",
+          "zip": false,
+          "zipHref": "",
+          "zipAria": ""
+        },
+        {
+          "kind": "file",
+          "name": "style.css",
+          "zip": false,
+          "zipHref": "",
+          "zipAria": ""
+        }
+      ],
+      "notice": "当前已处于允许的最深嵌套层（2 层）：此目录中的压缩包按普通文件提供下载，不再展开。",
+      "crumbs": [
+        {
+          "text": "root",
+          "href": "/",
+          "current": false
+        },
+        {
+          "text": "nested.zip",
+          "href": "/nested.zip/",
+          "current": false
+        },
+        {
+          "text": "inner.zip",
+          "href": "",
+          "current": true
+        }
+      ],
+      "overflow": true,
+      "scrollWidth": 1440
+    },
+    "nestedArchiveNote": {
+      "crumbs": [
+        {
+          "text": "root",
+          "href": "/",
+          "current": false
+        },
+        {
+          "text": "nested.zip",
+          "href": "/nested.zip/",
+          "current": false
+        },
+        {
+          "text": "inner.zip",
+          "href": "/nested.zip/inner.zip/",
+          "current": false
+        },
+        {
+          "text": "note.md",
+          "href": "",
+          "current": true
+        }
+      ],
+      "image": "/nested.zip/inner.zip/pic.png",
+      "article": "搜索复制下载源码导出图片导出 PDF导出 HTML更多Markdown<1 KBUTF-88 行2026-10-22 20:00信息0/0本页目录（1）Inner noteInner note\n\ndeep\nrelative sub"
+    },
+    "nestedArchiveDocs": {
+      "zipHref": "/nested.zip/inner.zip/docs/sub/?download=zip",
+      "zipAria": "打包下载 sub",
+      "crumbs": [
+        {
+          "text": "root",
+          "href": "/",
+          "current": false
+        },
+        {
+          "text": "nested.zip",
+          "href": "/nested.zip/",
+          "current": false
+        },
+        {
+          "text": "inner.zip",
+          "href": "/nested.zip/inner.zip/",
+          "current": false
+        },
+        {
+          "text": "docs",
+          "href": "",
+          "current": true
+        }
+      ],
+      "overflow": true
+    },
+    "nestedArchiveMobile": {
+      "noticeText": "当前已处于允许的最深嵌套层（2 层）：此目录中的压缩包按普通文件提供下载，不再展开。",
+      "noticeVisible": true,
+      "zipVisible": true,
+      "zipBox": {
+        "width": 60,
+        "height": 40
+      },
+      "overflow": true,
+      "scrollWidth": 390,
+      "innerWidth": 390
+    },
+    "settings": {
+      "occupiedPort": 65438,
+      "actualPort": 65439,
+      "initial": {
+        "runningRoot": "/private/tmp/qa410-WM9r0w/a",
+        "runningPort": "65439",
+        "portState": "65439由 65438 自动回退",
+        "htmlPort": "65440",
+        "settingsPort": "65441",
+        "rootInputValue": "/private/tmp/qa410-WM9r0w/a",
+        "rootInputReadonly": false,
+        "rootInputDisabled": false,
+        "portInputValue": "65439",
+        "savedState": "尚未保存",
+        "profileText": "配置位置实例配置共享 profile运行码 p2u4e9adProfileqa-feedback配置文件settings.toml尚未创建，使用默认值配置目录/private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/qa410-settings-config-7XPq90/instances/qa-feedback共享 profile；各实例使用启动时的配置快照，修改后重启生效。全局共享配置插件与格式化器/private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/qa410-settings-config-7XPq90/plugins.tomlTrust 与安全级别/private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/qa410-settings-config-7XPq90/trust.toml",
+        "overflow": true
+      },
+      "confirmDialog": {
+        "title": "确认保存设置",
+        "text": "确认保存设置共 3 项配置将写入 Profile，确认后立即保存。服务3 项监听端口65439端口回退次数1根目录/private/tmp/qa410-WM9r0w/b取消确认保存",
+        "confirmLabel": "确认保存"
+      },
+      "afterSave": {
+        "runningRoot": "/private/tmp/qa410-WM9r0w/a",
+        "savedRoot": "/private/tmp/qa410-WM9r0w/b",
+        "savedState": "",
+        "pendingSummary": "已保存待重启：根目录。重启前当前实例仍按“当前运行”提供服务。",
+        "rootInputValue": "/private/tmp/qa410-WM9r0w/b",
+        "runtimeText": "运行状态端口显示当前实例启动时的实际绑定值（含自动回退/自动分配）；只保存不会改变当前运行。当前运行重启前保持不变根目录/private/tmp/qa410-WM9r0w/a监听端口65439由 65438 自动回退HTML 第二 origin 端口65440自动分配设置页端口65441自动分配已保存待重启Profile根目录/private/tmp/qa410-WM9r0w/b监听端口65439HTML 第二 origin 端口自动设置页端口自动已保存待重启：根目录。重启前当前实例仍按“当前运行”提供服务。",
+        "overflow": true
+      },
+      "mobile": {
+        "overflow": true,
+        "scrollWidth": 390,
+        "innerWidth": 390,
+        "runningRoot": "/private/tmp/qa410-WM9r0w/a",
+        "savedRoot": "/private/tmp/qa410-WM9r0w/b"
+      }
+    }
+  }
+}

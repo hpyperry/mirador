@@ -3,6 +3,71 @@
 > 项目自 2026-12-19 起由 `mdview` 更名为 `mirador`（不做旧名兼容）；以下 3.3.0 及
 > 更早版本记录、`docs/releases/`、`docs/archive/` 与 ADR 正文保留当时的旧名与示例。
 
+## 4.1.0（2026-12-22）
+
+### 搜索与设置
+
+- **搜索顺序、统计与高亮（#198）**：文件夹名 → 文件 basename → 内容；新增文件夹
+  结果组和当前目录优先；未扫完只显示“已显示 …”，完成且未截断才显示精确总数；
+  文件名/路径/内容片段与 JS 追加结果全部高亮；继续搜索区居中排版。
+- **设置页实际端口（#199）**：主端口回退、HTML 第二 origin 与设置页端口按启动实际
+  值展示/作为基线；未改动 auto 端口保持自动；运行状态卡区分当前运行与已保存待重启。
+- **根目录可编辑（#200）**：默认 cwd / profile / 显式 `--root` 均可编辑；保存只写
+  profile，不切运行 root；保存并重启只按 profile 重新执行，新 root 生效并清覆盖；
+  临时实例改 root 走创建 profile；Trust/安全级别按新 root 的 `trust.toml` 既有条目。
+
+### 压缩包与目录
+
+- **链接/设备条目安全跳过（#201）**：tar/zip/7z 的软链、硬链、设备、FIFO 不拒整包，
+  逐条跳过并统计提示，不写出、不跟随。
+- **压缩包内文件夹打包下载（#202）**：虚拟目录文件夹行与真实目录一致提供
+  `?download=zip`/prepare/token 下载；token 绑定虚拟目录，复用 TTL/大小限制。
+- **空目录空态（#203）**：重做空态 + 返回上一级/首页；区分真空白与过滤后为空。
+- **嵌套压缩包（#208，F-133）**：按路径段按需逐层进入；`--archive-max-depth`/
+  设置页 `archive_max_depth` 默认 2、可配 1–5；到上限按普通文件/下载，目录提示
+  “最深嵌套层（N 层）”；嵌套内 Markdown/HTML/媒体/源码/下载/文件夹打包/面包屑/
+  跳过计数/预算复用既有管线；`--safe` 整链 404。
+
+### 格式化与源码
+
+- **格式化内容保持（#205）**：只允许空白变化；注释、字符串/数字字面量等非空白
+  token 原文必须一致；Prettier 补分号/改引号/尾逗号/折注释候选一律拒绝；统一
+  内容保持门 + 原文风格候选 + 保守空白排版兜底；系统 formatter 也过门；修
+  properties 长注释 URL、YAML 引号与末尾多一行。
+- **高亮与说明（#206）**：补 `.xsd`/`.dtd`/`.bat`/`.cmd` 标签与高亮；xsd 可格式化；
+  Shell/DTD/BAT/CMD 无内置格式化器时说明原因与下一步。
+
+### 表格、打印与交互
+
+- **表格列宽/打印（#204）**：屏幕短列/短表头保宽，长 JDBC URL 由 `.table-scroll`
+  横向滚动；打印保留 fixed + anywhere 兜底；单文件导出 extra `@media print` 补表格
+  规则；离线包打印宽度修正；主页面/单文件 HTML/离线包打印三路径验证。
+- **目录表头 hover（#204）**：padding + 负 margin 保持列对齐，状态层覆盖扩大后按钮。
+- **统一 loading 遮罩（#209，F-134）**：新增 `web/src/ui/loading.ts` 全屏淡遮罩 +
+  居中紧凑卡片（spinner/进度/取消/错误），替换整块格式化骨架；覆盖搜索、压缩包/
+  嵌套、预览导航（180ms 防闪）、格式化、文件夹 zip、导出进度；排除下载/新 tab/
+  修饰键/外部/hash；pagehide/pageshow/bfcache 清理与 15s 兜底；无 JS/减弱动效兼容。
+- **`mirador instances`（#197）**：TTY 宽终端对齐/窄终端摘要/长路径中段截断；非 TTY
+  7 列 TSV；`--json` 输出完整路径与 settings origin；未启动设置页提示下一步。
+
+### 配置、协议与测试
+
+- **资源限制配置（#207，F-132）**：14 个上限接入 CLI、Profile、设置页「资源限制」
+  与运行时（压缩包 200M/1G/2 万条/100M/4G；搜索 2000/1200ms/40/200/5；folder zip
+  256M；format 256M/32M/2）；默认不变，0/非法值明确拒绝；`--max-preview`/
+  `--export-max-*` 语义保持；内部安全常量仍固定写入手册。
+- **MITNC-1.0（#210）**：`LICENSE`、Cargo license-file + publish=false、npm metadata、
+  README/THIRD-PARTY 与 deny private ignore 同步；依赖许可白名单不变。
+- **测试工程**：Chrome for Testing 独立浏览器放 `.chrome-for-testing/` 并 gitignore；
+  Linux 无头 hover 指针声明、后台标签页回前台与平台化修饰键用例修复假失败。
+
+### 测试
+
+- 全量：`ALL LOCAL CHECKS PASSED`；Rust **380** 项（224 单元 + 4 + 6 + 5 + 1 + 2 + 138）；
+  16 个 feature 模块 **1791** 项断言通过；TTY 10、性能 4、artifact 7；三 OS CI 全绿。
+- 证据与验收报告：`docs/testing/evidence/2026-12-22/` 与
+  [`docs/testing/reports/2026-12-22-4.1.0-feedback.md`](docs/testing/reports/2026-12-22-4.1.0-feedback.md)。
+
 ## 4.0.0（2026-12-22）
 
 ### 架构与共享基础

@@ -1,0 +1,61 @@
+ok   search 1440: folder name result ranks first — {"kind":"folder","match":"folder","href":"/needle-folder/","name":"needle-folder/","dir":"","marks":["needle"]}
+ok   search 1440: basename result ranks second before content — {"kind":"doc","match":"name","href":"/needle-notes.md","name":"needle-notes.md","dir":"","marks":["needle"]}
+ok   search 1440: remaining results are content hits — ["content","content","content"]
+ok   search 1440: complete scan shows exact file/folder/result totals — ["8 个文件","1 个文件夹","11 条结果"]
+ok   search 1440: folder/basename/path-segment/snippet marks present — {"folder":["needle"],"basename":["needle"],"dir":["needle"],"snippet":["needle","Needle","needle"],"iconMarks":0,"badgeMarks":0,"nestedMarks":0}
+ok   search 1440: highlight never touches icons/badges or nests marks — {"iconMarks":0,"badgeMarks":0,"nestedMarks":0}
+ok   search 1440: no horizontal overflow — scrollWidth=1440
+ok   search 390: header stays left aligned with the form — {"overflow":true,"scrollWidth":390,"innerWidth":390,"leftDelta":0,"metaLabels":["8 个文件","1 个文件夹","11 条结果"],"markCount":12}
+ok   search 390: results and highlights still rendered — ["8 个文件","1 个文件夹","11 条结果"]
+ok   search batch 1440: continue-search area rendered
+ok   search batch 1440: first batch capped at 40 groups — 40
+ok   search batch 1440: partial stats say 已显示, not a total — ["已显示 40 个文件","已显示 40 条结果"]
+ok   search batch 1440: continue note copy + cursor link — {"note":"本批已扫描 45 个文件，还有更多文件尚未搜索。","label":"继续搜索","href":"/search?__mirador=search&q=batchneedle&cursor=10000047"}
+ok   search batch 1440: continue area stacks note above centered button — {"direction":"column","align":"center","noteAbove":true,"noteCenter":0,"buttonCenter":0}
+ok   search batch 1440: no horizontal overflow
+ok   search batch 1440: 继续搜索 appends the remaining batch
+ok   search batch 1440: totals become exact after append, button gone — ["45 个文件","50 条结果"]
+ok   search batch 1440: appended rows highlighted in filename and snippet — ["batchneedle-40.md","batchneedle-41.md","batchneedle-42.md","batchneedle-43.md","batchneedle-44.md"]
+ok   search batch 390: continue area stays stacked, centered, within width — {"groupCount":40,"noteAbove":true,"noteCenter":0,"buttonCenter":0,"label":"继续搜索","labelDisplay":"block","overflow":true,"scrollWidth":390,"innerWidth":390}
+ok   search 1440: per-file truncation shows 已显示 + 5+ 条结果, no exact total — {"metaLabels":["已显示 1 个文件","已显示 5 条结果"],"truncated":"1","exact":"0","more":false,"hitCount":5,"bodyHas5Plus":true,"groupTruncated":"1"}
+ok   format long.properties: formatted view rendered
+ok   format long.properties: stays 4 lines, no extra trailing line — {"lineCount":4,"gutterAnchors":4,"lastLine":"description = a long value that must stay on one line because wrapping it would change the property value tokens"}
+ok   format long.properties: .aspx URL comment and long URL stay unbroken on one line — {"commentLines":2,"hasAspxUrl":true,"hasLongUrl":true,"descriptionLength":112}
+ok   format long.properties: formatted text does not end with newline
+ok   format mixed.yaml: formatted view rendered
+ok   format mixed.yaml: single/double quotes and flow-style literals preserved — {"singleName":true,"doubleOwner":true,"normalizedQuote":false,"hostSingle":true,"searchDouble":true}
+ok   format mixed.yaml: block scalar and comment URL kept verbatim — {"blockScalar":true,"commentRaw":true}
+ok   format mixed.yaml: no extra trailing line, line numbers match — {"lineCount":9,"gutterAnchors":9,"lastLine":"  exactly as written"}
+ok   nested archive 1440: depth-limit notice shown at layer 2 — 当前已处于允许的最深嵌套层（2 层）：此目录中的压缩包按普通文件提供下载，不再展开。
+ok   nested archive 1440: breadcrumb marks nested.zip / inner.zip — [{"text":"root","href":"/","current":false},{"text":"nested.zip","href":"/nested.zip/","current":false},{"text":"inner.zip","href":"","current":true}]
+ok   nested archive 1440: docs folder row exposes nested folder zip download — {"kind":"dir","name":"docs","zip":true,"zipHref":"/nested.zip/inner.zip/docs/?download=zip","zipAria":"打包下载 docs"}
+ok   nested archive 1440: file rows never get folder-zip buttons — ["deep.zip","note.md","page.html","pic.png","style.css"]
+ok   nested archive 1440: no horizontal overflow — scrollWidth=1440
+ok   archive depth boundary: deep.zip is an ordinary inline zip — {"status":200,"type":"application/zip","disposition":null}
+ok   archive depth boundary: deeper dirs/entries are 404 — {"slash":404,"entry":404}
+ok   nested archive: folder zip prepare/token downloads docs.zip — {"prepare":200,"name":"docs.zip","status":200,"disposition":"attachment; filename=\"docs.zip\"; filename*=UTF-8''docs%2Ezip"}
+ok   nested archive note: breadcrumb chain is 站点 / nested.zip / inner.zip / note.md — [{"text":"root","href":"/"},{"text":"nested.zip","href":"/nested.zip/"},{"text":"inner.zip","href":"/nested.zip/inner.zip/"},{"text":"note.md","href":""}]
+ok   nested archive note: relative image still resolves inside inner.zip — /nested.zip/inner.zip/pic.png
+ok   nested archive docs dir: sub folder download button points at nested virtual folder — {"zipHref":"/nested.zip/inner.zip/docs/sub/?download=zip","zipAria":"打包下载 sub","crumbs":[{"text":"root","href":"/","current":false},{"text":"nested.zip","href":"/nested.zip/","current":false},{"text":"inner.zip","href":"/nested.zip/inner.zip/","current":false},{"text":"docs","href":"","current":true}],"overflow":true}
+ok   nested archive 390: depth notice + folder download button visible, no overflow — {"noticeText":"当前已处于允许的最深嵌套层（2 层）：此目录中的压缩包按普通文件提供下载，不再展开。","noticeVisible":true,"zipVisible":true,"zipBox":{"width":60,"height":40},"overflow":true,"scrollWidth":390,"innerWidth":390}
+ok   settings: link opens the dedicated settings origin
+ok   settings: main port fell back to the actual bound port — {"occupiedPort":65438,"runningPort":"65439","portState":"65439由 65438 自动回退"}
+ok   settings: runtime card shows actual HTML/settings auto ports — {"htmlPort":"65440","settingsPort":"65441","settingsUrl":"http://127.0.0.1:65441"}
+ok   settings: runtime root and editable root field both show the running root — {"runningRoot":"/private/tmp/qa410-WM9r0w/a","rootInputValue":"/private/tmp/qa410-WM9r0w/a","readonly":false}
+ok   settings: root field accepts the new root path — /private/tmp/qa410-WM9r0w/b
+ok   settings: save opens the confirmation dialog
+ok   settings: confirmation dialog lists the root change — {"title":"确认保存设置","confirmLabel":"确认保存","hasRoot":true,"hasNewRoot":true}
+ok   settings: save-only reloads with the saved root in the form
+ok   settings: save-only keeps current running root and shows saved pending root — {"runningRoot":"/private/tmp/qa410-WM9r0w/a","savedRoot":"/private/tmp/qa410-WM9r0w/b","pendingSummary":"已保存待重启：根目录。重启前当前实例仍按“当前运行”提供服务。"}
+ok   settings: save-only does not switch the served root before restart — {"rootA":200,"rootB":404}
+ok   settings: profile settings.toml persists the edited root — toml has root=true
+ok   settings 390: pending root state visible, no horizontal overflow — {"overflow":true,"scrollWidth":390,"innerWidth":390,"runningRoot":"/private/tmp/qa410-WM9r0w/a","savedRoot":"/private/tmp/qa410-WM9r0w/b"}
+ok   instances non-TTY: 7-column TSV with full values — {"header":"运行码\t类型\t配置标识\t根目录\t主地址\t设置页地址\t配置目录","fields":7}
+ok   instances --json: full root, not-started state and next-step command — {"settings_started":false,"settings_link_command":"mirador settings-link ua5an37p"}
+ok   instances TTY 60: narrow summary layout, truncation, next step within width — maxWidth=60
+ok   instances TTY 120: aligned table header, truncation and next step within width — maxWidth=120
+ok   instances TTY 300: wide table keeps the full long root and next step — {"width":212}
+ok   instances --json: settings-started instance exposes origin and link command — {"settings_started":true,"settings_origin":"http://127.0.0.1:65441"}
+ok   instances TTY: settings-started row shows the actual settings origin — {"settingsUrl":"http://127.0.0.1:65441"}
+
+PASS=59 FAIL=0
