@@ -4475,16 +4475,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn archive_directories_have_no_folder_zip() {
-        let dir = archive_fixture();
-        let app = app(state(dir.path(), false, 0, 0));
-        let (status, _, body) = call(app, Method::GET, "/sample.zip/").await;
-        assert_eq!(status, StatusCode::OK);
-        let html = String::from_utf8(body).unwrap();
-        assert!(!html.contains("data-zip"), "{html}");
-    }
-
-    #[tokio::test]
     async fn archive_virtual_paths_and_formats() {
         let dir = archive_fixture();
         let app = app(state(dir.path(), false, 0, 0));
@@ -6108,19 +6098,6 @@ mod tests {
                 )
                 .is_none()
         );
-    }
-
-    #[tokio::test]
-    async fn archive_nested_directories_have_no_folder_zip() {
-        let dir = archive_fixture();
-        let app = app(state(dir.path(), false, 0, 0));
-        for uri in ["/sample.zip/", "/sample.zip/docs/"] {
-            let (status, _, body) = call(app.clone(), Method::GET, uri).await;
-            assert_eq!(status, StatusCode::OK);
-            let html = String::from_utf8(body).unwrap();
-            assert!(!html.contains("data-zip"), "{uri}: {html}");
-            assert!(!html.contains("download=zip"), "{uri}: {html}");
-        }
     }
 
     #[test]

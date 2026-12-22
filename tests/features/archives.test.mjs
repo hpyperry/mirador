@@ -28,6 +28,130 @@ export default async function run(check) {
     check.includes('high-dict xz rejected', highDict.text, '无法预览');
     const nested = await fetchText(`${server.url}/sample.zip/inner.zip`);
     check.eq('nested zip treated as regular file', nested.status, 200);
+
+    // #201: link/device/FIFO entries are skipped and counted instead of
+    // rejecting the whole archive or being materialized in the cache.
+    for (const [name, notice, skippedPaths] of [
+      [
+        'links.tar.gz',
+        '已跳过 5 个不支持的链接或设备条目（软链接 1、硬链接 1、设备/FIFO 3）',
+        ['link-sym', 'link-hard', 'pipe', 'dev-null', 'block-dev'],
+      ],
+      [
+        'links.zip',
+        '已跳过 4 个不支持的链接或设备条目（软链接 1、设备/FIFO 3）',
+        ['link-sym', 'pipe', 'dev-null', 'block-dev'],
+      ],
+      [
+        'links.7z',
+        '已跳过 2 个不支持的链接或设备条目（软链接 1、设备/FIFO 1）',
+        ['leak', 'pipe'],
+      ],
+    ]) {
+      const rootPage = await fetchText(`${server.url}/${name}/`);
+      check.eq(`${name} with links/devices still previews`, rootPage.status, 200);
+      check.includes(`${name} shows skipped-entry notice`, rootPage.text, notice);
+      check.includes(`${name} notice uses archive-notice`, rootPage.text, 'class="archive-notice"');
+      check.includes(
+        `${name} keeps normal directory row`,
+        rootPage.text,
+        `href="/${name}/docs/"`,
+      );
+      const ok = await fetchText(`${server.url}/${name}/docs/ok.md`);
+      check.eq(`${name} normal entry readable`, ok.status, 200);
+      check.includes(`${name} normal entry rendered`, ok.text, 'Safe entry');
+      const note = await fetchText(`${server.url}/${name}/docs/note.txt`);
+      check.eq(`${name} normal text entry readable`, note.status, 200);
+      for (const skipped of skippedPaths) {
+        const res = await fetchText(`${server.url}/${name}/${skipped}`);
+        check.eq(`${name} ${skipped} not extracted`, res.status, 404);
+      }
+    }
+    const nestedNotice = await fetchText(`${server.url}/links.tar.gz/docs/`);
+    check.includes(
+      'archive nested directory repeats skipped-entry notice',
+      nestedNotice.text,
+      '已跳过 5 个不支持的链接或设备条目',
+    );
+    const cleanArchive = await fetchText(`${server.url}/sample.zip/`);
+    check.excludes('clean archive has no skipped-entry notice', cleanArchive.text, 'archive-notice');
+
+    // #202: virtual archive folders expose the same prepare/token folder zip
+    // flow as real directories.
+    const foldersRoot = await fetchText(`${server.url}/folders.zip/`);
+    check.eq('archive folder root status', foldersRoot.status, 200);
+    check.includes(
+      'archive folder row has zip href',
+      foldersRoot.text,
+      'href="/folders.zip/docs/?download=zip"',
+    );
+    check.includes('archive folder row keeps data-zip', foldersRoot.text, 'data-zip="1"');
+    check.includes('archive folder row has zip label', foldersRoot.text, 'aria-label="打包下载 docs"');
+    check.includes('archive folder page keeps zip overlay', foldersRoot.text, 'id="zip-overlay"');
+    const foldersNestedPage = await fetchText(`${server.url}/folders.zip/docs/`);
+    check.includes(
+      'archive nested folder row has zip href',
+      foldersNestedPage.text,
+      'href="/folders.zip/docs/sub/?download=zip"',
+    );
+    const folderZip = await fetch(`${server.url}/folders.zip/docs/?download=zip`);
+    check.eq('archive folder zip status', folderZip.status, 200);
+    check.includes(
+      'archive folder zip content type',
+      folderZip.headers.get('content-type') || '',
+      'application/zip',
+    );
+    check.includes(
+      'archive folder zip filename',
+      folderZip.headers.get('content-disposition') || '',
+      'docs.zip',
+    );
+    const folderZipBytes = Buffer.from(await folderZip.arrayBuffer());
+    check.eq('archive folder zip magic', folderZipBytes.subarray(0, 2).toString('latin1'), 'PK');
+    for (const entry of ['docs/a.md', 'docs/pic.png', 'docs/sub/b.md']) {
+      check.eq(
+        `archive folder zip contains ${entry}`,
+        folderZipBytes.includes(Buffer.from(entry)),
+        true,
+      );
+    }
+    const nestedFolderZip = await fetch(`${server.url}/folders.zip/docs/sub/?download=zip`);
+    check.eq('archive nested folder zip status', nestedFolderZip.status, 200);
+    check.includes(
+      'archive nested folder zip filename',
+      nestedFolderZip.headers.get('content-disposition') || '',
+      'sub.zip',
+    );
+    const nestedFolderBytes = Buffer.from(await nestedFolderZip.arrayBuffer());
+    check.eq(
+      'archive nested folder zip contains sub/b.md',
+      nestedFolderBytes.includes(Buffer.from('sub/b.md')),
+      true,
+    );
+    const prepared = await fetchText(`${server.url}/folders.zip/docs/?download=zip&prepare=1`);
+    check.eq('archive folder zip prepare status', prepared.status, 200);
+    const preparedJson = JSON.parse(prepared.text);
+    check.eq('archive folder zip prepare name', preparedJson.name, 'docs.zip');
+    const archiveToken = encodeURIComponent(preparedJson.token);
+    const wrongFolder = await fetch(
+      `${server.url}/folders.zip/?download=zip&token=${archiveToken}`,
+      { redirect: 'manual' },
+    );
+    check.eq('archive folder zip token bound to virtual folder', wrongFolder.status, 410);
+    const tokenDownload = await fetch(
+      `${server.url}/folders.zip/docs/?download=zip&token=${archiveToken}`,
+    );
+    check.eq('archive folder zip token download status', tokenDownload.status, 200);
+    check.eq(
+      'archive folder zip token download magic',
+      Buffer.from(await tokenDownload.arrayBuffer()).subarray(0, 2).toString('latin1'),
+      'PK',
+    );
+    const reused = await fetch(
+      `${server.url}/folders.zip/docs/?download=zip&token=${archiveToken}`,
+    );
+    check.eq('archive folder zip token single use', reused.status, 410);
+
     await page.goto(`${server.url}/sample.zip/`);
     check.includes('archive page shows breadcrumb', await page.html(), 'sample.zip');
     // #188: archive virtual directories are not real search scopes. The topbar
@@ -63,6 +187,59 @@ export default async function run(check) {
       const form = document.querySelector('.search-page-form');
       return !!form && !form.querySelector('input[name="dir"]') && Array.from(document.querySelectorAll('.result-head')).some((a) => a.getAttribute('href') === '/docs/a.md');
     })()`, 3000), true);
+
+    // #202 browser flow: archive virtual folder rows use the shared dirzip
+    // overlay/prepare/token island, exactly like real folder rows.
+    await page.goto(`${server.url}/folders.zip/docs/`);
+    check.eq('archive folder row exposes zip island wiring', await page.evaluate(`(() => {
+      const link = document.querySelector('a[data-zip]');
+      const overlay = document.getElementById('zip-overlay');
+      return !!link && link.getAttribute('href') === '/folders.zip/docs/sub/?download=zip' &&
+        !!overlay && overlay.hidden === true;
+    })()`), true);
+    await page.evaluate(`(() => {
+      window.__archiveZip = {};
+      window.fetch = (url) => {
+        window.__archiveZip.prepare = String(url);
+        return Promise.resolve({ ok: true, json: async () => ({ token: 'archive-tok' }) });
+      };
+      HTMLAnchorElement.prototype.click = function () {
+        window.__archiveZip.anchor = this.href;
+      };
+      document.querySelector('a[data-zip]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    })()`);
+    check.eq('archive folder zip click requests prepare for virtual folder', await page.waitFor(`window.__archiveZip?.prepare?.includes('/folders.zip/docs/sub/?download=zip&prepare=1') === true`, 3000), true);
+    check.eq('archive folder zip click appends one-time token', await page.waitFor(`window.__archiveZip?.anchor?.includes('/folders.zip/docs/sub/?download=zip&token=archive-tok') === true`, 3000), true);
+    check.eq('archive folder zip overlay hidden after prepare', await page.evaluate(`document.getElementById('zip-overlay').hidden`), true);
+
+    // #202 trust/safe boundaries on a separate untrusted server and safe mode.
+    const untrusted = await startServer({ root: join(FIXTURES, 'archives/root'), mode: 'untrusted' });
+    try {
+      const untrustedRoot = await fetchText(`${untrusted.url}/folders.zip/`);
+      check.eq('untrusted archive root still previews', untrustedRoot.status, 200);
+      check.excludes('untrusted archive has no folder zip link', untrustedRoot.text, 'download=zip');
+      check.excludes('untrusted archive has no data-zip', untrustedRoot.text, 'data-zip');
+      check.excludes('untrusted archive has no zip overlay', untrustedRoot.text, 'id="zip-overlay"');
+      const untrustedZip = await fetch(`${untrusted.url}/folders.zip/docs/?download=zip`, { redirect: 'manual' });
+      check.eq('untrusted archive folder zip forbidden', untrustedZip.status, 403);
+      const untrustedPrepare = await fetch(`${untrusted.url}/folders.zip/docs/?download=zip&prepare=1`);
+      check.eq('untrusted archive folder zip prepare forbidden', untrustedPrepare.status, 403);
+    } finally {
+      await untrusted.stop();
+    }
+    const safe = await startServer({
+      root: join(FIXTURES, 'archives/root'),
+      mode: 'trusted',
+      extraArgs: ['--safe'],
+    });
+    try {
+      const safeRoot = await fetch(`${safe.url}/folders.zip/`, { redirect: 'manual' });
+      check.eq('safe archive stays hidden', safeRoot.status, 404);
+      const safeZip = await fetch(`${safe.url}/folders.zip/docs/?download=zip`, { redirect: 'manual' });
+      check.eq('safe archive folder zip stays hidden', safeZip.status, 404);
+    } finally {
+      await safe.stop();
+    }
     await page.close();
   } finally {
     await browser.close();

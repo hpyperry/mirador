@@ -241,9 +241,12 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     自然归档扩展名）、tar 家族（`.tar`/`.tar.gz`/`.tar.bz2`/`.tar.xz`）与 `.7z`；
     `.tar.zst`/RAR/单文件压缩流/Office 容器不在范围，按普通文件下载。压缩包检测发生
     在预览处理之前；包内条目遵循 `--max-preview` 轻量源码规则（Markdown 直接轻量源码、HTML 正常渲染/源码轻量）。
+    压缩包虚拟目录与真实目录一样支持文件夹行打包下载（`?download=zip`/`prepare=1`/token，仅
+    `trusted && !safe`），从已解压缓存子树打包。
 16. **压缩包解压缓存**：进程私有 0700 临时根；按 (路径, mtime, size) 复用；
     包 200 MB / 解压 1 GB / 2 万条 / 单条 100 MB；拒绝加密、多卷、绝对路径、
-    `..`、软链/硬链/设备、重复路径。新增格式沿用同一上限；`.tar.xz` 必须用
+    `..`、重复路径；软链接、硬链接、字符/块设备、FIFO 等不支持的条目安全跳过并统计
+    提示，不拒整包、绝不写出/跟随（7z 按 Unix `st_mode` 属性识别后跳过）。新增格式沿用同一上限；`.tar.xz` 必须用
     `XzReader::new_mem_limit` 限制 128 MiB 解码器内存，不要为 `.tar.zst` 引入第二套
     zstd 解码器。`--safe` 下压缩包不可见。不要恢复“把临时目录直接暴露成站点路径”
     或“每次请求重新解压”。
@@ -405,8 +408,11 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
   顶部 sticky 栏；操作顺序是「搜索 复制 下载 其余」。搜索页仍用 `PageHead`，
   错误/信任页用专用面板。不要恢复内容区页头岛、把面包屑塞回主岛，或把操作塞回
   顶栏；窄屏先收「更多」再隐藏信息。Markdown 正文的 H1 仍是文档标题。
-- **文件夹打包下载**：只在可信根且非 `--safe` 时显示；临时 zip 放系统临时目录，
-  下载结束/中断后删除，token 绑定目录、单次、10 分钟过期；跳过软链接。
+- **文件夹打包下载**：只在可信根且非 `--safe` 时显示；真实目录与压缩包虚拟目录共用同一
+  `data-zip` / `?download=zip` / `prepare` / token / `dirzip` 遮罩流程。压缩包虚拟目录从已解压
+  缓存子树打包（前缀/下载名取虚拟目录名，token 绑定虚拟路径、不能跨目录或真实目录使用），
+  真实目录从磁盘打包。临时 zip 放系统临时目录，下载结束/中断后删除，token 单次、10 分钟
+  过期、总限额 256 MB；跳过软链接（解压阶段已不产生链接条目）。
 - **目录页**：列表限宽 1100px 居中，目录行操作常驻、固定两槽位，超出收进「更多」；
   不要再渲染「目录」「项目数」文字。文件页铺满且首帧直接显示，不做整卡淡入。文件行带
   `data-file`；文件页面包屑保持普通目录 URL，点面包屑时用 `sessionStorage` 记录
@@ -463,6 +469,13 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 - **目录行固定列**：桌面是 `图标 / 名称 / 大小 / 修改时间 / 操作` 五列；HTML 的源码图标不能挤动大小/时间列。`list_dir` 的行模板必须保持五个 grid 子项（目录行用 `row-kind` 跨 3–4 列），≤720px 才隐藏大小/时间。
 - **压缩包路径**：URL 里的条目路径也要过 `safe_entry_path`；不要只依赖解压时的
   canonicalize，否则 `..` 会变成同一包内的别名 URL。
+- **压缩包链接/设备条目**：软链接、硬链接、字符/块设备、FIFO 安全跳过并计数提示
+  （`archive-notice`），不能恢复整包拒绝，也绝不能写进解压缓存或跟随；加密、穿越、重复仍
+  整包拒绝。7z 默认把特殊条目当普通文件写，所以必须按 `windows_attributes` 的 `0x8000`
+  标志 + Unix `st_mode` 类型位识别后跳过。
+- **空目录空态**：真正空与过滤后为空要区分（隐藏目录、`SKIP_DIRS`、safe 过滤、读取失败计数）；
+  非根提供“返回上一级”父目录链接，更深层另给“返回首页”，根目录不渲染自链；空态标题/说明/
+  操作不要复用错误页的红色 `.trust-icon`，用 `.empty-icon`。`.DS_Store` 不计入过滤计数。
 - **压缩包临时根**：macOS 的 `/var` 与 `/private/var` 会让 `starts_with` 误判；
   缓存里存 canonical 后的 root，再和条目 canonical 比较。
 - **大文件与 max-preview**：`--max-preview` 不再触发强制下载；Markdown 超限直接
