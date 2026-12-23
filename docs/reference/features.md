@@ -1,7 +1,7 @@
 # 功能矩阵
 
 **适用版本**：mirador（2026-12-19 由 mdview 更名；功能基线 v4.1.0）
-**最后核对**：2026-12-22
+**最后核对**：2026-12-23
 **产品定位**：单文件、离线、零外部请求的只读目录/工作区浏览服务器，Markdown
 是一等渲染能力。功能分类先列目录与文件服务，再列 Markdown 渲染。
 **用途**：后续需求、回归测试和 agent 验收都从这里取编号；新增功能追加编号，不重排旧编号。
@@ -19,8 +19,8 @@
 | F-01 | 单文件二进制 | CSS、highlight.js、岛屿前端全部内嵌；运行时无外部请求 | `cargo build --release`、`smoke-artifact.sh`、feature 测试外部请求检查 | ✅ 自动 |
 | F-02 | `--root` / 默认当前目录 | 根目录相对 URL 与路径夹紧正确 | CLI 单测、`tests/run-feature.mjs` | ✅ 自动 |
 | F-03 | `--host` / `--port` / `--port-tries` | 默认 `127.0.0.1:8000`（只监听本机），局域网访问需显式 `--host 0.0.0.0`；端口占用时按次数回退，日志与设置页显示启动时实际端口（设置页以实际值作为保存基线，主端口回退值保存时写入 profile） | CLI 单测、feature 测试端口回退 | ✅ 自动 |
-| F-04 | `--safe` | 只放行 `.md`/`.markdown`、图片与 HTML 源码；文本/其他文件 404 | feature 测试 safe server | ✅ 自动 |
-| F-05 | `--max-preview` | 超限不再强制下载：Markdown 直接显示轻量源码，HTML 正常渲染而源码页轻量，源码/文本输出全文但关闭语法高亮、缩略图、页内搜索与行锚点；图片与音视频不受上限约束仍按原字节内联与预览；`?download=1` 才强制下载；搜索跳过超限文件；`0` 表示不限制（ADR 0044） | feature 测试 max-preview、服务端单测；[复测文档](../../tests/fixtures/source/README.md) | ✅ 自动 |
+| F-04 | `--safe` | 只放行 `.md`/`.markdown`、图片与 HTML/XHTML 源码；文本/其他文件 404 | feature 测试 safe server | ✅ 自动 |
+| F-05 | `--max-preview` | 超限不再强制下载：Markdown 直接显示轻量源码，HTML/XHTML 正常渲染而源码页轻量，源码/文本输出全文但关闭语法高亮、缩略图、页内搜索与行锚点；图片与音视频不受上限约束仍按原字节内联与预览；`?download=1` 才强制下载；搜索跳过超限文件；`0` 表示不限制（ADR 0044） | feature 测试 max-preview、服务端单测；[复测文档](../../tests/fixtures/source/README.md) | ✅ 自动 |
 | F-06 | `--no-search` | 关闭带 `__mirador=search` 的搜索页与搜索入口；不带标记的 `/search` 仍是文件路径；岛清单省略 `search` | feature 测试 no-search | ✅ 自动 |
 | F-07 | `--trust` / `--untrusted` | 本次运行强制信任状态，不写配置 | `trust-tty.sh`、Trust 单测 | ✅ 自动 |
 | F-08 | `--security-level` | 0–3 档 CSP；配置持久化；`script-src` 只用 nonce | CSP 单测、TTY/配置往返 | ✅ 自动 |
@@ -29,7 +29,7 @@
 
 | ID | 功能 | 验收要点 | 测试映射 | 状态 |
 |---|---|---|---|---|
-| F-09 | 目录索引 | 统一列表，目录在前；名称/大小/mtime/操作固定列，HTML 源码入口不改变列宽；无分组标题；文件预览的面包屑保持普通目录 URL（不写文件名）；点面包屑时用 `sessionStorage` 记录来源文件，返回目录时滚动到该文件并短暂高亮 | feature 测试、视觉；[复测文档](../../tests/fixtures/directory/README.md) | ✅ 自动 |
+| F-09 | 目录索引 | 统一列表，目录在前；名称/大小/mtime/操作固定列，HTML/XHTML 源码入口不改变列宽；无分组标题；文件预览的面包屑保持普通目录 URL（不写文件名）；点面包屑时用 `sessionStorage` 记录来源文件，返回目录时滚动到该文件并短暂高亮 | feature 测试、视觉；[复测文档](../../tests/fixtures/directory/README.md) | ✅ 自动 |
 | F-10 | 目录 301、文件尾斜杠与 URL 编码 | 目录缺尾斜杠 301；文件带尾斜杠（字面 `/` 或 `%2f`）404；空格/CJK 目录只编码一次；目录不自动寻找 `index.html`/`index.htm` | 服务端单测、feature 测试 301/编码/尾斜杠断言 | ✅ 自动 |
 | F-11 | 面包屑 | 根目录、子目录、文档、源码、搜索页有完整路径；错误页/Trust 页目前没有面包屑 | feature 测试 | ◐ 部分 |
 | F-12 | 文件下载 | `Content-Disposition`、原始字节、Markdown 类型 | feature 测试下载、artifact 冒烟 | ✅ 自动 |
@@ -74,7 +74,7 @@
 | F-109 | Markdown 源码高亮与长行边界 | Markdown 源码按行调用 highlight.js，强调不会跨行配对；`**加粗**` 按行识别；源码内容区在缩略图左侧结束（留 8px），超长行在源码区内部横向滚动，不画到缩略图下面 | feature 测试；[复测文档](../../tests/fixtures/source/README.md) | ✅ 自动 |
 | F-110 | 单列正文宽度与宽表格 | <1280px 单列时正文铺满主岛，左右留白对称；宽表格在正文列内横向滚动，窄屏不被主岛裁切；≥1280px 仍居中并限制最大 1200px 阅读行 | feature 测试；[复测文档](../../tests/fixtures/layout/README.md) | ✅ 自动 |
 | F-111 | 主岛自定义滚动条 | JS 挂载时隐藏原生滚动条，在 `.content-card` 右边缘内侧绘制 10px 轨道（滑块距岛右缘 12px，落在圆角内）；PC 与窄屏统一使用固定外壳：`html/body` 不滚动，`.content-card` 内部滚动并设置 `overscroll-behavior-y: none` 去掉页面弹性回弹；文档页从 sticky 页头下方开始，目录/搜索/短文件页从主岛顶部内侧 8px 开始（避开圆角），默认隐藏，悬停/滚动时显示，支持拖动与滚轮，回顶按钮与轨道保持 12px 空隙；源码页桌面端由 minimap 岛管理同款轨道，窄屏由 `scrollbar` 岛接管；no-JS 回退原生滚动条 | feature 测试；[复测文档](../../tests/fixtures/layout/README.md) | ✅ 自动 |
-| F-35 | 源码页操作 | 主岛功能区提供搜索、复制；Markdown/HTML 源码页有“预览”；回到顶部与缝隙面包屑；不提供独立下载按钮（轻量源码模式保留复制与下载） | feature 测试、视觉 | ✅ 自动 |
+| F-35 | 源码页操作 | 主岛功能区提供搜索、复制；Markdown/HTML/XHTML 源码页有“预览”；回到顶部与缝隙面包屑；不提供独立下载按钮（轻量源码模式保留复制与下载） | feature 测试、视觉 | ✅ 自动 |
 
 ## E. 搜索
 
@@ -118,7 +118,7 @@
 | F-58 | Trust 拦截面 | 未信任目录一次性令牌，60 秒、路径绑定、消费一次；raw/download 绕过 | `trust-tty.sh`、feature 测试 Trust | ✅ 自动 |
 | F-59 | CSP 四档 | Strict 默认；nonce-only `script-src`；`frame/base/object 'none'`（HTML 预览页仅放宽 `frame-src 'self'`）；`form-action 'self'` | 服务端 CSP 单测、feature 测试 | ✅ 自动 |
 | F-60 | 路径安全 | NUL/反斜杠拒绝；canonicalize 后夹紧；symlink 逃逸 403；FIFO 不阻塞 | feature 测试文件系统边界 | ✅ 自动 |
-| F-61 | safe 模式 | 只服务 `.md`/`.markdown`、图片与 HTML 源码；压缩包/文本 404；搜索也只覆盖放行类型 | feature 测试 safe server | ✅ 自动 |
+| F-61 | safe 模式 | 只服务 `.md`/`.markdown`、图片与 HTML/XHTML 源码；压缩包/文本 404；搜索也只覆盖放行类型 | feature 测试 safe server | ✅ 自动 |
 | F-62 | 安全响应头 | `X-Content-Type-Options: nosniff`；无外部资源请求 | feature 测试 | ✅ 自动 |
 | F-63 | 裸 HTML 信任边界 | raw HTML 透传但不执行未授权脚本 | `render_compat`、CSP 检查 | ✅ 自动 |
 
@@ -148,11 +148,11 @@
 
 | ID | 功能 | 验收要点 | 测试映射 | 状态 |
 |---|---|---|---|---|
-| F-75 | HTML 文件 Trust 门控 | trusted 根：原文顶层 `text/html`，无外壳/沙箱，脚本/localStorage/同源 fetch/下载正常；untrusted 根：302 到 HTML 第二 origin；`?raw=1` 主 origin 源码；`--safe` 只给源码 | 服务端单测、feature 测试；[复测文档](../../tests/fixtures/html/README.md) | ✅ 自动 |
-| F-76 | HTML 子资源 MIME | 相对 CSS/JS/JSON 按 `Sec-Fetch-Dest`/`Accept` 返回真实 MIME；无 `Sec-Fetch-*` 的旧客户端用 `Accept: */*` + 子资源扩展名兜底；非 HTML 文本 charset 用检测值，HTML 保持无 charset；直接导航仍是源码页；第二 origin 按扩展名返回真实 MIME | 服务端单测、feature 测试；[复测文档](../../tests/fixtures/html/README.md) | ✅ 自动 |
-| F-77 | HTML 第二 origin 隔离 | 仅 untrusted 根且非 `--safe`；不同端口是不同 origin；module/sessionStorage/Service Worker/同源 fetch 正常；不暴露 mirador 导航/搜索/资产；目录 404；SVG 仍 sandbox | feature 测试；[复测文档](../../tests/fixtures/html/README.md) | ✅ 自动 |
+| F-75 | HTML 文件 Trust 门控 | `.html`/`.htm`（`text/html`）与 `.xhtml`/`.xht`（`application/xhtml+xml`）同规则：trusted 根原文顶层返回，无外壳/沙箱，脚本/localStorage/同源 fetch/下载正常；untrusted 根：302 到 HTML 第二 origin；`?raw=1` 主 origin 源码；`--safe` 只给源码；`.mf` 仍只走源码页（F-135） | 服务端单测、feature 测试；[复测文档](../../tests/fixtures/html/README.md) | ✅ 自动 |
+| F-76 | HTML 子资源 MIME | 相对 CSS/JS/JSON 按 `Sec-Fetch-Dest`/`Accept` 返回真实 MIME；无 `Sec-Fetch-*` 的旧客户端用 `Accept: */*` + 子资源扩展名兜底；非 HTML 文本 charset 用检测值，HTML/XHTML 保持无 charset；直接导航仍是源码页；第二 origin 按扩展名返回真实 MIME（`.xhtml`/`.xht` 为 `application/xhtml+xml`） | 服务端单测、feature 测试；[复测文档](../../tests/fixtures/html/README.md) | ✅ 自动 |
+| F-77 | HTML 第二 origin 隔离 | 仅 untrusted 根且非 `--safe`；不同端口是不同 origin；module/sessionStorage/Service Worker/同源 fetch 正常；不暴露 mirador 导航/搜索/资产；目录 404；SVG 仍 sandbox；`.xhtml`/`.xht` 与 `.html` 同走第二 origin 且保留 XHTML MIME | feature 测试；[复测文档](../../tests/fixtures/html/README.md) | ✅ 自动 |
 | F-78 | SVG 直开 sandbox | `CSP: sandbox`；`<script>` 不执行；`<img>` 内嵌不受影响 | 服务端单测、feature 测试 | ✅ 自动 |
-| F-79 | HTML 搜索/目录入口 | 搜索正文行到 `?raw=1#L<n>`；目录行有源码入口 | 服务端单测、feature 测试 | ✅ 自动 |
+| F-79 | HTML 搜索/目录入口 | 搜索正文行到 `?raw=1#L<n>`；目录行有源码入口；`.xhtml`/`.xht` 同规则 | 服务端单测、feature 测试 | ✅ 自动 |
 | F-80 | 触屏下载可见性 | `@media (hover: none)` 下目录行动作常显 | CSS/视觉 | ◐ 部分 |
 | F-81 | 压缩包虚拟路径 | `/a.zip/docs/x.md`；真实目录优先；第一个压缩包段是最外层（第 1 层），按需逐层进入嵌套包（`/outer.zip/inner.zip/docs/x.md`，默认最多 2 层，见 F-133）；ZIP/tar 家族/7z 统一 | 服务端单测、feature 测试；[复测文档](../../tests/fixtures/archives/README.md) | ✅ 自动 |
 | F-82 | 压缩包解压缓存 | 0700 临时根、单飞、mtime/size 失效、LRU 清理；驱逐跳过仍被请求持有的条目，命中先校验解压根目录，失效则重解压；锁中毒可恢复 | 单测 | ✅ 自动 |
@@ -161,7 +161,7 @@
 | F-85 | 压缩包导航/搜索边界 | 导航只显示包文件；搜索不扫包内；`--safe` 不可见 | feature 测试 | ✅ 自动 |
 | F-131 | 压缩包虚拟目录打包下载 | 压缩包内目录列表的文件夹行与真实目录一致显示打包下载（`data-zip`、`?download=zip`、dirzip 统一 loading/prepare/token）；仅 `trusted && !safe` 显示与可访问，safe 下压缩包不可见、untrusted 返回 403；从已解压缓存子树安全打包，前缀/下载文件名与目录名一致（嵌套目录 `sub/` 与 `sub.zip`），token 绑定虚拟目录、一次性、复用现有 TTL 与 256 MB 限额，路径校验拒绝 `..` 越界与跨目录 token；真实目录打包下载不变，压缩包单文件下载不受影响，`?download=1` 仍是原压缩包下载；嵌套目录同样支持（token 绑定嵌套虚拟目录，如 `/outer.zip/inner.zip/docs`） | 服务端单测、feature 测试、浏览器；[复测文档](../../tests/fixtures/archives/README.md) | ✅ 自动 |
 | F-132 | 资源限制配置（CLI + 设置页） | 用户可调资源/行为上限接入同一份 effective 配置：压缩包 `--archive-max-bytes`（默认 200M）/`--archive-max-extracted-bytes`（1G）/`--archive-max-entries`（20000）/`--archive-max-entry-bytes`（100M）/`--archive-cache-bytes`（4G）；搜索 `--search-scan-files`（2000）/`--search-scan-time-ms`（1200）/`--search-max-groups`（40）/`--search-max-hits`（200）/`--search-hits-per-file`（5）；文件夹打包 `--folder-zip-max-bytes`（256M）；格式化 `--format-max-upload-bytes`（256M）/`--format-max-output-bytes`（32M）/`--format-max-concurrency`（2，1–16）。默认值与历史常量一致；CLI 显式覆盖 Profile、设置页显示“命令行覆盖 · 原配置值/默认值”标记与“资源限制”折叠分组；设置页大小字段为数值 + B/K/M/G 单位控件，正整数/大小输入级与失焦校验、保存前整体校验、二次确认按分组汇总（含资源限制）；保存写 `settings.toml` 并清除覆盖，保存并重启后压缩包上限、搜索分批上限、文件夹 zip 上限与格式化输出/并发上限实际生效；命令行或设置页的 0/非法值均被明确拒绝且不能写入 Profile，0 不表示不限制（仅保留 `--max-preview`/`--export-max-*` 的 0=不限制语义）；搜索与格式化另有硬性防误配边界；缓存陈旧年龄 24h、zip token TTL 600s/8 个、打开令牌 60s/1024 个、TLS 握手超时/并发与 xz/7z 128MiB 内存等内部安全值保持固定并写入手册；不实现 `archive-max-depth`（见 #208）；默认值、现有 `--max-preview`/`--export-max-*` 语义不变 | Rust 单测、feature 测试（limits/settings/search/archives/source/plugins/export）；[复测文档](../../tests/fixtures/limits/README.md) | ✅ 自动 |
-| F-133 | 嵌套压缩包与 `archive-max-depth` | `/outer.zip/inner.zip/...` 按路径段逐层进入，最外层算第 1 层；`--archive-max-depth` / 设置页 `archive_max_depth` 默认 2、可配 1–5；只在请求到该层时解压，不自动递归；到上限的压缩包按普通文件内联（`application/zip`）并可 `?download=1` 下载，目录页提示“最深嵌套层（N 层）”，`/…/deep.zip/` 与更深路径 404；嵌套内 Markdown 相对链接/图片、HTML（trusted 原文 / untrusted 第二 origin）、媒体、单文件下载、目录与文件夹打包下载、面包屑（含各层虚拟根链接与 `../` 回链）均复用既有管线；每层独立套用 200 MB/1 GB/2 万条/100 MB 预算与加密/穿越/重复/链接跳过规则；嵌套缓存按解压后路径+mtime+size 复用并计入 LRU，祖先树在请求期间保持存活；目录页在极限层提示，`--safe` 下整条链路 404；嵌套路径 `..` 400 | 服务端单测、feature 测试、浏览器；[复测文档](../../tests/fixtures/archives/README.md) | ✅ 自动 |
+| F-133 | 嵌套压缩包与 `archive-max-depth` | `/outer.zip/inner.zip/...` 按路径段逐层进入，最外层算第 1 层；`--archive-max-depth` / 设置页 `archive_max_depth` 默认 2、可配 1–5；只在请求到该层时解压，不自动递归；到上限的压缩包按普通文件内联（`application/zip`）并可 `?download=1` 下载，目录页提示“最深嵌套层（N 层）”，`/…/deep.zip/` 与更深路径 404；嵌套内 Markdown 相对链接/图片、HTML/XHTML（trusted 原文 / untrusted 第二 origin）、媒体、单文件下载、目录与文件夹打包下载、面包屑（含各层虚拟根链接与 `../` 回链）均复用既有管线；每层独立套用 200 MB/1 GB/2 万条/100 MB 预算与加密/穿越/重复/链接跳过规则；嵌套缓存按解压后路径+mtime+size 复用并计入 LRU，祖先树在请求期间保持存活；目录页在极限层提示，`--safe` 下整条链路 404；嵌套路径 `..` 400 | 服务端单测、feature 测试、浏览器；[复测文档](../../tests/fixtures/archives/README.md) | ✅ 自动 |
 | F-86 | 导航容错 | 初始树与 `dir` 响应都跳过读不了的目录/条目并标 `partial: true`，导航浮岛显示提示；被请求目录本身不可读 500；根目录不可读 500 | 服务端单测 | ✅ 自动 |
 | F-96 | HTML 第二 origin 端口/回退 | 默认实际主端口 + 1，冲突时最多 10 个候选端口；`--html-port` 覆盖；全部占用时回退源码页并提示；压缩包内 HTML 同走第二 origin | 服务端单测、feature 测试；[复测文档](../../tests/fixtures/html/README.md) | ✅ 自动 |
 
@@ -176,8 +176,8 @@
 
 | ID | 功能 | 验收要点 | 测试映射 | 状态 |
 |---|---|---|---|---|
-| F-89 | 编码检测与 UTF-8 预览 | BOM → UTF-8 校验 → UTF-16 启发式 → chardetng；GBK/Shift_JIS/UTF-16 BOM 正确预览；Markdown 页头/源码页显示编码、BOM 与“有替换”；搜索使用同一解码；UTF-32 按二进制下载；HTML 原文不转码 | 单测、feature 测试 | ✅ 自动 |
-| F-90 | 编码感知下载/raw charset | 非 HTML 文本保留原始字节，`Content-Type` charset 用检测值；HTML 响应保持 `text/html` 无 charset；流式检测只读前 64 KiB | 服务端单测、feature 测试 | ✅ 自动 |
+| F-89 | 编码检测与 UTF-8 预览 | BOM → UTF-8 校验 → UTF-16 启发式 → chardetng；GBK/Shift_JIS/UTF-16 BOM 正确预览；Markdown 页头/源码页显示编码、BOM 与“有替换”；搜索使用同一解码；UTF-32 按二进制下载；HTML/XHTML 原文不转码 | 单测、feature 测试 | ✅ 自动 |
+| F-90 | 编码感知下载/raw charset | 非 HTML 文本保留原始字节，`Content-Type` charset 用检测值；HTML/XHTML 响应保持 `text/html` / `application/xhtml+xml` 无 charset；流式检测只读前 64 KiB | 服务端单测、feature 测试 | ✅ 自动 |
 
 ## M. 导航分层预载
 
@@ -189,7 +189,7 @@
 
 | ID | 功能 | 验收要点 | 测试映射 | 状态 |
 |---|---|---|---|---|
-| F-92 | 压缩包格式扩展 | tar 家族：`.tar`、`.tar.gz`/`.tgz`、`.tar.bz2`/`.tbz2`/`.tbz`、`.tar.xz`/`.txz`；ZIP 容器：`.jar`/`.war`/`.ear`/`.apk`/`.aar`/`.whl`/`.nupkg`/`.vsix`/`.xpi`/`.ipa`/`.aab`/`.epub`/`.cbz`/`.kmz`；包内 `.xhtml`/`.xht`/`.mf` 走源码页；tar 标签归一、ZIP 容器用扩展名标签；纯 Rust 解码，xz 内存上限 128 MiB；不做 `.tar.zst`/RAR/单文件流/Office 容器；嵌套按 F-133 逐层按需进入，沿用现有上限与 safe 隐藏 | 服务端单测、feature 测试；[复测文档](../../tests/fixtures/archives/README.md) | ✅ 自动 |
+| F-92 | 压缩包格式扩展 | tar 家族：`.tar`、`.tar.gz`/`.tgz`、`.tar.bz2`/`.tbz2`/`.tbz`、`.tar.xz`/`.txz`；ZIP 容器：`.jar`/`.war`/`.ear`/`.apk`/`.aar`/`.whl`/`.nupkg`/`.vsix`/`.xpi`/`.ipa`/`.aab`/`.epub`/`.cbz`/`.kmz`；包内 `.xhtml`/`.xht` 按 HTML 规则预览（trusted 原字节 `application/xhtml+xml` / untrusted 第二 origin），`.mf` 走源码页；tar 标签归一、ZIP 容器用扩展名标签；纯 Rust 解码，xz 内存上限 128 MiB；不做 `.tar.zst`/RAR/单文件流/Office 容器；嵌套按 F-133 逐层按需进入，沿用现有上限与 safe 隐藏 | 服务端单测、feature 测试；[复测文档](../../tests/fixtures/archives/README.md) | ✅ 自动 |
 
 ## O. 浏览器兼容基线
 
@@ -231,6 +231,7 @@
 | F-129 | 临时实例、共享 profile 与运行码 | 实例是一次运行，由运行码标识；不带 `--profile` 启动为临时实例，不创建 `instances/` 配置目录、`settings.toml`、`tls/` 或实例链接文件，host/port/root/安全级别等全部来自命令行参数、当前目录与代码默认值并写入运行记录的当前生效快照供按需设置进程读取；同一 root 可同时启动多个临时实例，互不拒绝。`--profile <名称>` 使用 `instances/<名称>/`，`--profile <路径>` 直接使用该目录（不存在时首次保存创建，已有 `settings.toml` 直接读取，传文件报错）；profile 是共享配置，多个实例可同时加载同一 profile，各自持有启动快照，互不加实例锁，保存 `settings.toml` 用文件锁与原子替换，重启后读取最新配置。基础配置目录的 `plugins.toml`（含上传工具 `tools/<command>-<内容哈希>`）、`trust.toml` 全局共享，Trust 按根目录加锁合并；设置页根目录可编辑并始终以 profile 为基准，改根只保存写入 profile、不切换当前运行 root，保存并重启只带 profile 并以新 root 生效（显式 `--root` 覆盖不锁定编辑，保存后清除），Trust/安全级别按新 root 的 `trust.toml` 既有条目解析并写入新根条目（同一次保存明确改动的字段才以表单值为准）。每次启动生成短运行码并持有 `run/locks/<运行码>.lock`，写入 `run/<运行码>.toml` 记录类型（`ephemeral`/`profile`）、可选 profile 与配置路径、PID、根目录、主 origin/实际主端口、实际 HTML 端口、设置页进程实际端口、当前生效配置快照与 Trust/安全级别、锁路径；设置页 origin 由按需设置进程写入，主服务本身不启动设置页端口；正常退出/受控重启删除运行文件与临时链接，异常退出由启动及运维命令按锁存活清理陈旧记录、临时 `.link.toml`/锁与 `.tmp`。普通页面顶栏调色盘按钮右侧提供独立 `info` 实例信息按钮，点击弹出浮层只显示实例类型（临时实例/持久实例）、profile 名称（临时实例为「无（仅内存配置）」）与运行码，不显示根目录或服务器绝对路径；`mirador instances` 输出运行码、类型、配置标识、根目录、主地址、设置页地址与配置目录（临时实例配置标识为“无（内存配置）”、配置目录为“—”，持久实例显示 profile 名与目录）：非 TTY 保持 7 列 TSV 与完整值，设置页未启动列写作 `未启动（mirador settings-link <运行码>）`；`--json` 输出含完整路径、`settings_started`/`settings_origin`/`settings_link_command` 的 JSON 数组；TTY 宽终端（≥120 列）列对齐、窄终端多行摘要，长路径中部截断为 `…` 并提示用 `--json`/重定向取完整值，未启动时给 `mirador settings-link <运行码>` 下一步；不改变实例发现/存活判定，`mirador settings-link <运行码>` 对两种实例生成 10 分钟内可重复打开的设置链接，会话与链接过期绑定，重新生成链接或“保存并重启”后旧链接与会话失效；Windows/Linux/macOS 使用同一套标准库文件锁与原子写入 | Rust 单测、feature 测试；[复测文档](../../tests/fixtures/settings/README.md) | ✅ 自动 |
 | F-130 | 手机窄屏折叠不丢数据与触屏交互 | ≤900px 文档/源码页操作收进带“更多”文字的圆角菜单，右侧元数据收进同高同圆角的“信息”按钮/浮层，二者同处一行水平对齐；浮层内完整显示类型、大小、编码、行数、修改时间，桌面端空间不足时也可自动折叠；面包屑容器高度随换行自动增高，长路径不遮挡主岛；搜索页头在移动端左对齐；≤720px 目录列表保留大小/修改时间与排序入口、长文件名完整换行不截断、行操作显示文字标签，整行图标/元数据/空白区点击都触发文件名链接（行内操作与媒体行保持各自目标）；全局 `-webkit-tap-highlight-color: transparent` 去掉移动端矩形点击高亮，全部 hover 视觉收进 `@media (hover: hover)`，触摸后不残留 tooltip/悬停阴影；窄屏与 PC 同为固定外壳主岛内部滚动，无页面弹性回弹且滚动条内缩在岛内圆角内；移动端目录行按压保持整行圆角背景直到导航；≤900px 首帧前就按折叠单行头部渲染；文档/源码页所有宽度都不播整卡淡入，首帧直接显示内容；390/360/320px 无横向溢出；Chromium 111 基线通过；视觉截图与录屏见 `docs/testing/evidence/2026-12-20/mobile/` | feature 测试（directory/layout/search/source/media）；[复测文档](../../tests/fixtures/layout/README.md) | ✅ 自动 |
 | F-134 | 统一耗时操作 loading | 新增 `web/src/ui/loading.ts` 统一组件：全屏半透明遮罩 + 居中紧凑状态卡（spinner + 文案，可选进度条/取消按钮，`role=status`/`aria-live=polite`），取代格式化时占满正文的骨架色块；覆盖搜索表单提交（正在搜索…）、压缩包进入/嵌套（正在解压…）、普通预览整页导航（正在加载…，约 180ms 延迟防闪）、格式化（延迟 180ms 防闪、不取消）、文件夹 zip（取消按钮/Escape 取消、120s 超时、失败显示错误+关闭）与导出进度（底部停靠同款卡片，保留分阶段百分比/不确定动画与失败收起，不阻塞页面）；整页导航用 capture click/submit 拦截同源普通导航，排除下载、`download`/`data-zip`/`search-more` 等 JS 接管项、新 tab、修饰键/中键、外部链接、`#` 锚点；`data-loading` 可覆盖文案、`data-loading="off"` 关闭；`pageshow`/`pagehide` 清理（bfcache 返回与快照不留遮罩），Escape 隐藏导航遮罩，15s 兜底超时；无 JS 时仍为原生表单/链接，服务端不输出死遮罩标记；`prefers-reduced-motion` 下关闭淡入/spinner/不确定进度动画；不改搜索匹配/表格/格式化内容算法 | feature 测试（layout/search/source/archives/export）；[复测文档](../../tests/fixtures/layout/README.md) | ✅ 自动 |
+| F-135 | `.xhtml`/`.xht` 纳入 HTML 预览 | `.xhtml`/`.xht` 与 `.html`/`.htm` 同规则：trusted 根主 origin 原字节顶层返回 `application/xhtml+xml`（无外壳/sandbox/CSP，不强制 charset）；untrusted 根 302 到 HTML 第二 origin 只读静态镜像，按 `application/xhtml+xml` 返回原文、无 mirador CSP；`--safe` 只给源码、不启动第二 origin；`?raw=1` 仍是主 origin 源码页，源码页类型标签 XHTML 且「预览」指向 trusted 主 origin / untrusted 第二 origin；目录行有 `?raw=1` 源码入口；搜索命中链到 `?raw=1#L<n>`；`?view=1` 按普通 HTML 请求交接；`?download=1` 原字节附件；压缩包内 `.xhtml`/`.xht` 同规则；`.mf` 仍只走源码页，`.epub` 不做阅读器；不新增/放宽 CSP | 服务端单测、feature 测试（html/archives/source/plugins）；[复测文档](../../tests/fixtures/html/README.md) | ✅ 自动 |
 
 ## 变更规则
 

@@ -36,8 +36,44 @@ export default async function run(check) {
     check.eq('archive image inline', img.status, 200);
     const html = await fetchText(`${server.url}/sample.zip/docs/page.html`);
     check.includes('archive trusted html raw', html.text, 'html');
-    const xhtml = await fetchText(`${server.url}/sample.epub/OEBPS/chapter1.xhtml`);
-    check.includes('archive xhtml source page', xhtml.text, 'class="source-wrap"');
+    const xhtml = await fetch(`${server.url}/sample.epub/OEBPS/chapter1.xhtml`);
+    const xhtmlText = await xhtml.text();
+    check.eq('archive trusted xhtml status', xhtml.status, 200);
+    check.eq('archive trusted xhtml mime', xhtml.headers.get('content-type'), 'application/xhtml+xml');
+    check.eq('archive trusted xhtml has no CSP', xhtml.headers.get('content-security-policy'), null);
+    check.includes('archive trusted xhtml raw content', xhtmlText, 'xhtmlneedle');
+    check.excludes('archive trusted xhtml is not source shell', xhtmlText, 'class="source-wrap"');
+    const xhtmlSource = await fetchText(`${server.url}/sample.epub/OEBPS/chapter1.xhtml?raw=1`);
+    check.eq('archive xhtml raw=1 status', xhtmlSource.status, 200);
+    check.includes('archive xhtml raw=1 source page', xhtmlSource.text, 'class="source-wrap"');
+    check.includes('archive xhtml source preview points to archive path', xhtmlSource.text, 'href="/sample.epub/OEBPS/chapter1.xhtml"');
+    const epubDir = await fetchText(`${server.url}/sample.epub/OEBPS/`);
+    check.includes('archive dir xhtml source entry', epubDir.text, 'href="/sample.epub/OEBPS/chapter1.xhtml?raw=1"');
+
+    // #217: `.xhtml` / `.xht` inside archives follow the same HTML rules and
+    // `.mf` stays a source-only text file.
+    const xhtmlZipRoot = await fetchText(`${server.url}/xhtml.zip/`);
+    check.eq('xhtml archive virtual root', xhtmlZipRoot.status, 200);
+    check.includes('xhtml archive lists xhtml', xhtmlZipRoot.text, 'page.xhtml');
+    check.includes('xhtml archive xhtml source entry', xhtmlZipRoot.text, 'href="/xhtml.zip/page.xhtml?raw=1"');
+    check.includes('xhtml archive xht source entry', xhtmlZipRoot.text, 'href="/xhtml.zip/page.xht?raw=1"');
+    check.excludes('xhtml archive mf has no source entry', xhtmlZipRoot.text, 'manifest.mf?raw=1');
+    for (const [name, needle] of [['page.xhtml', 'xhtmlzipneedle'], ['page.xht', 'xhtzipneedle']]) {
+      const rawXhtml = await fetch(`${server.url}/xhtml.zip/${name}`);
+      const rawXhtmlText = await rawXhtml.text();
+      check.eq(`archive trusted ${name} raw status`, rawXhtml.status, 200);
+      check.eq(`archive trusted ${name} xhtml mime`, rawXhtml.headers.get('content-type'), 'application/xhtml+xml');
+      check.eq(`archive trusted ${name} has no CSP`, rawXhtml.headers.get('content-security-policy'), null);
+      check.includes(`archive trusted ${name} raw content`, rawXhtmlText, needle);
+      check.excludes(`archive trusted ${name} is not source shell`, rawXhtmlText, 'class="source-wrap"');
+      const rawSource = await fetchText(`${server.url}/xhtml.zip/${name}?raw=1`);
+      check.includes(`archive ${name} raw=1 source page`, rawSource.text, 'class="source-wrap"');
+      check.includes(`archive ${name} source preview points to archive path`, rawSource.text, `href="/xhtml.zip/${name}"`);
+    }
+    const archiveMf = await fetchText(`${server.url}/xhtml.zip/manifest.mf`);
+    check.includes('archive mf stays source page', archiveMf.text, 'class="source-wrap"');
+    check.includes('archive mf source content', archiveMf.text, 'Manifest-Version');
+    check.excludes('archive mf has no preview action', archiveMf.text, '>预览<');
     const dl = await fetch(`${server.url}/sample.zip?download=1`);
     check.eq('archive download status', dl.status, 200);
     check.includes('archive download attachment', dl.headers.get('content-disposition') || '', 'attachment');
@@ -480,6 +516,17 @@ export default async function run(check) {
       const untrustedNestedHtmlRaw = await fetchText(nestedHtmlLocation);
       check.eq('nested html second origin raw status', untrustedNestedHtmlRaw.status, 200);
       check.includes('nested html second origin raw content', untrustedNestedHtmlRaw.text, '<h1>Nested HTML</h1>');
+      for (const [name, needle] of [['page.xhtml', 'xhtmlzipneedle'], ['page.xht', 'xhtzipneedle']]) {
+        const untrustedXhtml = await fetch(`${untrusted.url}/xhtml.zip/${name}`, { redirect: 'manual' });
+        check.eq(`untrusted archive ${name} redirects to second origin`, untrustedXhtml.status, 302);
+        const xhtmlLocation = untrustedXhtml.headers.get('location') || '';
+        check.includes(`untrusted archive ${name} second-origin location keeps archive path`, xhtmlLocation, `/xhtml.zip/${name}`);
+        const untrustedXhtmlRaw = await fetchText(xhtmlLocation);
+        check.eq(`untrusted archive ${name} second origin raw status`, untrustedXhtmlRaw.status, 200);
+        check.eq(`untrusted archive ${name} second origin xhtml mime`, untrustedXhtmlRaw.headers.get('content-type'), 'application/xhtml+xml');
+        check.eq(`untrusted archive ${name} second origin has no CSP`, untrustedXhtmlRaw.headers.get('content-security-policy'), null);
+        check.includes(`untrusted archive ${name} second origin raw content`, untrustedXhtmlRaw.text, needle);
+      }
       const untrustedNestedZip = await fetch(`${untrusted.url}/nested.zip/inner.zip/docs/?download=zip`, { redirect: 'manual' });
       check.eq('untrusted nested folder zip forbidden', untrustedNestedZip.status, 403);
     } finally {

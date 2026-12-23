@@ -310,8 +310,15 @@ core-fs = false
       const disabledXhtml = await fetch(`${disabledServer.url}/note.xhtml`, {
         headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
       });
-      check.includes('disabled source plugin xhtml fallback is text/plain', disabledXhtml.headers.get('content-type') || '', 'text/plain');
+      check.includes('disabled html plugin xhtml falls back to raw download', disabledXhtml.headers.get('content-type') || '', 'application/xhtml+xml');
+      check.eq('disabled html plugin xhtml is an attachment', disabledXhtml.headers.get('content-disposition')?.startsWith('attachment') || false, true);
       await disabledXhtml.body?.cancel?.();
+      const disabledRawXhtml = await fetch(`${disabledServer.url}/note.xhtml?raw=1`, {
+        headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
+      });
+      check.includes('disabled source plugin raw xhtml is inert text/plain', disabledRawXhtml.headers.get('content-type') || '', 'text/plain');
+      check.excludes('disabled source plugin raw xhtml is not executed as html', disabledRawXhtml.headers.get('content-type') || '', 'text/html');
+      await disabledRawXhtml.body?.cancel?.();
       check.includes('settings shows core plugin cannot be disabled diagnostic', disabledHtml, '核心插件 core-fs 不可关闭');
       await page2.close();
     } finally {

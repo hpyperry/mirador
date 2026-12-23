@@ -35,3 +35,4 @@
 | [0049](0049-plugin-capability-model.md) | 插件能力模型：PluginHost/Context/Effect 与可选外部格式化提供者 | 2026-12-19 |
 | [0050](0050-instance-config-and-runtime-registry.md) | 实例配置隔离、运行码、实例列表与设置链接定位 | 2026-12-20 |
 | [0051](0051-ephemeral-instances-and-shared-profiles.md) | 临时实例、共享 profile 与运行时实例注册 | 2026-12-20 |
+| [0052](0052-xhtml-html-preview.md) | `.xhtml`/`.xht` 纳入 HTML 预览 | 2026-12-23 |
