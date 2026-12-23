@@ -1,6 +1,6 @@
 {
   "files": {
-    "src/archive.rs": 2284,
+    "src/archive.rs": 2290,
     "src/instance.rs": 1013,
     "src/offline.rs": 1579,
     "src/plugin.rs": 1941,

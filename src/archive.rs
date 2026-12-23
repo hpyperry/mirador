@@ -765,15 +765,11 @@ fn cleanup_stale_in(base: &Path) {
         if !path.is_dir() {
             continue;
         }
-        let lock_path = path.join(OWNER_LOCK_FILE);
-        if let Ok(lock) = File::open(&lock_path) {
-            match lock.try_lock() {
-                Ok(()) => {
-                    // No live process owns this temp root; safe to age-check.
-                }
-                Err(_) => continue,
-            }
-        }
+        // Age-check BEFORE opening/trying another store's owner-lock file.
+        // Freshly created temp roots may not be locked by their owner yet;
+        // grabbing that lock from cleanup would make the owner's try_lock fail
+        // (observed as a Windows parallel-test race). Only stale directories
+        // are candidates for ownership probing/removal.
         let Ok(metadata) = entry.metadata() else {
             continue;
         };
@@ -782,9 +778,19 @@ fn cleanup_stale_in(base: &Path) {
             .ok()
             .and_then(|mtime| now.duration_since(mtime).ok())
             .is_some_and(|age| age > STALE_AGE);
-        if stale {
-            fs::remove_dir_all(&path).ok();
+        if !stale {
+            continue;
         }
+        let lock_path = path.join(OWNER_LOCK_FILE);
+        if let Ok(lock) = File::open(&lock_path) {
+            match lock.try_lock() {
+                Ok(()) => {
+                    // No live process owns this stale temp root.
+                }
+                Err(_) => continue,
+            }
+        }
+        fs::remove_dir_all(&path).ok();
     }
 }
 
