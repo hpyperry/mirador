@@ -192,7 +192,7 @@ export class SettingsController extends SettingsSession {
   bindFormEvents(): void {
     this.form
       ?.querySelector<HTMLInputElement>('input[name="tls_clear"]')
-      ?.addEventListener("change", this.syncTlsClearState);
+      ?.addEventListener("change", () => this.syncTlsClearState());
     this.syncTlsClearState();
     this.updateSummaryFlags();
     this.form?.addEventListener("input", (event) => {
@@ -317,8 +317,10 @@ export class SettingsController extends SettingsSession {
       event.preventDefault();
       this.confirmChanges();
     });
-    this.confirmCancel?.addEventListener("click", this.closeConfirmDialog);
-    this.confirmConfirm?.addEventListener("click", this.confirmChanges);
+    this.confirmCancel?.addEventListener("click", () =>
+      this.closeConfirmDialog(),
+    );
+    this.confirmConfirm?.addEventListener("click", () => this.confirmChanges());
     this.confirmDialog?.addEventListener("cancel", (event) => {
       if (this.saving) {
         event.preventDefault();
@@ -342,8 +344,12 @@ export class SettingsController extends SettingsSession {
       event.preventDefault();
       this.confirmProfileDialog();
     });
-    this.profileCancel?.addEventListener("click", this.closeProfileDialog);
-    this.profileConfirm?.addEventListener("click", this.confirmProfileDialog);
+    this.profileCancel?.addEventListener("click", () =>
+      this.closeProfileDialog(),
+    );
+    this.profileConfirm?.addEventListener("click", () =>
+      this.confirmProfileDialog(),
+    );
     this.profileDialog?.addEventListener("cancel", (event) => {
       if (this.saving) {
         event.preventDefault();
@@ -436,7 +442,7 @@ export class SettingsController extends SettingsSession {
   }
 
   bindLifecycle(): void {
-    window.addEventListener("pagehide", this.lock);
+    window.addEventListener("pagehide", () => this.lock());
     window.addEventListener("pageshow", (event) => {
       if (event.persisted) window.location.reload();
     });
