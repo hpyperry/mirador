@@ -4867,14 +4867,6 @@ body.settings-standalone-body { min-height: 100vh; background: var(--md-sys-colo
 .fmt-card-heading { display: grid; gap: 2px; min-width: 0; }
 .fmt-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .fmt-card-title .plugin-name { font: 500 14px/20px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Roboto", sans-serif; color: var(--md-sys-color-on-surface); }
-.fmt-card-info { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; color: var(--md-sys-color-on-surface-variant); cursor: help; user-select: none; }
-.fmt-card-info:hover, .fmt-card-info:focus-visible { color: var(--md-sys-color-primary); outline: none; }
-.fmt-card-info .icon { width: 16px; height: 16px; font-size: 16px; }
-.fmt-card-info::after { content: attr(data-tip); position: absolute; top: calc(100% + 8px); left: -8px; z-index: 40; width: max-content; max-width: min(360px, calc(100vw - 48px)); padding: 10px 12px; border-radius: 10px; background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); font: var(--md-sys-typescale-body-small); line-height: 1.5; white-space: normal; overflow-wrap: anywhere; text-align: left; pointer-events: none; opacity: 0; visibility: hidden; transform: translateY(-3px); transition: opacity 120ms ease, transform 120ms ease; box-shadow: none; }
-.fmt-card-info:focus-visible::after { opacity: 1; visibility: visible; transform: translateY(0); }
-@media (hover: hover) {
-  .fmt-card-info:hover::after { opacity: 1; visibility: visible; transform: translateY(0); }
-}
 .fmt-card-heading .plugin-kind { justify-self: start; }
 .fmt-card-side { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 4px; }
 .fmt-card-side .plugin-toggle { padding-top: 0; }
@@ -4909,8 +4901,7 @@ body.settings-standalone-body { min-height: 100vh; background: var(--md-sys-colo
 }
 
 /* Interactive help tooltips: real DOM content so it can be selected/copied. */
-.settings-help.has-help-tip::after,
-.fmt-card-info.has-help-tip::after { content: none; }
+.settings-help.has-help-tip::after { content: none; }
 .help-tip {
   position: absolute;
   z-index: 30;
@@ -4938,9 +4929,164 @@ body.settings-standalone-body { min-height: 100vh; background: var(--md-sys-colo
 .has-help-tip.is-open > .help-tip { opacity: 1; visibility: visible; transform: translateY(0); pointer-events: auto; }
 .settings-help > .help-tip { top: calc(100% + 10px); right: -8px; }
 .plugin-deps .settings-help > .help-tip { top: calc(100% + 8px); right: auto; left: 0; max-width: min(340px, calc(100vw - 64px)); }
-.fmt-card-info > .help-tip { top: calc(100% + 8px); left: -8px; z-index: 40; max-width: min(360px, calc(100vw - 48px)); }
 .settings-help.export-confirm-info > .help-tip { position: fixed; top: 0; left: 0; right: auto; z-index: 60; max-width: min(360px, calc(100vw - 32px)); }
 .export-confirm-overlay ~ .toast { z-index: 130; }
+
+/* ---- Per-field `?` explanations on the settings page (#224) ---- */
+.field-help-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  font: 600 12px/1 "Roboto", sans-serif;
+  vertical-align: middle;
+  cursor: help;
+  user-select: none;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.field-help-trigger::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; }
+@media (hover: hover) {
+  .field-help-trigger:hover { background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface); border-color: var(--md-sys-color-outline); }
+}
+.field-help-trigger[aria-expanded="true"] { background: var(--md-sys-color-primary); border-color: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+.field-help-trigger:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 2px; }
+.settings-field > span > .field-help-trigger,
+.settings-check > span > .field-help-trigger { margin-left: 6px; }
+.plugin-config-body .settings-field > span > .field-help-trigger { width: 18px; height: 18px; font-size: 10px; margin-left: 5px; }
+
+/* 说明面板：桌面浮层贴在当前字段控件下方（上方空间不足时翻转），窄屏内联展开。 */
+.field-help {
+  display: none;
+  box-sizing: border-box;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  padding: 0;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 16px;
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-3);
+  text-align: left;
+  font-size: 13px;
+  line-height: 20px;
+}
+.field-help.is-open { display: block; }
+.field-help.is-floating { position: fixed; z-index: 80; }
+.field-help.is-floating::before {
+  content: "";
+  position: absolute;
+  left: var(--arrow-x, 28px);
+  width: 12px;
+  height: 12px;
+  background: var(--md-sys-color-surface-container-lowest);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.field-help.is-below::before { top: -7px; border-right: 0; border-bottom: 0; }
+.field-help.is-above::before { bottom: -7px; border-left: 0; border-top: 0; }
+.field-help__scroll {
+  max-height: min(72vh, 470px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 16px 14px;
+  border-radius: inherit;
+  scrollbar-width: thin;
+}
+.field-help__head { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; }
+.field-help__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+.field-help__badge .icon { width: 17px; height: 17px; font-size: 17px; }
+.field-help__title { margin: 0; color: var(--md-sys-color-on-surface); font: 600 14px/20px "Roboto", "PingFang SC", sans-serif; }
+.field-help__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+@media (hover: hover) {
+  .field-help__close:hover { background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface); }
+}
+.field-help__close:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 2px; }
+.field-help__close .icon { width: 18px; height: 18px; font-size: 18px; }
+.field-help__meaning { margin: 0 0 10px; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-body-small); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.field-help__scope {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 10px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface);
+  font: var(--md-sys-typescale-label-small);
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+.field-help__scope-label { color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); font-weight: 600; }
+.field-help__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0 0 10px; padding: 0; }
+.field-help__facts > div { padding: 7px 9px; border-radius: 10px; background: var(--md-sys-color-surface-container-low); min-width: 0; }
+.field-help__facts dt { margin: 0 0 1px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); line-height: 16px; }
+.field-help__facts dd { margin: 0; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-label-medium); line-height: 18px; overflow-wrap: anywhere; }
+.field-help__note { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); line-height: 18px; overflow-wrap: anywhere; }
+.field-help__note .icon { width: 14px; height: 14px; font-size: 14px; margin-top: 2px; color: var(--md-sys-color-outline); flex: 0 0 auto; }
+
+/* 无脚本时：说明直接内联可见，触发器隐藏（内容与 ARIA 结构保持不变）。 */
+html.no-js .field-help-trigger { display: none; }
+html.no-js .field-help {
+  display: block;
+  width: auto;
+  max-width: none;
+  margin: 2px 0 6px;
+  border-radius: 12px;
+  background: var(--md-sys-color-surface-container-low);
+  box-shadow: none;
+}
+html.no-js .field-help__scroll { max-height: none; overflow: visible; padding: 12px; }
+html.no-js .field-help__close,
+html.no-js .field-help__badge { display: none; }
+
+@media (max-width: 720px) {
+  .field-help-trigger { width: 28px; height: 28px; font-size: 13px; }
+  .field-help-trigger::after { inset: -7px; }
+  .plugin-config-body .settings-field > span > .field-help-trigger { width: 22px; height: 22px; font-size: 11px; }
+  .field-help.is-inline {
+    width: 100%;
+    max-width: none;
+    margin: -4px 0 2px;
+    border-radius: 14px;
+    background: var(--md-sys-color-surface-container-low);
+    box-shadow: none;
+  }
+  .field-help.is-inline .field-help__scroll { max-height: none; overflow: visible; padding: 12px; }
+  .field-help.is-inline .field-help__facts > div { background: var(--md-sys-color-surface-container-lowest); }
+  .field-help.is-inline .field-help__close { width: 36px; height: 36px; }
+}
 
 /* ---- Copy feedback: shared by every copy button ---- */
 [data-copy-state="copied"] .icon.material-symbols-rounded,

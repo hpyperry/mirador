@@ -55,6 +55,7 @@ mod http;
 mod nav;
 mod page;
 mod search;
+mod settings_help;
 mod settings_runtime;
 mod settings_ui;
 mod source;
