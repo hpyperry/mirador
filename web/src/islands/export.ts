@@ -2219,19 +2219,23 @@ export function mountExport(): void {
   const updateProgress: Progress = (value, label, options) => {
     if (!progressHandle) return;
     if (options?.indeterminate) {
-      progressHandle.setMessage(`${label}…`);
+      progressHandle.setMessage('正在导出…');
+      progressHandle.setDetail(label);
       progressHandle.setProgress({ indeterminate: true, label: '导出进度' });
       return;
     }
     const pct = Math.round(Math.max(0, Math.min(1, value)) * 100);
-    progressHandle.setMessage(`${label}… ${pct}%`);
+    progressHandle.setMessage(`正在导出… ${pct}%`);
+    progressHandle.setDetail(label);
     progressHandle.setProgress({ value, label: '导出进度' });
   };
 
   const startProgress = (label: string): void => {
     if (!progressHandle) {
       progressHandle = showLoading({
-        message: label,
+        scene: 'export',
+        message: '正在导出…',
+        detail: label,
         dock: 'bottom',
         progress: { value: 0, label: '导出进度' },
       });

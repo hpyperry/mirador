@@ -479,7 +479,9 @@ export async function setNetworkLatency(page, latencyMs) {
  * sessionStorage on pagehide. CDP Runtime.evaluate is deferred while a document
  * navigation is pending, so navigation tests with network latency read this log
  * after the destination page loads. Each show event captures the card text,
- * ARIA role/live attributes, spinner presence and geometry.
+ * ARIA role/live attributes, scene presence/animation and geometry. The old
+ * spinner fields stay for compatibility (they are false/empty after the
+ * per-function scene migration).
  */
 export async function installLoadingRecorder(page) {
   await page.evaluate(`(() => {
@@ -492,12 +494,26 @@ export async function installLoadingRecorder(page) {
       const card = overlay.querySelector('.loading-card');
       const rect = card?.getBoundingClientRect();
       const overlayRect = overlay.getBoundingClientRect();
+      const stageEl = card?.querySelector('.loading-stage');
+      const sceneEl = stageEl?.querySelector('.scene');
+      const sceneParts = sceneEl ? Array.from(sceneEl.querySelectorAll('*')) : [];
       return {
         t: Math.round(performance.now()),
         text: (card?.textContent || '').trim(),
         role: card?.getAttribute('role') || '',
         live: card?.getAttribute('aria-live') || '',
+        stage: !!stageEl,
+        scene: stageEl?.dataset.scene || '',
+        detail: card?.querySelector('.loading-detail')?.textContent || '',
+        tone: overlay.dataset.tone || '',
         spinner: !!card?.querySelector('.loading-spinner'),
+        sceneAnimation: sceneEl ? getComputedStyle(sceneEl).animationName : '',
+        sceneAnimations: sceneParts
+          .map((part) => getComputedStyle(part).animationName)
+          .filter((name) => name && name !== 'none'),
+        sceneVisible: sceneParts.filter(
+          (part) => Number.parseFloat(getComputedStyle(part).opacity) > 0.05,
+        ).length,
         dock: overlay.dataset.dock || '',
         position: getComputedStyle(overlay).position,
         overlayAnimation: getComputedStyle(overlay).animationName,

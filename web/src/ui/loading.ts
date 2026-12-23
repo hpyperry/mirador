@@ -2,8 +2,10 @@
  * Unified loading feedback for slow operations.
  *
  * One transient overlay per moment: a full-screen translucent scrim with a
- * compact centered status card (spinner + message + optional progress bar and
- * cancel action). The same component covers:
+ * compact centered status card (inline SVG scene + message + optional progress
+ * bar and cancel action). Dedicated scenes cover archive extraction, source
+ * formatting, search, preview navigation and export; everything else uses the
+ * restrained generic fallback. The same component covers:
  * - full-page same-origin navigation (delayed so fast loads never flash);
  * - source formatting (delayed, non-cancellable);
  * - folder zip preparation (cancellable, timeout owned by dirzip);
@@ -16,6 +18,12 @@
  * shared dismiss layer stack.
  */
 import { pushLayer } from './layers';
+import {
+  LOADING_ERROR_ICON,
+  isLoadingScene,
+  loadingSceneSvg,
+  type LoadingScene,
+} from './loading-scenes';
 
 const NAVIGATION_DELAY = 180;
 const NAVIGATION_TIMEOUT = 15000;
@@ -38,6 +46,10 @@ export interface LoadingProgress {
 
 export interface LoadingOptions {
   message: string;
+  /** Visual scene; omitted for the restrained generic fallback. */
+  scene?: LoadingScene;
+  /** Optional second line, reserved for real progress stages (export). */
+  detail?: string;
   /** Milliseconds to wait before showing; close() cancels the pending show. */
   delay?: number;
   progress?: LoadingProgress;
@@ -54,6 +66,7 @@ export interface LoadingOptions {
 export interface LoadingHandle {
   isVisible(): boolean;
   setMessage(message: string, tone?: 'busy' | 'error'): void;
+  setDetail(detail: string | null): void;
   setProgress(progress: LoadingProgress | null): void;
   setCancel(cancelLabel: string | null, onCancel?: () => void): void;
   close(): void;
@@ -62,7 +75,9 @@ export interface LoadingHandle {
 interface LoadingElements {
   root: HTMLDivElement;
   card: HTMLDivElement;
+  stage: HTMLDivElement;
   message: HTMLParagraphElement;
+  detail: HTMLParagraphElement;
   progress: HTMLDivElement;
   progressFill: HTMLDivElement;
   cancel: HTMLButtonElement;
@@ -80,14 +95,17 @@ function buildElements(dock: 'center' | 'bottom'): LoadingElements {
   card.setAttribute('aria-live', 'polite');
   card.setAttribute('aria-atomic', 'true');
 
-  const spinner = document.createElement('span');
-  spinner.className = 'loading-spinner';
-  spinner.setAttribute('aria-hidden', 'true');
+  const stage = document.createElement('div');
+  stage.className = 'loading-stage';
+  stage.setAttribute('aria-hidden', 'true');
 
   const body = document.createElement('div');
   body.className = 'loading-body';
   const message = document.createElement('p');
   message.className = 'loading-message';
+  const detail = document.createElement('p');
+  detail.className = 'loading-detail';
+  detail.hidden = true;
   const progress = document.createElement('div');
   progress.className = 'loading-progress';
   progress.setAttribute('role', 'progressbar');
@@ -101,16 +119,16 @@ function buildElements(dock: 'center' | 'bottom'): LoadingElements {
   progressFill.className = 'loading-progress-fill';
   track.appendChild(progressFill);
   progress.appendChild(track);
-  body.append(message, progress);
+  body.append(message, detail, progress);
 
   const cancel = document.createElement('button');
   cancel.className = 'action loading-cancel';
   cancel.type = 'button';
   cancel.hidden = true;
 
-  card.append(spinner, body, cancel);
+  card.append(stage, body, cancel);
   root.appendChild(card);
-  return { root, card, message, progress, progressFill, cancel };
+  return { root, card, stage, message, detail, progress, progressFill, cancel };
 }
 
 let active: LoadingController | null = null;
@@ -119,6 +137,7 @@ class LoadingController implements LoadingHandle {
   private readonly elements: LoadingElements;
   private readonly dock: 'center' | 'bottom';
   private readonly timeoutMs: number;
+  private readonly scene: LoadingScene;
   private closed = false;
   private visible = false;
   private delayTimer = 0;
@@ -131,9 +150,12 @@ class LoadingController implements LoadingHandle {
   constructor(options: LoadingOptions) {
     this.dock = options.dock ?? 'center';
     this.timeoutMs = options.timeout ?? 0;
+    this.scene = options.scene ?? 'generic';
     this.elements = buildElements(this.dock);
     this.elements.message.textContent = options.message;
     this.elements.root.dataset.tone = options.tone ?? 'busy';
+    this.syncStage();
+    if (options.detail) this.setDetail(options.detail);
     if (options.progress) this.setProgress(options.progress);
     this.setCancel(options.cancelLabel ?? null, options.onCancel);
   }
@@ -157,7 +179,17 @@ class LoadingController implements LoadingHandle {
   setMessage(message: string, tone?: 'busy' | 'error'): void {
     if (this.closed) return;
     this.elements.message.textContent = message;
-    if (tone) this.elements.root.dataset.tone = tone;
+    if (tone) {
+      this.elements.root.dataset.tone = tone;
+      this.syncStage();
+    }
+  }
+
+  setDetail(detail: string | null): void {
+    if (this.closed) return;
+    const text = detail?.trim() ?? '';
+    this.elements.detail.textContent = text;
+    this.elements.detail.hidden = !text;
   }
 
   setProgress(progress: LoadingProgress | null): void {
@@ -172,7 +204,10 @@ class LoadingController implements LoadingHandle {
     if (progress.label) bar.setAttribute('aria-label', progress.label);
     if (progress.indeterminate) {
       bar.removeAttribute('aria-valuenow');
-      bar.setAttribute('aria-valuetext', this.elements.message.textContent || '进行中');
+      bar.setAttribute(
+        'aria-valuetext',
+        this.elements.detail.textContent || this.elements.message.textContent || '进行中',
+      );
       fill.style.width = '';
       return;
     }
@@ -181,6 +216,12 @@ class LoadingController implements LoadingHandle {
     const percent = Math.round(value * 100);
     bar.setAttribute('aria-valuenow', String(percent));
     fill.style.width = `${percent}%`;
+  }
+
+  private syncStage(): void {
+    const error = this.elements.root.dataset.tone === 'error';
+    this.elements.stage.dataset.scene = error ? 'error' : this.scene;
+    this.elements.stage.innerHTML = error ? LOADING_ERROR_ICON : loadingSceneSvg(this.scene);
   }
 
   setCancel(cancelLabel: string | null, onCancel?: () => void): void {
@@ -310,6 +351,24 @@ function navigationMessage(url: URL): string {
   return '正在加载…';
 }
 
+/**
+ * A file-ish target (document, source, media, `?raw=1`) opens a preview, so it
+ * gets the page-stack scene. Directories and other targets fall back to the
+ * restrained generic state; there is no dedicated directory-navigation scene.
+ */
+function isPreviewNavigation(url: URL): boolean {
+  if (url.searchParams.has('raw')) return true;
+  if (url.pathname.endsWith('/')) return false;
+  const last = url.pathname.split('/').filter(Boolean).pop() ?? '';
+  return last.includes('.');
+}
+
+function navigationScene(url: URL): LoadingScene {
+  if (isArchivePath(url.pathname)) return 'extract';
+  if (isPreviewNavigation(url)) return 'preview';
+  return 'generic';
+}
+
 let navigationDelay = 0;
 let navigationHandle: LoadingHandle | null = null;
 let navigationInstalled = false;
@@ -323,12 +382,12 @@ function clearNavigationLoading(): void {
   navigationHandle = null;
 }
 
-function scheduleNavigation(event: Event, message: string): void {
+function scheduleNavigation(event: Event, message: string, scene: LoadingScene): void {
   clearNavigationLoading();
   navigationDelay = window.setTimeout(() => {
     navigationDelay = 0;
     if (event.defaultPrevented) return;
-    navigationHandle = showLoading({ message, timeout: NAVIGATION_TIMEOUT });
+    navigationHandle = showLoading({ message, scene, timeout: NAVIGATION_TIMEOUT });
   }, NAVIGATION_DELAY);
 }
 
@@ -361,7 +420,9 @@ function onClickCapture(event: MouseEvent): void {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
   if (samePageTarget(url)) return;
   if (url.searchParams.has('download')) return;
-  scheduleNavigation(event, explicit?.trim() || navigationMessage(url));
+  const requestedScene = anchor.getAttribute('data-loading-scene');
+  const scene = isLoadingScene(requestedScene) ? requestedScene : navigationScene(url);
+  scheduleNavigation(event, explicit?.trim() || navigationMessage(url), scene);
 }
 
 function onSubmitCapture(event: SubmitEvent): void {
@@ -392,12 +453,11 @@ function onSubmitCapture(event: SubmitEvent): void {
     marker?.value === 'search' ||
     form.id === 'search-form' ||
     form.classList.contains('search-page-form');
-  const message = searching
-    ? '正在搜索…'
-    : document.body.dataset.page === 'settings'
-      ? '正在保存…'
-      : '正在加载…';
-  scheduleNavigation(event, message);
+  scheduleNavigation(
+    event,
+    searching ? '正在搜索…' : '正在加载…',
+    searching ? 'search' : 'generic',
+  );
 }
 
 /**

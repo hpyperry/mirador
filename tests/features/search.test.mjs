@@ -144,7 +144,7 @@ export default async function run(check) {
     const searchShow = shows[0] || null;
     const searchSettled = (searchShow && searchShow.settled) || searchShow;
     const searchDelay = searchShow && searchLog.clickAt ? searchShow.t - searchLog.clickAt : 0;
-    check.eq('search submit shows the unified loading card with 正在搜索', Boolean(searchShow && searchShow.text.includes('正在搜索') && searchShow.role === 'status' && searchShow.live === 'polite' && searchShow.spinner), true);
+    check.eq('search submit shows the unified loading card with 正在搜索 and the search scene', Boolean(searchShow && searchShow.text.includes('正在搜索') && searchShow.role === 'status' && searchShow.live === 'polite' && searchShow.stage && searchShow.scene === 'search' && searchShow.sceneAnimations.includes('se-lens')), true, JSON.stringify(searchShow && { scene: searchShow.scene, animations: searchShow.sceneAnimations }));
     check('search submit loading card appears after the anti-flash delay', searchDelay >= 150 && searchDelay <= 700, `delay=${searchDelay}ms`);
     check.eq('search submit loading card is compact and centered', Boolean(searchSettled && searchSettled.position === 'fixed' && searchSettled.full && searchSettled.overlayOpacity === '1' && searchSettled.card && searchSettled.card.width < Math.min(searchSettled.viewport.width * 0.45, 420) && searchSettled.card.height < 140 && Math.abs((searchSettled.card.left + searchSettled.card.width / 2) - searchSettled.viewport.width / 2) <= 2 && Math.abs((searchSettled.card.top + searchSettled.card.height / 2) - searchSettled.viewport.height / 2) <= 2), true, JSON.stringify(searchSettled));
     check.eq('search result page has no leftover loading overlay', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
@@ -162,7 +162,7 @@ export default async function run(check) {
     await setNetworkLatency(page, 0);
     searchLog = await readLoadingEvents(page);
     shows = searchLog.events.filter((event) => event.type === 'show');
-    check.eq('search page form submit shows the 正在搜索 loading card', Boolean(shows[0] && shows[0].text.includes('正在搜索')), true);
+    check.eq('search page form submit shows the 正在搜索 loading card', Boolean(shows[0] && shows[0].text.includes('正在搜索') && shows[0].scene === 'search'), true);
     check.eq('search page form submit removes the loading card', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
     await page.close();
   } finally {

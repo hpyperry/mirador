@@ -122,13 +122,18 @@ export default async function run(check) {
         const root = document.querySelector('.loading-overlay[data-dock="bottom"]');
         if (!root) return;
         const bar = root.querySelector('.loading-progress');
+        const stage = root.querySelector('.loading-stage');
+        const scene = stage?.querySelector('.scene');
         const state = {
           text: root.querySelector('.loading-message')?.textContent || '',
+          detail: root.querySelector('.loading-detail')?.textContent || '',
+          scene: stage?.dataset.scene || '',
+          sceneAnimated: !!scene && Array.from(scene.querySelectorAll('*')).some((el) => getComputedStyle(el).animationName !== 'none'),
           now: bar?.getAttribute('aria-valuenow') ?? null,
           indeterminate: bar?.classList.contains('is-indeterminate') || false,
         };
         const last = window.__progressLog[window.__progressLog.length - 1];
-        if (!last || last.text !== state.text || last.now !== state.now || last.indeterminate !== state.indeterminate) {
+        if (!last || last.text !== state.text || last.detail !== state.detail || last.scene !== state.scene || last.now !== state.now || last.indeterminate !== state.indeterminate) {
           window.__progressLog.push(state);
         }
       };
@@ -144,7 +149,10 @@ export default async function run(check) {
     const progressLog = await page.evaluate(`(() => { window.__progressObserver?.disconnect(); return window.__progressLog || []; })()`);
     const progressValues = progressLog.map((item) => Number.parseInt(item.now || '', 10)).filter((value) => Number.isFinite(value));
     const progressText = progressLog.map((item) => item.text).join(' | ');
-    check.eq('single html progress reports collection stages', progressText.includes('收集链接文档') && progressText.includes('内嵌资源'), true);
+    const progressDetail = progressLog.map((item) => item.detail).join(' | ');
+    check.eq('single html progress reports collection stages', progressDetail.includes('收集链接文档') && progressDetail.includes('内嵌资源'), true);
+    check.eq('single html export title uses 正在导出 with the real percentage', progressLog.some((item) => item.text.includes('正在导出') && item.text.includes('%')) && progressLog.every((item) => item.scene === 'export'), true, JSON.stringify(progressLog.slice(0, 4)));
+    check.eq('single html export uses the export scene animation', progressLog.some((item) => item.sceneAnimated), true);
     check.eq('single html progress advances monotonically to completion', progressValues.length >= 3 && progressValues.every((value, index) => index === 0 || value >= progressValues[index - 1]) && Math.max(...progressValues) >= 80, true);
     check.eq('single html export completes with html blob', Boolean(standalone && standalone.name.endsWith('.html') && standalone.type.includes('text/html')), true);
     const html = standalone?.text || '';
@@ -480,8 +488,10 @@ export default async function run(check) {
     check.eq('offline export shows indeterminate progress while server builds', await warnPage.waitFor(`(() => {
       const root = document.querySelector('.loading-overlay[data-dock="bottom"]');
       const bar = root?.querySelector('.loading-progress');
-      const label = root?.querySelector('.loading-message')?.textContent || '';
-      return Boolean(root && bar && bar.classList.contains('is-indeterminate') && label.includes('生成离线包') && bar.getAttribute('aria-valuenow') === null);
+      const title = root?.querySelector('.loading-message')?.textContent || '';
+      const detail = root?.querySelector('.loading-detail')?.textContent || '';
+      const stage = root?.querySelector('.loading-stage');
+      return Boolean(root && bar && bar.classList.contains('is-indeterminate') && title.includes('正在导出') && detail.includes('生成离线包') && stage?.dataset.scene === 'export' && bar.getAttribute('aria-valuenow') === null);
     })()`, 2000), true);
     check.eq('offline indeterminate bar is animated', await warnPage.evaluate(`getComputedStyle(document.querySelector('.loading-progress.is-indeterminate .loading-progress-fill')).animationName`) !== 'none', true);
     await warnPage.evaluate(`window.fetch = window.__realFetch; window.__releaseOffline?.();`);

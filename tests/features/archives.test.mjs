@@ -510,6 +510,8 @@ export default async function run(check) {
       return !!overlay && overlay.dataset.dock !== 'bottom' && !!card &&
         card.getAttribute('role') === 'status' && card.getAttribute('aria-live') === 'polite' &&
         card.textContent.includes('正在压缩文件夹') &&
+        card.querySelector('.loading-stage[data-scene="generic"] .scene') !== null &&
+        card.querySelector('.sc-zip') === null &&
         card.querySelector('.loading-cancel')?.textContent === '取消' &&
         document.activeElement?.classList.contains('loading-cancel');
     })()`, 2000), true);
@@ -545,6 +547,36 @@ export default async function run(check) {
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
     check.eq('archive folder zip Escape cancels prepare and removes overlay', await page.waitFor(`window.__archiveZipCancel.aborted === true && document.querySelector('.loading-overlay') === null`, 2000), true);
 
+    // A failed prepare reuses the same card: static error icon, error-tone
+    // title, same geometry and a "关闭" action instead of a new dialog.
+    await page.evaluate(`(() => {
+      window.fetch = () => Promise.resolve({
+        ok: false,
+        status: 500,
+        json: async () => ({ error: '压缩失败，请稍后重试' }),
+      });
+      document.querySelector('a[data-zip]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    })()`);
+    check.eq('archive folder zip failure keeps the unified card in error tone', await page.waitFor(`(() => {
+      const overlay = document.querySelector('.loading-overlay');
+      const stage = overlay?.querySelector('.loading-stage');
+      const card = overlay?.querySelector('.loading-card');
+      return !!overlay && overlay.dataset.tone === 'error' && overlay.dataset.dock !== 'bottom' &&
+        stage?.dataset.scene === 'error' && !!stage.querySelector('.icon[data-icon="error"]') &&
+        stage.querySelector('.scene') === null &&
+        overlay.querySelector('.loading-message')?.textContent.includes('压缩失败') &&
+        overlay.querySelector('.loading-cancel')?.textContent === '关闭';
+    })()`, 2000), true);
+    await new Promise((r) => setTimeout(r, 250));
+    check.eq('archive folder zip error stays until dismissed', await page.evaluate(`document.querySelector('.loading-overlay')?.dataset.tone === 'error'`), true);
+    await page.evaluate(`document.querySelector('.loading-cancel').click()`);
+    check.eq('archive folder zip error closes from its button', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2000), true);
+    await page.evaluate(`document.querySelector('a[data-zip]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))`);
+    check.eq('archive folder zip second failure shows the error card', await page.waitFor(`document.querySelector('.loading-overlay')?.dataset.tone === 'error' && document.querySelector('.loading-cancel')?.textContent === '关闭'`, 2000), true);
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+    check.eq('archive folder zip error dismisses with Escape through the layer stack', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2000), true);
+
     // #209: archive entry and nested-folder navigation show "正在解压…" after
     // the anti-flash delay; leaving the archive returns to "正在加载…".
     const navPage = await browser.openPage();
@@ -561,7 +593,7 @@ export default async function run(check) {
       let navLog = await readLoadingEvents(navPage);
       let navShow = showsOf(navLog)[0] || null;
       const entryDelay = navShow && navLog.clickAt ? navShow.t - navLog.clickAt : 0;
-      check.eq('archive entry shows the unified 正在解压 loading card', Boolean(navShow && navShow.text.includes('正在解压') && navShow.role === 'status' && navShow.spinner), true);
+      check.eq('archive entry shows the unified 正在解压 loading card with the extract scene', Boolean(navShow && navShow.text.includes('正在解压') && navShow.role === 'status' && navShow.stage && navShow.scene === 'extract' && navShow.sceneAnimations.includes('ex-item')), true, JSON.stringify(navShow && { scene: navShow.scene, animations: navShow.sceneAnimations }));
       check('archive entry loading card appears after the anti-flash delay', entryDelay >= 150 && entryDelay <= 700, `delay=${entryDelay}ms`);
       check.eq('archive entry page has no leftover loading card', await navPage.evaluate(`document.querySelector('.loading-overlay') === null`), true);
 
@@ -573,7 +605,7 @@ export default async function run(check) {
       await setNetworkLatency(navPage, 0);
       navLog = await readLoadingEvents(navPage);
       navShow = showsOf(navLog)[0] || null;
-      check.eq('nested archive directory entry shows the 正在解压 loading card', Boolean(navShow && navShow.text.includes('正在解压')), true);
+      check.eq('nested archive directory entry shows the 正在解压 loading card', Boolean(navShow && navShow.text.includes('正在解压') && navShow.scene === 'extract'), true);
 
       await navPage.goto(`${server.url}/sample.zip/`);
       await installLoadingRecorder(navPage);
@@ -583,7 +615,7 @@ export default async function run(check) {
       await setNetworkLatency(navPage, 0);
       navLog = await readLoadingEvents(navPage);
       navShow = showsOf(navLog)[0] || null;
-      check.eq('leaving an archive uses the generic 正在加载 label', Boolean(navShow && navShow.text.includes('正在加载') && !navShow.text.includes('正在解压')), true);
+      check.eq('leaving an archive uses the generic 正在加载 fallback, not the extract scene', Boolean(navShow && navShow.text.includes('正在加载') && !navShow.text.includes('正在解压') && navShow.scene === 'generic'), true);
     } finally {
       await navPage.close();
     }

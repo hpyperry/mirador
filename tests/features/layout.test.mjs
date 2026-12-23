@@ -527,9 +527,9 @@ export default async function run(check) {
     const slowShow = slowShows[0] || null;
     const slowSettled = (slowShow && slowShow.settled) || slowShow;
     const slowDelay = slowShow && log.clickAt ? slowShow.t - log.clickAt : 0;
-    check.eq('slow preview navigation shows the unified loading card once', slowShows.length === 1 && slowShow.text.includes('正在加载') && slowShow.role === 'status' && slowShow.live === 'polite' && slowShow.spinner, true);
+    check.eq('slow preview navigation shows the unified loading card once', slowShows.length === 1 && slowShow.text.includes('正在加载') && slowShow.role === 'status' && slowShow.live === 'polite' && slowShow.stage && slowShow.scene === 'preview', true);
     check('slow preview loading card appears after the ~180ms anti-flash delay', slowDelay >= 150 && slowDelay <= 700, `delay=${slowDelay}ms`);
-    check.eq('navigation loading overlay uses the shared fade-in and spinner animations', slowShow.overlayAnimation === 'loading-overlay-in' && slowShow.cardAnimation === 'loading-card-in' && slowShow.spinnerAnimation === 'loading-spin', true);
+    check.eq('navigation loading overlay uses the shared fade-in and inline preview scene animations', slowShow.overlayAnimation === 'loading-overlay-in' && slowShow.cardAnimation === 'loading-card-in' && slowShow.sceneAnimations.includes('pv-page') && slowShow.sceneAnimations.includes('pv-back'), true, JSON.stringify(slowShow.sceneAnimations));
     check(
       'slow preview loading overlay is a compact centered card over a full-screen fixed scrim',
       Boolean(
@@ -653,6 +653,7 @@ export default async function run(check) {
       a.id = 'probe-custom';
       a.href = '/long.md';
       a.dataset.loading = '正在打开报告…';
+      a.dataset.loadingScene = 'format';
       a.textContent = 'custom';
       document.body.appendChild(a);
     })()`);
@@ -663,7 +664,26 @@ export default async function run(check) {
     await setNetworkLatency(page, 0);
     log = await readLoadingEvents(page);
     const customShow = showEvents(log)[0] || null;
-    check('data-loading overrides the navigation status copy', Boolean(customShow && customShow.text.includes('正在打开报告')), JSON.stringify({ customShow, clickAt: log.clickAt, events: log.events.map((event) => event.type + ':' + (event.text || '')) }));
+    check('data-loading overrides the navigation status copy and data-loading-scene overrides the scene', Boolean(customShow && customShow.text.includes('正在打开报告') && customShow.scene === 'format'), JSON.stringify({ customShow, clickAt: log.clickAt, events: log.events.map((event) => event.type + ':' + (event.text || '')) }));
+
+    // Directory navigation has no dedicated scene: the restrained generic dots
+    // are the fallback, with the existing "正在加载…" copy.
+    await installLoadingRecorder(page);
+    await setNetworkLatency(page, 900);
+    await page.evaluate(`(() => {
+      const a = document.createElement('a');
+      a.id = 'probe-dir';
+      a.href = '/';
+      a.textContent = 'dir';
+      document.body.appendChild(a);
+      sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now())));
+      a.click();
+    })()`);
+    check.eq('directory navigation lands on the root', await page.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 9000), true);
+    await setNetworkLatency(page, 0);
+    log = await readLoadingEvents(page);
+    const dirShow = showEvents(log)[0] || null;
+    check.eq('directory navigation uses the restrained generic fallback scene', Boolean(dirShow && dirShow.stage && dirShow.scene === 'generic' && dirShow.text.includes('正在加载') && dirShow.sceneAnimations.includes('gn-dot') && dirShow.sceneVisible >= 3), true, JSON.stringify(dirShow));
 
     // F-71: no-JS baseline keeps content and search/source readable, hides dead controls.
     const noJsPage = await browser.openPage();
@@ -705,7 +725,7 @@ export default async function run(check) {
     const motionShow = motionLog.events.find((event) => event.type === "show") || null;
     const motionSettled = (motionShow && motionShow.settled) || motionShow;
     check.eq("reduced motion still reveals the loading overlay", Boolean(motionShow && motionShow.text.includes("正在加载")), true);
-    check.eq("reduced motion disables loading overlay, card and spinner animation", Boolean(motionSettled && motionSettled.overlayAnimation === "none" && motionSettled.cardAnimation === "none" && motionSettled.spinnerAnimation === "none" && motionSettled.overlayOpacity === "1"), true, JSON.stringify(motionShow));
+    check.eq("reduced motion disables loading overlay, card and scene animation but keeps the static preview frame", Boolean(motionSettled && motionSettled.scene === "preview" && motionSettled.overlayAnimation === "none" && motionSettled.cardAnimation === "none" && motionSettled.sceneAnimations.length === 0 && motionSettled.sceneVisible >= 10 && motionSettled.overlayOpacity === "1"), true, JSON.stringify(motionShow));
     await motionPage.close();
     await page.send('Page.bringToFront');
 
