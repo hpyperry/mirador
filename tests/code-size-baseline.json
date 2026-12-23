@@ -4,7 +4,7 @@
     "src/instance.rs": 1013,
     "src/offline.rs": 1579,
     "src/plugin.rs": 1941,
-    "src/server.rs": 7104,
+    "src/server.rs": 7409,
     "src/server/settings_ui.rs": 3870,
     "tests/features/settings.test.mjs": 1802,
     "web/src/islands/export.ts": 2395,

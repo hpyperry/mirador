@@ -107,7 +107,8 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
    布局）、`0038`（资源按需加载）、`0041`（媒体预览）、`0043`/`0045`（home 入口与
    Material 3 视觉系统）、`0044`（超大文件轻量源码）、`0046`（Chromium 111 基线）、
    `0047`（设置页与重启）、`0048`（临时源码格式化）、`0049`（插件能力模型）、
-   `0050`（实例与运行码）、`0051`（临时实例与共享 profile）。
+   `0050`（实例与运行码）、`0051`（临时实例与共享 profile）、`0052`（`.xhtml`/`.xht`
+   纳入 HTML 预览）。
 3. `docs/research/comrak-vs-markdown-it.md`：P0 差分证据；历史重写计划与旧实现归档在
    `docs/archive/`。
 
@@ -208,14 +209,14 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     恢复整树递归或全量预取。目录行只展开、文件行才导航；每次加载默认收起，展开状态
     才存 localStorage。导航不挤压正文。读不了的目录/条目跳过并返回 `partial: true`，
     只有根目录本身不可读才 500。不要恢复“当前目录侧栏”或“目录/文件”分组文字。
-11. **HTML 文件（Trust 门控）**：`trusted` 根下 `/x.html` 直接以原字节
-    `text/html` 顶层返回，无 mirador 外壳、无 sandbox、无 CSP——这是 Python 版/
-    静态服务器的行为，脚本、localStorage、同源 fetch、下载与顶层链接都正常。
-    `untrusted` 根下 `/x.html` **302 到 HTML 第二 origin**（见 12），不再套沙箱
-    外壳。`?raw=1` 始终是主 origin 的源码页；`?view=1` 不再有独立语义，按普通
-    HTML 请求交接；`--safe` 只给源码。Trusted raw 是顶层同源，脚本能读站点数据；
-    不要让未信任根在主 origin 直出原文，也不要把 Markdown 的一次性令牌扩展成
-    HTML raw。
+11. **HTML 文件（Trust 门控，含 `.xhtml`/`.xht`）**：`trusted` 根下 `/x.html` 直接以
+    原字节 `text/html` 顶层返回，`.xhtml`/`.xht` 以 `application/xhtml+xml` 顶层返回；
+    无 mirador 外壳、无 sandbox、无 CSP——这是 Python 版/静态服务器的行为，脚本、
+    localStorage、同源 fetch、下载与顶层链接都正常。`untrusted` 根下 `/x.html` 与
+    `.xhtml`/`.xht` **302 到 HTML 第二 origin**（见 12），不再套沙箱外壳。`?raw=1`
+    始终是主 origin 的源码页；`?view=1` 不再有独立语义，按普通 HTML 请求交接；
+    `--safe` 只给源码。Trusted raw 是顶层同源，脚本能读站点数据；不要让未信任根在
+    主 origin 直出原文，也不要把 Markdown 的一次性令牌扩展成 HTML/XHTML raw。
 12. **HTML 第二 origin**：未信任根的独立 HTML 由第二个监听端口承载，主 origin
     只做 302。第二 origin 是**只读静态镜像**：整个 root 按真实 MIME 返回，只
     允许 GET/HEAD；不挂 mirador 外壳、导航、搜索、`__mirador` 内部路由与内嵌资产；
@@ -231,8 +232,8 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     `Accept`）返回原字节与真实 MIME；无 `Sec-Fetch-*` 时，`Accept: */*` + 子资源
     扩展名（`js/mjs/cjs/css/json/map/webmanifest/xml`）也判为子资源；直接导航仍是
     源码页。`--max-preview` 只用于轻量源码阈值，不强制下载，也不限制子资源。第二 origin 是纯静态镜像，
-    所有文件都按扩展名返回真实 MIME。HTML 内容命中在搜索里必须链到
-    `?raw=1#L<n>`。
+    所有文件都按扩展名返回真实 MIME（`.xhtml`/`.xht` 为 `application/xhtml+xml`）。
+    HTML/XHTML 内容命中在搜索里必须链到 `?raw=1#L<n>`。
 14. **SVG 直开**：`image/svg+xml` 响应必须带
     `Content-Security-Policy: sandbox allow-top-navigation-by-user-activation`；
     `<img>` 内嵌不受影响。
@@ -269,11 +270,15 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 20. **目录始终列目录**：不自动寻找 `index.html`/`index.htm`；文件路径带尾斜杠
     （字面或 `%2f`）返回 404，目录缺尾斜杠仍是 301。
 21. **文件编码检测**：BOM → UTF-8 校验 → UTF-16 启发式 → chardetng；只作用于
-    mirador 生成的预览/搜索。HTML 原文不转码、不强制 charset；非 HTML
+    mirador 生成的预览/搜索。HTML/XHTML 原文不转码、不强制 charset；非 HTML
     文本的 raw/下载 charset 用检测值，UTF-32 按二进制下载；不做手动编码覆盖。
     无 BOM 中文 UTF-16 可能识别失败，检测标签必须如实写“检测编码”。
-22. **`.xhtml`/`.xht`/`.mf` 是文本源码页**：包内 EPUB 章节与 JAR 清单只进源码页，
-    不扩展 HTML 的 Trust/MIME 路径；不要把 `.epub` 做成阅读器，也不执行 `.jar`/`.apk`。
+22. **`.xhtml`/`.xht` 与 HTML 同规则，`.mf` 仍是文本源码页**：`.xhtml`/`.xht` 与
+    `.html`/`.htm` 共用 Trust 门控、第二 origin、源码预览入口、`?raw=1` 与搜索行
+    链接（trusted 主 origin 原字节 `application/xhtml+xml`；untrusted 302 到 HTML
+    第二 origin 静态镜像；`--safe` 只给源码；压缩包内同样适用）。`.mf`（JAR 清单）
+    只进源码页，不要加进 `is_html_path`；不要把 `.epub` 做成阅读器，也不执行
+    `.jar`/`.apk`。
 23. **CSS 基线是 Chromium 111 + Material 3 单一风格**：`web/src/styles/` 与
     `assets/*.css` 允许 111 以内语法（`color-mix()`、`@container`、`:has()`、`dvh`、
     `overflow: clip` 等）；不得裸用高于 111 的 `light-dark()`、`text-wrap`、`subgrid`、
@@ -358,7 +363,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 | SVG 直开安全 | `serve_file` 的 `SVG_SANDBOX_CSP` |
 | 压缩包虚拟路径/解压 | `src/archive.rs` + `handle`/`handle_archive`/`handle_file` |
 | 新压缩格式/扩展名 | `src/archive.rs` 的 `ArchiveKind`/`ZIP_CONTAINER_EXT`/`extract_*`；先补夹具与 xz 内存上限 |
-| .xhtml/.mf 源码页 | `src/server.rs` 的 `TEXT_EXT`/`source_language_label`/`highlight_language` |
+| .xhtml/.xht HTML 预览、`.mf` 源码页 | `src/plugins/html.rs` 的 `is_html_path`/`html_mime`；`src/server.rs` 的 `classify`/`html_trusted_document`/`raw_mime`/`TEXT_EXT` |
 | 压缩包页面 | `ArchiveView` + `list_dir_with` 的包根页头 |
 | CSP/安全级别 | `csp_header` + `csp_levels` 测试 |
 | Trust 配置 | `src/trust.rs` + 配置往返测试（全局 `trust.toml` 按根目录加锁合并） |
@@ -499,8 +504,10 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
   标签：tar 别名归一为 `tar.bz2`/`tar.xz`，ZIP 容器显示扩展名（`JAR`/`EPUB`/`CBZ`）。
 - **xz 解码内存**：`.tar.xz` 必须用 `XzReader::new_mem_limit`（128 MiB），不要退回
   无上限的 `XzReader::new`；高字典包应整包拒绝。
-- **`.xhtml`/`.mf`**：只加入 `TEXT_EXT` 走源码页，不要加进 `is_html_path`；`.epub`
-  不是阅读器，`.jar`/`.apk` 不执行。
+- **`.xhtml`/`.xht`/`.mf`**：`.xhtml`/`.xht` 走 `src/plugins/html.rs` 的
+  `is_html_path`/`html_mime`，与 HTML 共用 Trust/第二 origin/源码预览路径（不强制
+  charset、不加 CSP）；`.mf` 仍在 `TEXT_EXT` 只走源码页，不要加进 `is_html_path`；
+  `.epub` 不是阅读器，`.jar`/`.apk` 不执行。
 - **文件大小**统一走 `format_size`：1024 进制、KB 起步、1 位小数去尾零；
   不要直接输出 B/KiB。
 - **`target/` 体积**：Cargo 不回收陈旧指纹，长期工作副本能到数 GB（干净基线约

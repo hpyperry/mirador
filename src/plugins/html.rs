@@ -27,10 +27,33 @@ pub(crate) enum FetchKind {
     Subresource,
 }
 
+fn is_xhtml_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("xhtml") || ext.eq_ignore_ascii_case("xht"))
+}
+
+/// `.html` / `.htm` and the XHTML family (`.xhtml` / `.xht`) share the same
+/// Trust gate, second-origin handoff and source preview.
 pub(crate) fn is_html_path(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("html") || ext.eq_ignore_ascii_case("htm"))
+        .is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("html")
+                || ext.eq_ignore_ascii_case("htm")
+                || ext.eq_ignore_ascii_case("xhtml")
+                || ext.eq_ignore_ascii_case("xht")
+        })
+}
+
+/// Raw/document MIME for an HTML-family file. XHTML keeps its XML media type
+/// so browsers parse it as XML; everything else keeps the HTML media type.
+pub(crate) fn html_mime(path: &Path) -> &'static str {
+    if is_xhtml_path(path) {
+        "application/xhtml+xml"
+    } else {
+        "text/html"
+    }
 }
 
 pub(crate) fn is_html_rel(rel: &str) -> bool {

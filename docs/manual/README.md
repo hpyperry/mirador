@@ -33,7 +33,7 @@ cargo build --release
 | `--html-port <n>` | HTML 第二 origin 起始端口（默认主端口 +1） |
 | `--settings-port <n>` | 设置页独立 origin 端口（默认主端口 +2，可保存到配置） |
 | `--trust` / `--untrusted` | 本次运行强制信任 / 不信任，不写配置 |
-| `--safe` | 只放行 Markdown、图片与 HTML 源码；文本与其他文件 404 |
+| `--safe` | 只放行 Markdown、图片与 HTML/XHTML 源码；文本与其他文件 404 |
 | `--max-preview <size>` | 超过后 Markdown 直接显示轻量源码，源码页关闭高亮/缩略图/页内搜索/行锚点；不再强制下载；`0` 表示不限制 |
 | `--no-search` | 关闭搜索页与搜索入口 |
 | `--security-level <0-3>` | CSP 级别：0 严格、1 允许 HTTP、2 关闭、3 允许 localhost HTTP |
@@ -179,16 +179,18 @@ Markdown 文档页的操作区提供“导出图片”“导出 PDF”和“导�
 
 ## 10. HTML 文件
 
-可信根下的 `.html` 会直接以原文打开：脚本、localStorage、同源 fetch、下载和普通
-链接都可用，不套 mirador 外壳。
+可信根下的 `.html`/`.htm` 与 `.xhtml`/`.xht` 会直接以原文打开：`.html`/`.htm` 使用
+`text/html`，`.xhtml`/`.xht` 使用 `application/xhtml+xml`；脚本、localStorage、同源
+fetch、下载和普通链接都可用，不套 mirador 外壳。
 
 
-未信任根下的 HTML 会 302 到独立的 HTML 第二 origin（默认主端口 +1，`--html-port`
+未信任根下的 HTML/XHTML 会 302 到独立的 HTML 第二 origin（默认主端口 +1，`--html-port`
 可覆盖），以只读静态镜像运行，避免未信任页面接触站点数据：
 
 
 `?raw=1` 始终打开主 origin 的源码页；源码页“预览”会指向对应的原文地址。
-`--safe` 下只提供源码，不启动第二 origin。
+`--safe` 下只提供源码，不启动第二 origin。`.mf`（JAR 清单）仍是纯文本源码页，不按
+HTML 预览；`.epub` 也不是阅读器。
 
 ## 11. Trust 拦截面
 
@@ -207,10 +209,10 @@ Markdown 文档页的操作区提供“导出图片”“导出 PDF”和“导�
 
 
 - 点压缩包进入包根，面包屑显示包名；主岛功能区有“下载压缩包”；
-- 包内 Markdown、文本、HTML 源码、图片与下载复用普通文件管线；
+- 包内 Markdown、文本、HTML/XHTML 预览与源码、图片与下载复用普通文件管线；`.xhtml`/`.xht` 与外部文件同规则（trusted 原字节 `application/xhtml+xml` / untrusted 第二 origin），`.mf` 只走源码页；
 - 嵌套压缩包按需逐层进入：`/outer.zip/inner.zip/docs/a.md`，最外层算第 1 层；默认最多 2 层（支持一层嵌套），可用 `--archive-max-depth` 或设置页“压缩包最大嵌套深度（1–5）”调整；内层只在请求到对应路径段时才解压，不会整树递归预解压；
 - 到达上限后，目录页会提示“最深嵌套层（N 层）”，更深层压缩包按普通文件内联/下载（`?download=1` 为附件），带尾斜杠或继续往深处走返回 404；每层独立套用 200 MB / 1 GB / 2 万条 / 100 MB 与加密、穿越、重复、链接跳过规则，跳过提示合并已进入各层的计数；
-- 嵌套内目录的文件夹打包下载、面包屑（各层虚拟根均可点击）与 Markdown 相对链接/图片照常工作；HTML 仍按 trusted 原文 / untrusted 第二 origin 处理，`--safe` 下整条压缩包链路不可见；
+- 嵌套内目录的文件夹打包下载、面包屑（各层虚拟根均可点击）与 Markdown 相对链接/图片照常工作；HTML/XHTML 仍按 trusted 原文 / untrusted 第二 origin 处理，`--safe` 下整条压缩包链路不可见；
 - 包内条目遵循同样的 `--max-preview` 轻量源码规则与 Trust 约束。
 - 压缩包体积、解压总量、条目数、单条目大小与解压缓存上限默认 200 MB / 1 GB / 2 万条 / 100 MB / 4 GB，可用 `--archive-*` 或设置页「资源限制」调整（见第 1 节）。
 
@@ -256,7 +258,9 @@ UTF-32 按二进制下载。需要原始字节时用“下载”。
 - 390px 宽时超长文件名最多两行截断，完整名称放在 `title`。
 - 未信任 HTML 的第二 origin 会暴露整个 root（含隐藏文件与 `.git`），不要在
   含机密的目录里运行未信任 HTML。
-- 超过 `--max-preview` 的 Markdown 直接显示轻量源码；HTML 仍正常渲染，其源码页
+- `.xhtml`/`.xht` 按 XML 文档解析；Chromium 不执行 XML 文档中的外部
+  `<script type="module">`，内联脚本与经典外链脚本照常运行，这不是安全限制。
+- 超过 `--max-preview` 的 Markdown 直接显示轻量源码；HTML/XHTML 仍正常渲染，其源码页
   与所有源码/文本页关闭语法高亮、缩略图、页内查找和行锚点；图片与音视频不受上限
   限制，仍按原字节内联与预览；只有显式下载才返回附件；`.tar.zst`、RAR 与单文件
   压缩流按普通文件下载；front matter 会被消费。

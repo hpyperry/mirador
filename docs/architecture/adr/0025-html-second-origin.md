@@ -1,6 +1,6 @@
 # 未信任 HTML：第二 origin 静态镜像
 
-- Status: accepted；取代早期“未信任根 = mirador 外壳 + sandbox iframe”的路径；trusted 根的原文直出与 `--safe` 规则不变。裸 HTML 的 Trust/CSP 仍由 [ADR 0006](0006-html-trust-and-csp.md) 约束。
+- Status: accepted；取代早期“未信任根 = mirador 外壳 + sandbox iframe”的路径；trusted 根的原文直出与 `--safe` 规则不变。裸 HTML 的 Trust/CSP 仍由 [ADR 0006](0006-html-trust-and-csp.md) 约束。`.xhtml`/`.xht` 作为 HTML 家族扩展名纳入同一路径，见 [ADR 0052](0052-xhtml-html-preview.md)。
 - Date: 2026-11-06
 
 ## 背景
@@ -23,7 +23,8 @@
 
 - 主 origin 只负责 Markdown、源码页、搜索、导航与 Trust 拦截。
 - 未信任根的 `/x.html` 返回 **302**，`Location` 指向
-  `http://<当前请求 Host>:<HTML 端口>/x.html`。
+  `http://<当前请求 Host>:<HTML 端口>/x.html`。`.xhtml`/`.xht` 同规则，第二 origin 以
+  `application/xhtml+xml` 返回（ADR 0052）。
 - 第二 origin 是**只读静态镜像**：整个服务根按真实 MIME 返回，GET/HEAD；
   不挂 mirador 外壳、导航、搜索、`__mirador` 内部路由与内嵌资产。
 - HTML 在第二 origin 以原文顶层运行；不同端口是不同 origin，因此
@@ -85,8 +86,8 @@
 
 ## 后果
 
-- 未信任根的 HTML 恢复静态服务器体验；模块、PWA、存储、同源 fetch、下载与顶层
-  链接都能工作。
+- 未信任根的 HTML（含 `.xhtml`/`.xht`）恢复静态服务器体验；模块、PWA、存储、同源 fetch、
+  下载与顶层链接都能工作。
 - 需要多一个监听端口；端口变化会让第二 origin 的 `localStorage` 重新开始。
 - Service Worker 仍受浏览器安全上下文限制：`localhost`/HTTPS 可用，局域网 HTTP
   访问时不可用；这和普通静态站点一致。
@@ -98,7 +99,8 @@
 - Rust 单测：302 Location、Host 端口剥离、静态 MIME、目录 404、内部路由不可用、
   SVG CSP、压缩包条目、端口不可用回退源码页。
 - `node tests/run-feature.mjs html`：untrusted 302、第二 origin 原文/MIME/无 CSP、源码页
-  预览链接、压缩包 HTML、`--html-port`、端口冲突回退。
+  预览链接、压缩包 HTML、`--html-port`、端口冲突回退；`.xhtml`/`.xht` 的
+  `application/xhtml+xml`、trusted 原文、untrusted 第二 origin 与 `--safe` 源码。
 - `node tests/run-feature.mjs html` 的浏览器断言：module + sessionStorage + service worker + fetch +
   相对 CSS 在第二 origin 全部可用；主 origin 无 iframe/外壳。
 - 人工复测：`tests/fixtures/html/README.md`。

@@ -16,7 +16,7 @@ const fixtures = [
   ['/format/component.tsx', 'component.tsx'], ['/format/styles.css', 'styles.css'],
   ['/format/styles.scss', 'styles.scss'], ['/format/styles.less', 'styles.less'],
   ['/format/page.html?raw=1', 'page.html'], ['/format/legacy.htm?raw=1', 'legacy.htm'],
-  ['/format/page.xhtml', 'page.xhtml'], ['/format/page.xht', 'page.xht'],
+  ['/format/page.xhtml?raw=1', 'page.xhtml'], ['/format/page.xht?raw=1', 'page.xht'],
   ['/format/notes.md?raw=1', 'notes.md'], ['/format/guide.markdown?raw=1', 'guide.markdown'],
   ['/format/config.yaml', 'config.yaml'], ['/format/config.yml', 'config.yml'],
   ['/format/doc.mdx', 'doc.mdx'], ['/format/data.json5', 'data.json5'],

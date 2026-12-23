@@ -5,7 +5,7 @@
 
 当前 Markdown、源码页与搜索都直接 `String::from_utf8_lossy`：GBK/Shift_JIS 文件
 预览乱码，UTF-16 因含 NUL 被当二进制下载。决定增加启发式编码检测，让 mirador
-生成的预览统一解码成 UTF-8，同时在页面上显示检测编码；HTML 原文按
+生成的预览统一解码成 UTF-8，同时在页面上显示检测编码；HTML/XHTML 原文按
 [ADR 0025](0025-html-second-origin.md) 与 [ADR 0006](0006-html-trust-and-csp.md)
 保持原字节，不强制 charset、不转码。
 
@@ -44,15 +44,15 @@
 - 编码标签：BOM 追加 ` BOM`（如 `UTF-8 BOM`、`UTF-16LE BOM`）；有替换字符时
   追加 `（有替换）`。`title`/`aria-label` 写明“检测编码”。
 - 目录列表不加编码列；搜索页不显示编码标签。
-- **HTML 原文不显示、不转码**：trusted 根与未信任的 HTML 第二 origin 都按原字节、
-  无 charset 返回，由浏览器按文档自己的 BOM/meta 解码（ADR 0025）。
+- **HTML/XHTML 原文不显示、不转码**：trusted 根与未信任的 HTML 第二 origin 都按原字节、
+  无 charset 返回，由浏览器按文档自己的 BOM/meta/XML 声明解码（ADR 0025、ADR 0052）。
 
 ### 4. 下载与子资源
 
 - `?download=1`、`?raw=` 子资源始终发送原始字节。
 - 非 HTML 文本（Markdown、纯文本、JSON、CSS、JS、XML）的 `Content-Type`
-  charset 使用检测值；HTML 响应（trusted 原文、HTML 下载、HTML 子资源）保持
-  `text/html` 不带 charset。
+  charset 使用检测值；HTML/XHTML 响应（trusted 原文、第二 origin、下载、子资源）保持
+  `text/html` / `application/xhtml+xml` 不带 charset。
 - 流式响应只按前 64 KiB 检测 charset；大文件后段若有不同编码，头部可能不准确。
   预览/搜索不受这个限制，它们用完整字节。
 
@@ -72,7 +72,7 @@
 
 - **只支持 UTF-8/BOM**：不新增依赖，但 GBK/Shift_JIS 仍乱码，不满足需求。
 - **只用 encoding_rs 手写启发式**：产物更小，但中文/日文误判概率明显更高。
-- **让 HTML 也按检测编码转码**：会让 HTML 的 BOM/meta 声明失效，破坏 HTML 原文
+- **让 HTML/XHTML 也按检测编码转码**：会让 HTML 的 BOM/meta 或 XML 声明失效，破坏原文
   的静态文件语义；否决。
 - **无 BOM UTF-16 也用于未知扩展名**：NUL 启发式误伤二进制的风险高；否决。
 - **下载/raw 也读完整文件再定 charset**：破坏流式响应和大文件内存边界；否决。
