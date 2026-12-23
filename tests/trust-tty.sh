@@ -85,6 +85,7 @@ fi
 SERVER_PID="$(cat "$TMP/pid")"
 PIDS+=("$SERVER_PID")
 chk "TTY 显示信任询问" "$(cat "$TMP/tty.log")" "是否信任该目录"
+chk "TTY 显示信任后果说明" "$(cat "$TMP/tty.log")" "同源脚本"
 chk "TTY 启动后标记 trusted" "$(cat "$TMP/tty.log")" "trust:       trusted"
 CONFIG="$(find "$HOME_DIR" -name trust.toml -type f | head -1)"
 if [ -n "$CONFIG" ]; then ok "信任配置已写入"; else bad "信任配置已写入"; fi

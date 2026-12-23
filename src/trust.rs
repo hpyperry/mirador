@@ -133,11 +133,13 @@ pub fn persist_values(root: &Path, trusted: bool, security_level: u8) -> Result<
     })
 }
 
+pub const TRUST_PROMPT: &str = "信任该目录将允许其中 HTML 在主站点无 CSP、以同源脚本运行（可读全站数据）；不信任仍可只读浏览与下载。\n是否信任该目录？[y/N] ";
+
 fn read_prompt_answer() -> Option<bool> {
     if !std::io::stdin().is_terminal() {
         return None;
     }
-    print!("是否信任该目录？[y/N] ");
+    print!("{TRUST_PROMPT}");
     let _ = std::io::stdout().flush();
     let mut line = String::new();
     if std::io::stdin().read_line(&mut line).is_err() {
@@ -317,5 +319,12 @@ mod tests {
         let text = toml::to_string_pretty(&config).unwrap();
         assert!(text.contains("trusted = false"));
         assert!(!text.contains("security_level"));
+    }
+
+    #[test]
+    fn trust_prompt_explains_same_origin_html_consequence() {
+        assert!(TRUST_PROMPT.contains("HTML"));
+        assert!(TRUST_PROMPT.contains("同源脚本"));
+        assert!(TRUST_PROMPT.ends_with("是否信任该目录？[y/N] "));
     }
 }

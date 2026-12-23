@@ -34,7 +34,7 @@ mirador 是一个**单文件、离线、零外部请求**的只读目录/工作�
 - **压缩包浏览**：ZIP（含 JAR/EPUB/CBZ 等容器）、tar 家族与 7z 以虚拟目录浏览，
   包内条目复用 Markdown、源码、图片与下载管线。
 - **编码检测**：GBK、Shift_JIS、UTF-16 等文本先检测再预览，下载与 raw 保留原始字节。
-- **Trust 与 CSP**：未信任目录有一次性确认；CSP 默认严格，脚本只信任 per-response nonce。
+- **Trust 与 CSP**：信任目录允许其中 HTML 在主 origin 无 CSP、以同源脚本运行；未信任目录有一次性确认，CSP 默认严格，脚本只信任 per-response nonce。
 - **主题与导航**：跟随系统 / 浅色 / 深色，全站导航、TOC、快捷键与响应式布局。
 - **离线单文件**：所有 CSS、JavaScript、高亮包与 Worker 都内嵌在二进制里，运行时
   不请求任何外部资源；支持 HTTPS 与同端口 HTTP 308 跳转。
@@ -69,7 +69,8 @@ cargo build --release
 ```
 
 `--root` 可以是任意目录；默认只监听本机，需要局域网访问时把 `--host` 改成
-`0.0.0.0`。其余参数（`--profile`、`--trust`、`--safe`、`--max-preview`、
+`0.0.0.0`（无登录认证，整个 `--root` 对可访问该端口的设备可读，未信任 HTML 的第二
+origin 静态镜像还包含隐藏文件与 `.git` 路径）。其余参数（`--profile`、`--trust`、`--safe`、`--max-preview`、
 `--export-max-bytes`、`--export-max-pages`、`--export-max-depth`、`--archive-max-depth`、`--no-search`、
 `--security-level`、`--tls-cert` / `--tls-key`（同端口明文 HTTP 自动 308 跳转
 HTTPS）等）见使用手册。

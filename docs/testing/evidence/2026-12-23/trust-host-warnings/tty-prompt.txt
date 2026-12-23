@@ -1,0 +1,13 @@
+信任该目录将允许其中 HTML 在主站点无 CSP、以同源脚本运行（可读全站数据）；不信任仍可只读浏览与下载。
+是否信任该目录？[y/N] ^Dn
+mirador 4.2.0  单文件离线只读目录与工作区浏览
+  root:        /private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/tmp.bfkB795ghS
+  listen:      http://127.0.0.1:51600
+  instance:    kfq34d9g (临时)
+  config:      (临时实例，仅内存配置)
+  html:        http://127.0.0.1:51601
+  max preview: 20 MB
+  safe:        off
+  search:      on
+  trust:       untrusted
+  security:    0 Strict
