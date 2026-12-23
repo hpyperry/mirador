@@ -171,6 +171,22 @@ export default async function run(check) {
         redirect: 'manual',
       });
     };
+    const postJson = (body, headers = {}) => post(body, { accept: 'application/json', ...headers });
+    const readJson = async (response) => {
+      const text = await response.text();
+      let body = null;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        // Leave body null so the assertion below reports the unexpected HTML.
+      }
+      return {
+        status: response.status,
+        contentType: response.headers.get('content-type') || '',
+        text,
+        body,
+      };
+    };
     const base = {
       csrf: token,
       host: '127.0.0.1',
@@ -215,12 +231,65 @@ export default async function run(check) {
       check.eq('settings rejects occupied listen port before restart', occupied.status, 400);
       const occupiedHtml = await occupied.text();
       check.includes('occupied port explains in Chinese', occupiedHtml, '无法监听');
+      check.includes('occupied port fallback reopens confirmation', occupiedHtml, 'data-open-confirm="1"');
+      check.includes('occupied port fallback keeps pending restart action', occupiedHtml, 'data-confirm-action="restart"');
+      check.includes('occupied port fallback marks the failing field', occupiedHtml, 'data-confirm-field="port"');
+      check.includes('occupied port fallback preserves the submitted port', occupiedHtml, `value="${blockedPort}"`);
+      check.includes('occupied port fallback keeps the error inside the dialog', occupiedHtml, 'id="settings-confirm-error" role="alert"');
+      check.eq('occupied port fallback moves no error outside the dialog', occupiedHtml.includes('source-notice settings-error'), false);
+      const occupiedJson = await readJson(
+        await postJson({ ...base, port: String(blockedPort), action: 'restart' }),
+      );
+      check.eq('occupied listen port returns a JSON validation error', occupiedJson.status, 400);
+      check.includes('occupied port JSON error uses application/json', occupiedJson.contentType, 'application/json');
+      check.eq('occupied port JSON error explains the failure', occupiedJson.body?.error?.includes('无法监听'), true);
+      check.eq('occupied port JSON error maps to the port field', occupiedJson.body?.field, 'port');
+      check.eq('occupied port JSON error targets the confirmation dialog', occupiedJson.body?.dialog, 'confirm');
+      check.eq('occupied port JSON error is not an HTML document', occupiedJson.text.includes('<html') || occupiedJson.text.includes('<dialog'), false);
       const occupiedHtmlPort = await post({ ...base, html_port: String(blockedPort) });
       check.eq('settings rejects occupied html port before restart', occupiedHtmlPort.status, 400);
       check.includes('occupied html port explains in Chinese', await occupiedHtmlPort.text(), '无法监听 HTML 第二 origin 端口');
     } finally {
       await new Promise((resolve) => blocker.close(resolve));
     }
+    const readJsonError = async (overrides = {}, headers = {}) =>
+      readJson(await postJson({ ...base, ...overrides }, headers));
+    const missingRootJson = await readJsonError({ root: join(tmpdir(), 'mirador-missing-root-225') });
+    check.eq('missing root returns a JSON validation error', missingRootJson.status, 400);
+    check.eq('missing root JSON error maps to the root field', missingRootJson.body?.field, 'root');
+    check.eq('missing root JSON error explains the failure', missingRootJson.body?.error?.includes('根目录不存在'), true);
+    const badTlsJson = await readJsonError({
+      tls_cert_path: join(tmpdir(), 'mirador-missing-cert-225.pem'),
+      tls_key_path: join(tmpdir(), 'mirador-missing-key-225.pem'),
+    });
+    check.eq('invalid TLS returns a JSON validation error', badTlsJson.status, 400);
+    check.eq('invalid TLS JSON error maps to the cert field', badTlsJson.body?.field, 'tls_cert_path');
+    check.eq('invalid TLS JSON error explains the failure', badTlsJson.body?.error?.includes('TLS 配置无效'), true);
+    const invalidSizeJson = await readJsonError({ max_preview: 'bad' });
+    check.eq('invalid size returns a JSON validation error', invalidSizeJson.status, 400);
+    check.eq('invalid size JSON error maps to the numeric size field', invalidSizeJson.body?.field, 'max_preview_value');
+    check.eq('invalid size JSON error explains the failure', invalidSizeJson.body?.error?.includes('--max-preview'), true);
+    const portConflictJson = await readJsonError({ settings_port: String(server.port) });
+    check.eq('port conflict returns a JSON validation error', portConflictJson.status, 400);
+    check.eq('port conflict JSON error maps to the settings port field', portConflictJson.body?.field, 'settings_port');
+    const htmlConflictJson = await readJsonError({ html_port: String(server.port) });
+    check.eq('html port conflict JSON error maps to the html port field', htmlConflictJson.body?.field, 'html_port');
+    const badCsrfJson = await readJsonError({ csrf: 'wrong' });
+    check.eq('bad csrf returns a JSON error', badCsrfJson.status, 403);
+    check.eq('bad csrf JSON error has no HTML page', badCsrfJson.body?.error, '设置请求已失效，请刷新设置页后重试');
+    const badOriginJson = await readJsonError({}, { origin: 'http://evil.example' });
+    check.eq('cross-origin submit returns a JSON error', badOriginJson.status, 403);
+    check.eq('cross-origin JSON error explains itself', badOriginJson.body?.error, '不允许的跨站提交');
+    const noSessionJsonResponse = await fetch(cleanUrl, {
+      method: 'POST',
+      headers: { accept: 'application/json' },
+      body: new FormData(),
+      redirect: 'manual',
+    });
+    const noSessionJson = await readJson(noSessionJsonResponse);
+    check.eq('missing session returns a JSON error', noSessionJson.status, 404);
+    check.eq('missing session JSON error explains expiry', noSessionJson.body?.error?.includes('设置会话已过期'), true);
+    check.eq('JSON validation failures create no profile', existsSync(join(server.configDir, 'instances', 'main')), false);
     const stalePlugin = await post({
       ...base,
       plugins_form: '1',
@@ -516,18 +585,24 @@ export default async function run(check) {
           const blockedPort = blocker.address().port;
           let validationErrorText = '';
           try {
-            await priorityBrowser.evaluate(`(() => { const input = document.querySelector('input[name="port"]'); input.value = '${blockedPort}'; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('button[value="save"]').click(); })()`);
+            await priorityBrowser.evaluate(`(() => { window.__settingsInlineMarker = 'keep'; window.__settingsInlineDocument = document; document.getElementById('settings-confirm-dialog').dataset.inlineMarker = 'keep'; const input = document.querySelector('input[name="port"]'); input.value = '${blockedPort}'; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('button[value="save"]').click(); })()`);
             await priorityBrowser.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
             await priorityBrowser.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
             check.eq('server validation error stays inside confirm dialog', await priorityBrowser.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true && document.getElementById('settings-confirm-error')?.hidden === false && document.getElementById('settings-confirm-error').textContent.includes('无法监听')`, 5000), true);
             validationErrorText = await priorityBrowser.evaluate(`document.getElementById('settings-confirm-error')?.textContent || ''`);
-            check.eq('server reopened confirmation keeps grouped final values', await priorityBrowser.evaluate(`(() => { const groups = Array.from(document.querySelectorAll('.settings-confirm-group')); return groups.length >= 2 && groups.every((group) => group.querySelectorAll('.settings-confirm-item').length > 0) && document.querySelectorAll('.settings-confirm-item').length >= 3 && document.getElementById('settings-confirm-desc')?.textContent.startsWith('共 '); })()`), true);
+            check.eq('server validation error reuses the open confirmation without page reload', await priorityBrowser.evaluate(`window.__settingsInlineMarker === 'keep' && window.__settingsInlineDocument === document && document.getElementById('settings-confirm-dialog').dataset.inlineMarker === 'keep'`), true);
+            check.eq('server validation error keeps edited form values intact', await priorityBrowser.evaluate(`(() => { const size = document.querySelector('input[name="max_preview_value"]'); return document.querySelector('input[name="port"]').value === '${blockedPort}' && size.value === '888' && document.querySelector('select[name="max_preview_unit"]').value === 'K' && document.querySelector('input[name="max_preview"]').value === '888K'; })()`), true);
+            check.eq('server validation error marks and reveals the failing field', await priorityBrowser.evaluate(`(() => { const input = document.querySelector('input[name="port"]'); const error = document.getElementById('settings-error-port'); return input.getAttribute('aria-invalid') === 'true' && error?.hidden === false && error.textContent.includes('无法监听') && input.closest('details').open === true; })()`), true);
+            check.eq('server validation error offers field jump and keeps dialog focus', await priorityBrowser.evaluate(`(() => { const goto = document.getElementById('settings-confirm-goto'); return goto?.hidden === false && goto.textContent.includes('监听端口') && document.activeElement === document.getElementById('settings-confirm-confirm'); })()`), true);
+            check.eq('server validation error keeps pending save action in dialog', await priorityBrowser.evaluate(`document.getElementById('settings-confirm-confirm')?.textContent === '确认保存'`), true);
+            check.eq('server validation error keeps grouped final values in same dialog', await priorityBrowser.evaluate(`(() => { const groups = Array.from(document.querySelectorAll('.settings-confirm-group')); return groups.length >= 2 && groups.every((group) => group.querySelectorAll('.settings-confirm-item').length > 0) && document.querySelectorAll('.settings-confirm-item').length >= 3 && document.getElementById('settings-confirm-desc')?.textContent.startsWith('共 '); })()`), true);
             check.eq('confirm validation error does not show outside dialog', await priorityBrowser.evaluate(`document.getElementById('settings-confirm-dialog').open === true && document.querySelector('.settings-error') === null && location.search === '?__mirador=settings'`), true);
           } finally {
             await new Promise((resolve) => blocker.close(resolve));
           }
           check.includes('validation error uses formal Chinese message', validationErrorText, '无法监听');
-          await priorityBrowser.evaluate(`document.getElementById('settings-confirm-cancel').click()`);
+          await priorityBrowser.evaluate(`document.getElementById('settings-confirm-goto').click()`);
+          check.eq('field jump closes confirmation and focuses the invalid field', await priorityBrowser.evaluate(`document.getElementById('settings-confirm-dialog').open === false && document.activeElement === document.querySelector('input[name="port"]') && document.getElementById('settings-error-port').hidden === false`), true);
           await priorityBrowser.evaluate(`(() => { const input = document.querySelector('input[name="port"]'); input.value = '${priorityServer.port}'; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('button[value="save"]').click(); })()`);
           await priorityBrowser.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
           await priorityBrowser.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
@@ -544,6 +619,169 @@ export default async function run(check) {
       }
     } finally {
       await rm(overrideProfileDir, { recursive: true, force: true }).catch(() => {});
+    }
+
+    // #225: server-side validation failures after confirming must stay in the
+    // current dialog/page, keep form values, field context and pending action,
+    // without a full page re-render. Success still saves or restarts as before.
+    const inlineConfigDir = await mkdtemp(join(tmpdir(), 'mirador-settings-inline-'));
+    const inlineProfileDir = await mkdtemp(join(tmpdir(), 'mirador-settings-inline-profile-'));
+    try {
+      await writeFile(join(inlineProfileDir, 'settings.toml'), `root = "${join(FIXTURES, 'settings/root')}"\n`);
+      const inlineMissingRoot = join(tmpdir(), 'mirador-inline-missing-root-225');
+      const inlineServer = await startServer({
+        root: join(FIXTURES, 'settings/root'),
+        mode: 'trusted',
+        configDir: inlineConfigDir,
+        extraArgs: ['--profile', inlineProfileDir],
+      });
+      try {
+        const inlinePage = await browser.openPage();
+        try {
+          await inlinePage.goto(newSettingsLink(inlineServer));
+          check.eq('inline-error settings page opens', await inlinePage.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
+
+          await inlinePage.evaluate(`(() => {
+            window.__inlineMarker = 'client';
+            window.__inlineDocument = document;
+            document.getElementById('settings-confirm-dialog').dataset.inlineMarker = 'client';
+            const size = document.querySelector('input[name="max_preview_value"]');
+            size.value = '17';
+            size.dispatchEvent(new Event('input', { bubbles: true }));
+            document.querySelector('button[value="save"]').click();
+          })()`);
+          check.eq('inline client-error test opens confirmation', await inlinePage.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000), true);
+          await inlinePage.evaluate(`(() => {
+            const input = document.querySelector('input[name="port"]');
+            input.value = 'not-a-port';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            document.getElementById('settings-confirm-confirm').click();
+          })()`);
+          check.eq('client validation inside confirmation reports in the dialog', await inlinePage.waitFor(`document.getElementById('settings-confirm-error')?.hidden === false && document.getElementById('settings-confirm-error').textContent.includes('监听端口必须是')`, 2000), true);
+          check.eq('client validation inside confirmation keeps dialog and page', await inlinePage.evaluate(`window.__inlineMarker === 'client' && window.__inlineDocument === document && document.getElementById('settings-confirm-dialog')?.open === true && document.getElementById('settings-confirm-dialog').dataset.inlineMarker === 'client'`), true);
+          check.eq('client validation inside confirmation marks and focuses error context', await inlinePage.evaluate(`(() => { const input = document.querySelector('input[name="port"]'); const goto = document.getElementById('settings-confirm-goto'); return input.getAttribute('aria-invalid') === 'true' && document.getElementById('settings-error-port')?.hidden === false && goto?.hidden === false && goto.textContent.includes('监听端口') && document.activeElement === document.getElementById('settings-confirm-confirm'); })()`), true);
+          await inlinePage.evaluate(`document.getElementById('settings-confirm-goto').click()`);
+          check.eq('client validation jump focuses the invalid field', await inlinePage.evaluate(`document.getElementById('settings-confirm-dialog').open === false && document.activeElement === document.querySelector('input[name="port"]') && document.getElementById('settings-error-port').hidden === false`), true);
+
+          await inlinePage.evaluate(`(() => {
+            const port = document.querySelector('input[name="port"]');
+            port.value = '${inlineServer.port}';
+            port.dispatchEvent(new Event('input', { bubbles: true }));
+            document.querySelector('button[value="save"]').click();
+          })()`);
+          await inlinePage.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
+          await inlinePage.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
+          check.eq('confirmation save after inline error navigates to saved page', await inlinePage.waitFor(`location.search === '?__mirador=settings' && document.getElementById('settings-saved-status') !== null && document.getElementById('settings-inline-error') === null`, 5000), true);
+          const inlineSaved = await readFile(join(inlineProfileDir, 'settings.toml'), 'utf8');
+          check.includes('confirmation save after inline error persists edited value', inlineSaved, 'max_preview = "17M"');
+
+          const blocker = net.createServer();
+          await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
+          const blockedPort = blocker.address().port;
+          let inlineRestartError = '';
+          try {
+            await inlinePage.evaluate(`(() => {
+              window.__inlineMarker = 'restart';
+              window.__inlineDocument = document;
+              document.getElementById('settings-confirm-dialog').dataset.inlineMarker = 'restart';
+              const port = document.querySelector('input[name="port"]');
+              port.value = '${blockedPort}';
+              port.dispatchEvent(new Event('input', { bubbles: true }));
+              document.querySelector('button[value="restart"]').click();
+            })()`);
+            await inlinePage.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
+            check.eq('restart confirmation labels pending restart action', await inlinePage.evaluate(`document.getElementById('settings-confirm-confirm')?.textContent`), '确认保存并重启');
+            await inlinePage.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
+            check.eq('restart server validation error stays in current confirmation', await inlinePage.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true && document.getElementById('settings-confirm-error')?.hidden === false && document.getElementById('settings-confirm-error').textContent.includes('无法监听')`, 5000), true);
+            inlineRestartError = await inlinePage.evaluate(`document.getElementById('settings-confirm-error')?.textContent || ''`);
+            check.eq('restart server validation error reuses dialog without reload', await inlinePage.evaluate(`window.__inlineMarker === 'restart' && window.__inlineDocument === document && document.getElementById('settings-confirm-dialog').dataset.inlineMarker === 'restart'`), true);
+            check.eq('restart server validation error keeps port value and pending action', await inlinePage.evaluate(`(() => { const dialog = document.getElementById('settings-confirm-dialog'); const input = document.querySelector('input[name="port"]'); const button = document.getElementById('settings-confirm-confirm'); return input.value === '${blockedPort}' && input.getAttribute('aria-invalid') === 'true' && document.getElementById('settings-error-port')?.hidden === false && button?.textContent === '确认保存并重启' && dialog.querySelectorAll('.settings-confirm-item').length >= 1 && dialog.querySelector('.settings-confirm-item .settings-confirm-field')?.textContent === '监听端口'; })()`), true);
+            check.eq('restart server validation error keeps dialog focus and jump', await inlinePage.evaluate(`(() => { const goto = document.getElementById('settings-confirm-goto'); return goto?.hidden === false && goto.textContent.includes('监听端口') && document.activeElement === document.getElementById('settings-confirm-confirm'); })()`), true);
+            await inlinePage.evaluate(`(() => { const error = document.getElementById('settings-confirm-error'); error.textContent = ''; error.hidden = true; document.getElementById('settings-confirm-confirm').click(); })()`);
+            check.eq('retrying pending restart keeps inline error without reload', await inlinePage.waitFor(`document.getElementById('settings-confirm-confirm')?.disabled === false && document.getElementById('settings-confirm-error')?.hidden === false && document.getElementById('settings-confirm-error').textContent.includes('无法监听') && document.getElementById('settings-confirm-confirm')?.textContent === '确认保存并重启'`, 5000), true);
+            check.eq('retrying pending restart still uses the same dialog', await inlinePage.evaluate(`window.__inlineMarker === 'restart' && window.__inlineDocument === document && document.getElementById('settings-confirm-dialog').dataset.inlineMarker === 'restart'`), true);
+          } finally {
+            await new Promise((resolve) => blocker.close(resolve));
+          }
+          check.includes('inline restart validation error uses formal Chinese message', inlineRestartError, '无法监听');
+          await inlinePage.evaluate(`document.getElementById('settings-confirm-goto').click()`);
+          check.eq('restart error jump focuses port field', await inlinePage.evaluate(`document.getElementById('settings-confirm-dialog').open === false && document.activeElement === document.querySelector('input[name="port"]')`), true);
+
+          await inlinePage.evaluate(`(() => {
+            const port = document.querySelector('input[name="port"]');
+            port.value = '${inlineServer.port}';
+            port.dispatchEvent(new Event('input', { bubbles: true }));
+            const size = document.querySelector('input[name="max_preview_value"]');
+            size.value = '18';
+            size.dispatchEvent(new Event('input', { bubbles: true }));
+            const root = document.querySelector('input[name="root"]');
+            root.value = ${JSON.stringify(inlineMissingRoot)};
+            root.dispatchEvent(new Event('input', { bubbles: true }));
+            document.querySelector('button[value="save"]').click();
+          })()`);
+          await inlinePage.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
+          await inlinePage.evaluate(`(() => { window.__inlineMarker = 'root'; window.__inlineDocument = document; document.getElementById('settings-confirm-dialog').dataset.inlineMarker = 'root'; document.getElementById('settings-confirm-confirm').click(); })()`);
+          check.eq('missing root server error shows inside current confirmation', await inlinePage.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true && document.getElementById('settings-confirm-error')?.textContent.includes('根目录不存在')`, 5000), true);
+          check.eq('missing root server error reuses dialog without reload', await inlinePage.evaluate(`window.__inlineMarker === 'root' && window.__inlineDocument === document && document.getElementById('settings-confirm-dialog').dataset.inlineMarker === 'root'`), true);
+          check.eq('missing root server error marks and reveals root field', await inlinePage.evaluate(`(() => { const input = document.querySelector('input[name="root"]'); const error = document.getElementById('settings-error-root'); const goto = document.getElementById('settings-confirm-goto'); return input.value === ${JSON.stringify(inlineMissingRoot)} && input.getAttribute('aria-invalid') === 'true' && error?.hidden === false && goto?.hidden === false && goto.textContent.includes('根目录') && input.closest('details').open === true; })()`), true);
+          await inlinePage.evaluate(`document.getElementById('settings-confirm-goto').click()`);
+          check.eq('missing root jump focuses root field', await inlinePage.evaluate(`document.getElementById('settings-confirm-dialog').open === false && document.activeElement === document.querySelector('input[name="root"]')`), true);
+
+          await inlinePage.evaluate(`(() => {
+            const root = document.querySelector('input[name="root"]');
+            root.value = ${JSON.stringify(join(FIXTURES, 'settings/root'))};
+            root.dispatchEvent(new Event('input', { bubbles: true }));
+            const cert = document.querySelector('input[name="tls_cert_path"]');
+            const key = document.querySelector('input[name="tls_key_path"]');
+            cert.value = ${JSON.stringify(join(tmpdir(), 'mirador-inline-missing-cert-225.pem'))};
+            key.value = ${JSON.stringify(join(tmpdir(), 'mirador-inline-missing-key-225.pem'))};
+            cert.dispatchEvent(new Event('input', { bubbles: true }));
+            key.dispatchEvent(new Event('input', { bubbles: true }));
+            document.querySelector('button[value="save"]').click();
+          })()`);
+          await inlinePage.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
+          await inlinePage.evaluate(`(() => { window.__inlineMarker = 'tls'; window.__inlineDocument = document; document.getElementById('settings-confirm-dialog').dataset.inlineMarker = 'tls'; document.getElementById('settings-confirm-confirm').click(); })()`);
+          check.eq('invalid TLS server error shows inside current confirmation', await inlinePage.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true && document.getElementById('settings-confirm-error')?.textContent.includes('TLS 配置无效')`, 5000), true);
+          check.eq('invalid TLS server error reuses dialog without reload', await inlinePage.evaluate(`window.__inlineMarker === 'tls' && window.__inlineDocument === document && document.getElementById('settings-confirm-dialog').dataset.inlineMarker === 'tls'`), true);
+          check.eq('invalid TLS server error marks and reveals cert field', await inlinePage.evaluate(`(() => { const input = document.querySelector('input[name="tls_cert_path"]'); const error = document.getElementById('settings-error-tls_cert_path'); const goto = document.getElementById('settings-confirm-goto'); return input.getAttribute('aria-invalid') === 'true' && error?.hidden === false && error.textContent.includes('TLS 配置无效') && goto?.hidden === false && goto.textContent.includes('TLS 证书') && input.closest('details').open === true; })()`), true);
+          await inlinePage.evaluate(`document.getElementById('settings-confirm-goto').click()`);
+          check.eq('invalid TLS jump focuses cert field', await inlinePage.evaluate(`document.getElementById('settings-confirm-dialog').open === false && document.activeElement === document.querySelector('input[name="tls_cert_path"]')`), true);
+
+          const inlineCodeBeforeRestart = inlineServer.runtimeCode;
+          await inlinePage.evaluate(`(() => {
+            const cert = document.querySelector('input[name="tls_cert_path"]');
+            const key = document.querySelector('input[name="tls_key_path"]');
+            cert.value = '';
+            key.value = '';
+            cert.dispatchEvent(new Event('input', { bubbles: true }));
+            key.dispatchEvent(new Event('input', { bubbles: true }));
+            document.querySelector('button[value="restart"]').click();
+          })()`);
+          check.eq('restart after inline errors opens confirmation', await inlinePage.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000), true);
+          check.eq('restart after inline errors keeps pending restart label', await inlinePage.evaluate(`document.getElementById('settings-confirm-confirm')?.textContent`), '确认保存并重启');
+          await inlinePage.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
+          await sleep(700);
+          check.eq('inline restart server answers after restart', await waitHttp(`${inlineServer.url}/`, 8000), true);
+          const refreshedInline = refreshServerRecord(inlineServer);
+          check.eq('inline restart actually restarted the instance', refreshedInline?.code !== inlineCodeBeforeRestart, true);
+          const inlineRestartedConfig = await readFile(join(inlineProfileDir, 'settings.toml'), 'utf8');
+          check.includes('inline restart persists edited value', inlineRestartedConfig, 'max_preview = "18M"');
+          check.eq('inline restart does not persist rejected TLS paths', inlineRestartedConfig.includes('tls_cert') || inlineRestartedConfig.includes('tls_key'), false);
+          const inlineReopenedLink = newSettingsLink(inlineServer);
+          const inlineReopened = await openSettingsLink(inlineReopenedLink);
+          check.eq('inline restart opens a new settings link', inlineReopened.status, 303);
+          const inlineRestartedPage = await fetchText(`${inlineServer.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: inlineReopened.cookie } });
+          check.eq('inline restarted settings page loads', inlineRestartedPage.status, 200);
+          check.includes('inline restarted settings page shows saved value', inlineRestartedPage.text, 'value="18M"');
+        } finally {
+          await inlinePage.close();
+        }
+      } finally {
+        await inlineServer.stop();
+      }
+    } finally {
+      await rm(inlineConfigDir, { recursive: true, force: true }).catch(() => {});
+      await rm(inlineProfileDir, { recursive: true, force: true }).catch(() => {});
     }
 
     const sameRootEphemeral = await startServer({
@@ -936,6 +1174,9 @@ export default async function run(check) {
         check.eq('duplicate profile precheck keeps dialog open', await modalPage.evaluate(`document.getElementById('settings-profile-dialog')?.open === true && location.search === '?__mirador=settings'`), true);
         check.eq('duplicate profile precheck opens no settings sections', await modalPage.evaluate(`document.querySelectorAll('#settings-page details[open]').length`), 0);
         await modalPage.evaluate(`(() => {
+          window.__profileInlineMarker = 'keep';
+          window.__profileInlineDocument = document;
+          document.getElementById('settings-profile-dialog').dataset.inlineMarker = 'keep';
           const originalFetch = window.fetch.bind(window);
           window.fetch = (input, init) => String(input).includes('check_profile')
             ? Promise.reject(new Error('skip precheck'))
@@ -946,6 +1187,8 @@ export default async function run(check) {
           document.getElementById('settings-profile-confirm').click();
         })()`);
         check.eq('server duplicate fallback reopens dialog with error', await modalPage.waitFor(`document.getElementById('settings-profile-dialog')?.open === true && document.getElementById('settings-profile-error')?.textContent.includes('profile 已存在：taken') && location.search === '?__mirador=settings'`, 5000), true);
+        check.eq('server profile error reuses the open profile dialog without page reload', await modalPage.evaluate(`window.__profileInlineMarker === 'keep' && window.__profileInlineDocument === document && document.getElementById('settings-profile-dialog').dataset.inlineMarker === 'keep'`), true);
+        check.eq('server profile error keeps profile name and focus in dialog', await modalPage.evaluate(`document.getElementById('settings-profile-dialog').open === true && document.getElementById('settings-profile-input')?.value === 'taken' && document.activeElement === document.getElementById('settings-profile-input') && document.getElementById('settings-profile-goto')?.hidden === true`), true);
         check.eq('server duplicate fallback keeps sections collapsed', await modalPage.evaluate(`document.querySelectorAll('#settings-page details[open]').length`), 0);
         await modalPage.evaluate(`document.getElementById('settings-profile-cancel').click()`);
         check.eq('cancel closes profile dialog', await modalPage.evaluate(`document.getElementById('settings-profile-dialog')?.open === false`), true);

@@ -4029,6 +4029,15 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
   font: var(--md-sys-typescale-body-small);
 }
 .settings-profile-error[hidden] { display: none; }
+.settings-dialog-error-area { display: grid; gap: 8px; min-width: 0; }
+.settings-dialog-error-area[hidden] { display: none; }
+.settings-dialog-goto {
+  justify-self: start; min-height: 30px; padding: 4px 12px;
+  border-color: var(--md-sys-color-outline);
+  background: var(--md-sys-color-surface-container-lowest);
+  font: var(--md-sys-typescale-label-medium);
+}
+.settings-dialog-goto[hidden] { display: none; }
 .settings-profile-hint { margin: -4px 0 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); line-height: 1.5; }
 .settings-profile-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
 @media screen and (max-width: 640px) {
