@@ -1,14 +1,20 @@
-import { render } from 'preact';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { Icon } from '../icons';
-import { pushLayer } from '../ui/layers';
+import { render } from "preact";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "preact/hooks";
+import { Icon } from "../icons";
+import { pushLayer } from "../ui/layers";
 
 interface NavNode {
   name: string;
   path: string;
-  type: 'dir' | 'file';
+  type: "dir" | "file";
   href?: string;
-  file_kind?: 'doc' | 'text' | 'image' | 'pdf' | 'binary';
+  file_kind?: "doc" | "text" | "image" | "pdf" | "binary";
   children?: NavNode[];
 }
 
@@ -32,7 +38,7 @@ async function fetchNav<T>(url: string): Promise<T> {
   const timer = window.setTimeout(() => controller.abort(), NAV_TIMEOUT);
   try {
     const response = await fetch(url, {
-      headers: { Accept: 'application/json' },
+      headers: { Accept: "application/json" },
       signal: controller.signal,
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -55,33 +61,38 @@ interface DirStatus {
   error: string;
 }
 
-const EXPANDED_KEY = 'mirador-nav-expanded';
+const EXPANDED_KEY = "mirador-nav-expanded";
 const HOVER_DELAY = 150;
 const HOVER_PREFETCH =
-  typeof window !== 'undefined' &&
-  ((typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover)').matches) ||
-    !('ontouchstart' in window));
+  typeof window !== "undefined" &&
+  ((typeof window.matchMedia === "function" &&
+    window.matchMedia("(hover: hover)").matches) ||
+    !("ontouchstart" in window));
 
 type IdleWindow = Window & {
-  requestIdleCallback?: (callback: () => void, options?: { timeout?: number }) => number;
+  requestIdleCallback?: (
+    callback: () => void,
+    options?: { timeout?: number },
+  ) => number;
   cancelIdleCallback?: (id: number) => void;
 };
 
 function readExpanded(currentPath: string, currentIsDir: boolean): Set<string> {
   const expanded = new Set<string>();
   try {
-    const stored = JSON.parse(localStorage.getItem(EXPANDED_KEY) || '[]');
+    const stored = JSON.parse(localStorage.getItem(EXPANDED_KEY) || "[]");
     if (Array.isArray(stored)) {
       stored.forEach((value) => {
-        if (typeof value === 'string') expanded.add(value);
+        if (typeof value === "string") expanded.add(value);
       });
     }
   } catch {
     // ignore malformed local state
   }
-  const parts = currentPath.split('/').filter(Boolean);
+  const parts = currentPath.split("/").filter(Boolean);
   const dirCount = currentIsDir ? parts.length : parts.length - 1;
-  for (let i = 1; i <= dirCount; i += 1) expanded.add(parts.slice(0, i).join('/'));
+  for (let i = 1; i <= dirCount; i += 1)
+    expanded.add(parts.slice(0, i).join("/"));
   return expanded;
 }
 
@@ -93,9 +104,9 @@ function saveExpanded(expanded: Set<string>): void {
   }
 }
 
-function FileIcon({ kind }: { kind?: NavNode['file_kind'] }) {
-  if (kind === 'doc' || kind === 'text') return <Icon name="file-text" />;
-  if (kind === 'image') return <Icon name="image" />;
+function FileIcon({ kind }: { kind?: NavNode["file_kind"] }) {
+  if (kind === "doc" || kind === "text") return <Icon name="file-text" />;
+  if (kind === "image") return <Icon name="image" />;
   return <Icon name="file" />;
 }
 
@@ -124,7 +135,7 @@ function TreeNode({
 }) {
   const paddingLeft = `${8 + depth * 14}px`;
   const childPaddingLeft = `${8 + (depth + 1) * 14 + 22}px`;
-  const isDir = node.type === 'dir';
+  const isDir = node.type === "dir";
   const isOpen = isDir && expanded.has(node.path);
   const children = node.children ?? loadedChildren[node.path];
   const status = dirStatus[node.path];
@@ -143,7 +154,15 @@ function TreeNode({
     if (!isDir || !isOpen || children !== undefined) return;
     if (status?.loading || status?.error) return;
     void onEnsure(node.path);
-  }, [isDir, isOpen, children, status?.loading, status?.error, node.path, onEnsure]);
+  }, [
+    isDir,
+    isOpen,
+    children,
+    status?.loading,
+    status?.error,
+    node.path,
+    onEnsure,
+  ]);
 
   if (isDir) {
     function onEnter(): void {
@@ -156,7 +175,7 @@ function TreeNode({
     }
 
     return (
-      <div class={`nav-dir${isOpen ? ' is-open' : ''}`}>
+      <div class={`nav-dir${isOpen ? " is-open" : ""}`}>
         <button
           class="nav-row"
           type="button"
@@ -175,7 +194,11 @@ function TreeNode({
             status?.error ? (
               <div class="nav-status" style={{ paddingLeft: childPaddingLeft }}>
                 <span>{status.error}</span>
-                <button class="nav-retry" type="button" onClick={() => onRetry(node.path)}>
+                <button
+                  class="nav-retry"
+                  type="button"
+                  onClick={() => onRetry(node.path)}
+                >
                   重试
                 </button>
               </div>
@@ -215,10 +238,10 @@ function TreeNode({
   const active = node.path === currentPath;
   return (
     <a
-      class={`nav-row nav-file${active ? ' is-active' : ''}`}
+      class={`nav-row nav-file${active ? " is-active" : ""}`}
       href={node.href}
       style={{ paddingLeft }}
-      aria-current={active ? 'page' : undefined}
+      aria-current={active ? "page" : undefined}
       onClick={onNavigate}
     >
       <FileIcon kind={node.file_kind} />
@@ -227,39 +250,76 @@ function TreeNode({
   );
 }
 
-function NavApp({ panel, toggle, rootName, currentPath, currentIsDir }: NavProps) {
-  const [open, setOpen] = useState(false);
-  const [payload, setPayload] = useState<NavPayload | null>(null);
+interface NavExpansion {
+  expanded: Set<string>;
+  applyExpanded: (next: Set<string>) => void;
+  toggleDir: (
+    node: NavNode,
+    ensureChildren: (path: string) => Promise<void>,
+  ) => void;
+}
+
+/** Expanded directory set, persisted across visits. */
+function useNavExpansion(
+  currentPath: string,
+  currentIsDir: boolean,
+): NavExpansion {
   const [expanded, setExpanded] = useState<Set<string>>(() =>
     readExpanded(currentPath, currentIsDir),
   );
-  const [loadedChildren, setLoadedChildren] = useState<Record<string, NavNode[]>>({});
-  const [dirStatus, setDirStatus] = useState<Record<string, DirStatus>>({});
-  const [partial, setPartial] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const loadedRef = useRef(false);
-  const loadingRef = useRef(false);
-  const openRef = useRef(false);
   const expandedRef = useRef(expanded);
-  const loadedChildrenRef = useRef<Record<string, NavNode[]>>({});
-  const pendingRef = useRef<Map<string, Promise<void>>>(new Map());
-  const closeRef = useRef<HTMLButtonElement>(null);
-
-  function applyOpen(next: boolean, restoreFocus = true): void {
-    openRef.current = next;
-    setOpen(next);
-    document.documentElement.dataset.navOpen = next ? '1' : '0';
-    toggle.setAttribute('aria-expanded', String(next));
-    panel.setAttribute('aria-hidden', String(!next));
-    if (next) window.requestAnimationFrame(() => closeRef.current?.focus());
-    else if (restoreFocus) toggle.focus();
-  }
-
   function applyExpanded(next: Set<string>): void {
     expandedRef.current = next;
     setExpanded(next);
   }
+  function toggleDir(
+    node: NavNode,
+    ensureChildren: (path: string) => Promise<void>,
+  ): void {
+    const next = new Set(expandedRef.current);
+    if (next.has(node.path)) {
+      next.delete(node.path);
+    } else {
+      next.add(node.path);
+      if (node.children === undefined) void ensureChildren(node.path);
+    }
+    applyExpanded(next);
+    saveExpanded(next);
+  }
+  return { expanded, applyExpanded, toggleDir };
+}
+
+interface NavData {
+  payload: NavPayload | null;
+  partial: boolean;
+  loading: boolean;
+  error: string;
+  loadedChildren: Record<string, NavNode[]>;
+  dirStatus: Record<string, DirStatus>;
+  ensureChildren: (path: string) => Promise<void>;
+  retryDir: (path: string) => void;
+  load: () => Promise<void>;
+  retry: () => void;
+}
+
+/** Lazily loaded navigation tree, merged per directory. */
+function useNavData(
+  currentPath: string,
+  currentIsDir: boolean,
+  applyExpanded: (next: Set<string>) => void,
+): NavData {
+  const [payload, setPayload] = useState<NavPayload | null>(null);
+  const [loadedChildren, setLoadedChildren] = useState<
+    Record<string, NavNode[]>
+  >({});
+  const [dirStatus, setDirStatus] = useState<Record<string, DirStatus>>({});
+  const [partial, setPartial] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const loadedRef = useRef(false);
+  const loadingRef = useRef(false);
+  const loadedChildrenRef = useRef<Record<string, NavNode[]>>({});
+  const pendingRef = useRef<Map<string, Promise<void>>>(new Map());
 
   const storeChildren = useCallback((path: string, nodes: NavNode[]): void => {
     const next = { ...loadedChildrenRef.current, [path]: nodes };
@@ -269,14 +329,20 @@ function NavApp({ panel, toggle, rootName, currentPath, currentIsDir }: NavProps
 
   const ensureChildren = useCallback(
     (path: string): Promise<void> => {
-      if (loadedChildrenRef.current[path] !== undefined) return Promise.resolve();
+      if (loadedChildrenRef.current[path] !== undefined)
+        return Promise.resolve();
       const pending = pendingRef.current.get(path);
       if (pending) return pending;
-      setDirStatus((current) => ({ ...current, [path]: { loading: true, error: '' } }));
+      setDirStatus((current) => ({
+        ...current,
+        [path]: { loading: true, error: "" },
+      }));
       const promise = (async () => {
         try {
-          const params = new URLSearchParams({ __mirador: 'nav', dir: path });
-          const data = await fetchNav<NavDirPayload>(`/_nav?${params.toString()}`);
+          const params = new URLSearchParams({ __mirador: "nav", dir: path });
+          const data = await fetchNav<NavDirPayload>(
+            `/_nav?${params.toString()}`,
+          );
           storeChildren(path, Array.isArray(data.nodes) ? data.nodes : []);
           if (data.partial) setPartial(true);
           setDirStatus((current) => {
@@ -287,7 +353,7 @@ function NavApp({ panel, toggle, rootName, currentPath, currentIsDir }: NavProps
         } catch {
           setDirStatus((current) => ({
             ...current,
-            [path]: { loading: false, error: '加载失败' },
+            [path]: { loading: false, error: "加载失败" },
           }));
         } finally {
           pendingRef.current.delete(path);
@@ -315,17 +381,17 @@ function NavApp({ panel, toggle, rootName, currentPath, currentIsDir }: NavProps
     if (loadedRef.current || loadingRef.current) return;
     loadingRef.current = true;
     setLoading(true);
-    setError('');
+    setError("");
     try {
-      const params = new URLSearchParams({ __mirador: 'nav' });
-      if (currentPath) params.set('active', currentPath);
+      const params = new URLSearchParams({ __mirador: "nav" });
+      if (currentPath) params.set("active", currentPath);
       const data = await fetchNav<NavPayload>(`/_nav?${params.toString()}`);
       setPayload(data);
       setPartial(Boolean(data.partial));
       applyExpanded(readExpanded(currentPath, currentIsDir));
       loadedRef.current = true;
     } catch {
-      setError('导航加载失败');
+      setError("导航加载失败");
     } finally {
       loadingRef.current = false;
       setLoading(false);
@@ -353,6 +419,67 @@ function NavApp({ panel, toggle, rootName, currentPath, currentIsDir }: NavProps
     };
   }, []);
 
+  function retry(): void {
+    loadedRef.current = false;
+    setPayload(null);
+    setPartial(false);
+    loadedChildrenRef.current = {};
+    setLoadedChildren({});
+    setDirStatus({});
+    pendingRef.current.clear();
+    void load();
+  }
+
+  return {
+    payload,
+    partial,
+    loading,
+    error,
+    loadedChildren,
+    dirStatus,
+    ensureChildren,
+    retryDir,
+    load,
+    retry,
+  };
+}
+
+function NavApp({
+  panel,
+  toggle,
+  rootName,
+  currentPath,
+  currentIsDir,
+}: NavProps) {
+  const [open, setOpen] = useState(false);
+  const openRef = useRef(false);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const expansion = useNavExpansion(currentPath, currentIsDir);
+  const {
+    payload,
+    partial,
+    loading,
+    error,
+    loadedChildren,
+    dirStatus,
+    ensureChildren,
+    retryDir,
+    load,
+    retry,
+  } = useNavData(currentPath, currentIsDir, expansion.applyExpanded);
+  const toggleDir = (node: NavNode): void =>
+    expansion.toggleDir(node, ensureChildren);
+
+  function applyOpen(next: boolean, restoreFocus = true): void {
+    openRef.current = next;
+    setOpen(next);
+    document.documentElement.dataset.navOpen = next ? "1" : "0";
+    toggle.setAttribute("aria-expanded", String(next));
+    panel.setAttribute("aria-hidden", String(!next));
+    if (next) window.requestAnimationFrame(() => closeRef.current?.focus());
+    else if (restoreFocus) toggle.focus();
+  }
+
   useEffect(() => {
     function onToggle(event: Event): void {
       event.preventDefault();
@@ -360,23 +487,23 @@ function NavApp({ panel, toggle, rootName, currentPath, currentIsDir }: NavProps
       applyOpen(next);
       if (next) void load();
     }
-    toggle.addEventListener('click', onToggle);
-    return () => toggle.removeEventListener('click', onToggle);
+    toggle.addEventListener("click", onToggle);
+    return () => toggle.removeEventListener("click", onToggle);
   }, []);
 
   useLayoutEffect(() => {
     if (!open) return;
     return pushLayer({
-      id: 'nav-drawer',
+      id: "nav-drawer",
       contains: (target) => panel.contains(target) || toggle.contains(target),
-      onDismiss: (reason) => applyOpen(false, reason === 'escape'),
+      onDismiss: (reason) => applyOpen(false, reason === "escape"),
     });
   }, [open]);
 
   useEffect(() => {
     if (!open || !payload) return;
     window.requestAnimationFrame(() => {
-      const active = panel.querySelector<HTMLElement>('.nav-file.is-active');
+      const active = panel.querySelector<HTMLElement>(".nav-file.is-active");
       if (!active) return;
       const panelRect = panel.getBoundingClientRect();
       const activeRect = active.getBoundingClientRect();
@@ -392,36 +519,18 @@ function NavApp({ panel, toggle, rootName, currentPath, currentIsDir }: NavProps
     applyOpen(false);
   }
 
-  function toggleDir(node: NavNode): void {
-    const next = new Set(expandedRef.current);
-    if (next.has(node.path)) {
-      next.delete(node.path);
-    } else {
-      next.add(node.path);
-      if (node.children === undefined && loadedChildrenRef.current[node.path] === undefined) {
-        void ensureChildren(node.path);
-      }
-    }
-    applyExpanded(next);
-    saveExpanded(next);
-  }
-
-  function retry(): void {
-    loadedRef.current = false;
-    setPayload(null);
-    setPartial(false);
-    loadedChildrenRef.current = {};
-    setLoadedChildren({});
-    setDirStatus({});
-    pendingRef.current.clear();
-    void load();
-  }
-
   return (
     <>
       <div class="nav-head">
         <span class="nav-root">{payload?.root || rootName}</span>
-        <button class="nav-close" id="nav-close" ref={closeRef} type="button" aria-label="关闭导航" onClick={close}>
+        <button
+          class="nav-close"
+          id="nav-close"
+          ref={closeRef}
+          type="button"
+          aria-label="关闭导航"
+          onClick={close}
+        >
           <Icon name="x" />
         </button>
       </div>
@@ -429,7 +538,9 @@ function NavApp({ panel, toggle, rootName, currentPath, currentIsDir }: NavProps
       {error ? (
         <div class="nav-status">
           <span>{error}</span>
-          <button class="nav-retry" type="button" onClick={retry}>重试</button>
+          <button class="nav-retry" type="button" onClick={retry}>
+            重试
+          </button>
         </div>
       ) : null}
       {payload && open ? (
@@ -440,7 +551,7 @@ function NavApp({ panel, toggle, rootName, currentPath, currentIsDir }: NavProps
                 key={node.path}
                 node={node}
                 depth={0}
-                expanded={expanded}
+                expanded={expansion.expanded}
                 currentPath={currentPath}
                 loadedChildren={loadedChildren}
                 dirStatus={dirStatus}
@@ -451,7 +562,9 @@ function NavApp({ panel, toggle, rootName, currentPath, currentIsDir }: NavProps
               />
             ))}
           </div>
-          {partial ? <div class="nav-note">部分目录无法读取，内容未显示</div> : null}
+          {partial ? (
+            <div class="nav-note">部分目录无法读取，内容未显示</div>
+          ) : null}
         </>
       ) : null}
     </>
@@ -459,16 +572,16 @@ function NavApp({ panel, toggle, rootName, currentPath, currentIsDir }: NavProps
 }
 
 export function mountNav(): void {
-  const panel = document.getElementById('nav-panel');
-  const toggle = document.getElementById('nav-toggle');
+  const panel = document.getElementById("nav-panel");
+  const toggle = document.getElementById("nav-toggle");
   if (!panel || !toggle) return;
   render(
     <NavApp
       panel={panel}
       toggle={toggle}
-      rootName={panel.dataset.root || '导航'}
-      currentPath={document.body.dataset.currentPath || ''}
-      currentIsDir={document.body.dataset.currentDir === '1'}
+      rootName={panel.dataset.root || "导航"}
+      currentPath={document.body.dataset.currentPath || ""}
+      currentIsDir={document.body.dataset.currentDir === "1"}
     />,
     panel,
   );
