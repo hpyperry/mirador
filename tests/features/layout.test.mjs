@@ -873,6 +873,12 @@ export default async function run(check) {
         { label: '返回上一页', href: '/', back: true, fallback: '/', primary: true },
         { label: '返回首页', href: '/', back: false, fallback: null, primary: false },
       ]), true, JSON.stringify(errorActions));
+      // 空态的大图标规则只能命中首个图标，不能把按钮里的图标放大成 48px 灰色。
+      const errorIconStyles = await errorPage.evaluate(`Array.from(document.querySelectorAll('.empty-state[data-error-page="1"] .action .icon')).map((icon) => {
+        const s = getComputedStyle(icon);
+        return { size: s.fontSize, width: s.width, color: s.color, marginBottom: s.marginBottom, labelColor: getComputedStyle(icon.parentElement).color };
+      })`);
+      check.eq('error page action icons stay 18px and inherit their button color', errorIconStyles.length === 2 && errorIconStyles.every((i) => i.size === '18px' && i.width === '18px' && i.color === i.labelColor && i.marginBottom === '0px'), true, JSON.stringify(errorIconStyles));
 
       // 直接打开错误页（没有可回退历史）：不能掉回 about:blank，回首页且替换
       // 当前错误页记录，后退不会又回到错误页。
