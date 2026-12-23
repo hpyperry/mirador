@@ -251,7 +251,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 16. **压缩包解压缓存**：进程私有 0700 临时根；按 (路径, mtime, size) 复用；
     默认上限 200 MB / 解压 1 GB / 2 万条 / 单条 100 MB / 缓存 4 GB（F-132：可用
     `--archive-*` / 设置页「资源限制」调整，必须 >0，0 不表示不限制）；拒绝加密、多卷、绝对路径、
-    `..`、重复路径；链接条目按 `LinkPolicy` 处理（F-135，ADR 0052）：非 Trust 下软链接、
+    `..`、重复路径；链接条目按 `LinkPolicy` 处理（F-136，ADR 0053）：非 Trust 下软链接、
     硬链接、字符/块设备、FIFO、socket 等不支持的条目安全跳过并统计提示，不拒整包、
     绝不写出/跟随；`Trusted && !safe` 下按 Linux unzip/tar 语义解压软链接（相对/绝对/
     宿主目标均可，访问时跟随）与 tar 包内已有普通文件的硬链接，设备/FIFO/socket 与
