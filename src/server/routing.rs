@@ -364,6 +364,7 @@ async fn serve_by_kind(req: &FileRequest<'_>) -> Response {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn handle_file(
     state: &AppState,
     path: &Path,

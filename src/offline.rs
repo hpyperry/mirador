@@ -804,8 +804,8 @@ fn build_page_entries(
                     &title,
                     &prefix,
                     &rewritten,
-                    &normalized_theme,
-                    &normalized_palette,
+                    normalized_theme,
+                    normalized_palette,
                 );
                 page_entries.insert(pkg_path, page.into_bytes());
             }
@@ -833,8 +833,8 @@ fn build_page_entries(
                     &title,
                     &prefix,
                     &rewritten,
-                    &normalized_theme,
-                    &normalized_palette,
+                    normalized_theme,
+                    normalized_palette,
                 );
                 page_entries.insert(pkg_path, page.into_bytes());
             }

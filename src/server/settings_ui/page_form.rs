@@ -342,7 +342,7 @@ pub(super) fn settings_dialogs_html(
              </form></dialog>",
             dialog_open_attr = dialog_open_attr,
             icon = icon("description"),
-            value = escape_html(&profile_name_value),
+            value = escape_html(profile_name_value),
             dialog_error_hidden = dialog_error_hidden,
             dialog_error_text = escape_html(dialog_error_text),
             confirm_label = confirm_label,

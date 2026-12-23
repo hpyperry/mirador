@@ -32,6 +32,7 @@ async fn bind_main_listener(cli: &Cli) -> anyhow::Result<(tokio::net::TcpListene
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_runtime(
     effective: EffectiveSettings,
     trust: TrustState,

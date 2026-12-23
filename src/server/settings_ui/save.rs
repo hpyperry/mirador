@@ -142,7 +142,7 @@ pub(super) async fn resolve_save_location(
 /// Revoke the settings link(s), clear sessions and nudge the restart signal.
 pub(super) fn revoke_and_notify_restart(runtime: &Arc<RuntimeSettings>, original_link_path: &Path) {
     let current_link_path = runtime.instance.link_path();
-    if let Err(error) = settings_link::revoke(&original_link_path) {
+    if let Err(error) = settings_link::revoke(original_link_path) {
         eprintln!("warning: could not revoke settings link: {error}");
     }
     if current_link_path != original_link_path
@@ -270,7 +270,7 @@ pub(super) async fn stage_plugins_update(
     formatter_uploads: &BTreeMap<String, Vec<u8>>,
     failure: &SaveFailure<'_>,
 ) -> Result<Option<crate::plugin::PreparedPluginConfigUpdate>, Response> {
-    let plugins_form = form_checkbox(&form, "plugins_form");
+    let plugins_form = form_checkbox(form, "plugins_form");
     // Validate and stage the shared plugins.toml before any durable write.
     // The prepared update holds the file lock until commit, so another
     // instance cannot save between the revision check and this save.
@@ -286,7 +286,7 @@ pub(super) async fn stage_plugins_update(
                                 continue;
                             }
                             let field = format!("plugin:{}", record.descriptor.id);
-                            if form_checkbox(&form, &field) {
+                            if form_checkbox(form, &field) {
                                 plugin_config.overrides.remove(&record.descriptor.id);
                             } else {
                                 plugin_config
@@ -383,10 +383,10 @@ pub(super) async fn resolve_trust_from_form(
         },
         None => runtime.snapshot.lock().unwrap().security_level,
     };
-    let trusted = form_checkbox(&form, "trusted");
+    let trusted = form_checkbox(form, "trusted");
     let new_root = PathBuf::from(stored.root.as_deref().unwrap_or_default());
     let (trusted, security_level) =
-        saved_trust_values(trusted, security_level, &snapshot_before, &new_root);
+        saved_trust_values(trusted, security_level, snapshot_before, &new_root);
     Ok((trusted, security_level, new_root))
 }
 
@@ -442,7 +442,7 @@ pub(super) async fn finish_restart(
             )
             .await;
     }
-    revoke_and_notify_restart(&runtime, &original_link_path);
+    revoke_and_notify_restart(runtime, original_link_path);
     if wants_json {
         return json_response(
             StatusCode::OK,
@@ -467,7 +467,7 @@ pub(super) async fn validate_save_request(
     let token = form.get("csrf").map(String::as_str).unwrap_or("");
     if token != runtime.csrf {
         return Err(settings_save_early_error(
-            &state,
+            state,
             wants_json,
             StatusCode::FORBIDDEN,
             "设置请求已失效，请刷新设置页后重试",
@@ -484,7 +484,7 @@ pub(super) async fn validate_save_request(
             .unwrap_or("");
         if !origin_matches_host(origin, host) {
             return Err(settings_save_early_error(
-                &state,
+                state,
                 wants_json,
                 StatusCode::FORBIDDEN,
                 "不允许的跨站提交",
@@ -505,7 +505,7 @@ pub(super) async fn parse_stored_form(
     has_profile: bool,
     failure: &SaveFailure<'_>,
 ) -> Result<crate::settings::StoredSettings, Response> {
-    let mut stored = match settings_from_form(&form) {
+    let mut stored = match settings_from_form(form) {
         Ok(stored) => stored,
         Err(message) => {
             return Err(failure
@@ -517,12 +517,12 @@ pub(super) async fn parse_stored_form(
     // showed the actual bound port; only a different number is an edit.
     preserve_auto_ports(
         &mut stored,
-        &snapshot_before,
-        &baseline_before,
-        &explicit_before,
+        snapshot_before,
+        baseline_before,
+        explicit_before,
         has_profile,
     );
-    if let Err(message) = validate_listen_preflight(&state, &stored).await {
+    if let Err(message) = validate_listen_preflight(state, &stored).await {
         return Err(failure
             .respond(&message, SaveErrorDialog::Confirm, StatusCode::BAD_REQUEST)
             .await);

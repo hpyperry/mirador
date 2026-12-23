@@ -301,7 +301,7 @@ pub(super) fn settings_baseline_map(
             "security_level".to_string(),
             trust_baseline.1.unwrap_or(0).to_string(),
         );
-        insert_limit_baselines(&mut baseline_map, &baseline, effective);
+        insert_limit_baselines(&mut baseline_map, baseline, effective);
     }
     baseline_map
 }
@@ -381,6 +381,7 @@ pub(super) fn editor_setup(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn render_settings_page(
     state: &AppState,
     runtime: &RuntimeSettings,
@@ -485,7 +486,7 @@ pub(super) async fn render_settings_page(
         form,
         csrf: &csrf,
         open_attr,
-        chevron: &chevron,
+        chevron,
         override_displays: &override_displays,
         resource_limits_fields: &resource_limits_fields,
         values,

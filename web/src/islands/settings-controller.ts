@@ -181,6 +181,15 @@ export class SettingsController extends SettingsSession {
     for (const element of this.editableFields()) {
       this.initialFields.set(element.name, this.fieldState(element));
     }
+    this.bindFormEvents();
+    this.bindSubmit();
+    this.bindConfirmDialog();
+    this.bindProfileDialog();
+    this.restoreDialogState();
+    this.bindLifecycle();
+  }
+
+  bindFormEvents(): void {
     this.form
       ?.querySelector<HTMLInputElement>('input[name="tls_clear"]')
       ?.addEventListener("change", this.syncTlsClearState);
@@ -259,6 +268,9 @@ export class SettingsController extends SettingsSession {
           : this.validateFieldElement(target),
       );
     });
+  }
+
+  bindSubmit(): void {
     this.form?.addEventListener("submit", (event) => {
       event.preventDefault();
       this.keepUnlocked = true;
@@ -298,6 +310,9 @@ export class SettingsController extends SettingsSession {
       this.pendingSubmitter = buttonSubmitter;
       void this.submitSettings("confirm");
     });
+  }
+
+  bindConfirmDialog(): void {
     this.confirmDialogForm?.addEventListener("submit", (event) => {
       event.preventDefault();
       this.confirmChanges();
@@ -320,6 +335,9 @@ export class SettingsController extends SettingsSession {
       this.revealField(target);
       target.focus();
     });
+  }
+
+  bindProfileDialog(): void {
     this.profileDialogForm?.addEventListener("submit", (event) => {
       event.preventDefault();
       this.confirmProfileDialog();
@@ -347,6 +365,9 @@ export class SettingsController extends SettingsSession {
     this.profileInput?.addEventListener("input", () =>
       this.showProfileError(""),
     );
+  }
+
+  restoreDialogState(): void {
     if (this.profileDialog?.dataset.open === "1") {
       const action =
         this.profileDialog.dataset.pendingAction === "restart"
@@ -412,6 +433,9 @@ export class SettingsController extends SettingsSession {
         this.confirmDialog.setAttribute("open", "");
       }
     }
+  }
+
+  bindLifecycle(): void {
     window.addEventListener("pagehide", this.lock);
     window.addEventListener("pageshow", (event) => {
       if (event.persisted) window.location.reload();

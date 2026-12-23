@@ -83,7 +83,6 @@ fn source_chunked(text: &str, chunk_lines: usize, code_class: &str) -> (String, 
     (out, number)
 }
 
-#[allow(clippy::too_many_arguments)]
 /// Preview target for HTML source pages: trusted origin, archive hand-off
 /// through the main origin, or the second origin.
 async fn source_preview_href(
@@ -276,6 +275,7 @@ impl SourceView<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn source_page(
     state: &AppState,
     path: &Path,

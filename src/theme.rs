@@ -286,7 +286,19 @@ mod tests {
 
     #[test]
     fn app_css_covers_every_manifest_palette_once() {
-        let css = include_str!("../web/src/styles/app.css");
+        // Styles are split across web/src/styles/*.css; check the whole bundle
+        // text in cascade order.
+        let css = concat!(
+            include_str!("../web/src/styles/tokens.css"),
+            include_str!("../web/src/styles/base.css"),
+            include_str!("../web/src/styles/shell.css"),
+            include_str!("../web/src/styles/m3.css"),
+            include_str!("../web/src/styles/m3-components.css"),
+            include_str!("../web/src/styles/settings.css"),
+            include_str!("../web/src/styles/palettes-dark.css"),
+            include_str!("../web/src/styles/loading.css"),
+            include_str!("../web/src/styles/settings-help.css"),
+        );
         let ids = palettes()
             .iter()
             .map(|palette| palette.id.as_str())
