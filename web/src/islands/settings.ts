@@ -7,6 +7,7 @@
 import { copyWithFeedback } from '../copy-feedback';
 import { showToast } from '../utils';
 import { enableHelpTips } from '../help-tip';
+import { mountSettingsHelp } from './settings-help';
 
 const SIZE_FIELD_LABELS: Record<string, string> = {
   max_preview: '预览上限',
@@ -70,6 +71,7 @@ export function mountSettings(): void {
   const page = document.getElementById('settings-page');
   if (!page) return;
   enableHelpTips(page);
+  mountSettingsHelp(page);
   const lockUrl = '/settings/lock?__mirador=settings';
   let keepUnlocked = false;
   let skipLockOnUnload = false;
@@ -201,7 +203,9 @@ export function mountSettings(): void {
     const span = label?.querySelector<HTMLElement>('span');
     if (span) {
       const clone = span.cloneNode(true) as HTMLElement;
-      clone.querySelectorAll('.settings-override-mark').forEach((node) => node.remove());
+      clone
+        .querySelectorAll('.settings-override-mark, .field-help-trigger')
+        .forEach((node) => node.remove());
       const text = clone.textContent?.trim();
       if (text) return text;
     }

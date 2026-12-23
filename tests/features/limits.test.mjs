@@ -135,6 +135,33 @@ export default async function run(check) {
         input.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
       })()`);
       check.eq(
+        'resource limit fields expose `?` help with default, advice and boundary',
+        await page.evaluate(`(() => {
+          const group = Array.from(document.querySelectorAll('details.settings-group')).find((item) => item.querySelector('.settings-summary-title')?.textContent === '资源限制');
+          const triggers = Array.from(group.querySelectorAll('.field-help-trigger'));
+          const keys = triggers.map((trigger) => trigger.getAttribute('data-help-trigger')).sort();
+          const expected = ${JSON.stringify(Object.keys(DEFAULT_LIMITS).sort())};
+          const panels = triggers.map((trigger) => document.getElementById(trigger.getAttribute('aria-controls') || ''));
+          const bad = panels.filter((panel) => !panel || panel.getAttribute('role') !== 'dialog' || panel.hidden !== true ||
+            !panel.querySelector('.field-help__meaning')?.textContent?.trim() ||
+            !Array.from(panel.querySelectorAll('.field-help__facts dt')).some((dt) => dt.textContent === '默认') ||
+            !Array.from(panel.querySelectorAll('.field-help__facts dt')).some((dt) => dt.textContent === '建议') ||
+            !panel.querySelector('.field-help__note')?.textContent?.trim());
+          const text = panels.map((panel) => panel?.textContent || '').join('\\n');
+          const archive = document.getElementById('settings-help-archive_max_bytes')?.textContent || '';
+          const time = document.getElementById('settings-help-search_scan_time_ms')?.textContent || '';
+          return {
+            count: triggers.length,
+            keysMatch: JSON.stringify(keys) === JSON.stringify(expected),
+            bad: bad.length,
+            leaks: ['LRU', 'TTL', 'token', '例如', '素材包'].filter((word) => text.includes(word)),
+            archive: archive.includes('200 MB – 2 GB') && archive.includes('必须大于 0（0 不表示不限制）'),
+            time: time.includes('800–2000 毫秒') && time.includes('1200 毫秒'),
+          };
+        })()`),
+        { count: 14, keysMatch: true, bad: 0, leaks: [], archive: true, time: true },
+      );
+      check.eq(
         'client validates zero resource limit inline',
         await page.evaluate(`(() => {
           const error = document.getElementById('settings-error-archive_max_bytes_value');

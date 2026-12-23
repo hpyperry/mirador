@@ -72,18 +72,33 @@ timeout_ms = 5000
     check.includes('settings groups content plugins', settingsHtml, '内容与预览');
     check.includes('settings groups formatters', settingsHtml, '格式化器');
     check.eq('formatter cards do not show provider count chip', await page.evaluate(`Array.from(document.querySelectorAll('.plugin-card')).every((card) => !/个格式化器/.test(card.textContent || ''))`), true);
-    check.eq('prettier card tooltip describes handled file types', await page.evaluate(`(() => {
-      const card = document.querySelector('.plugin-card[data-plugin-id="format-prettier"]');
-      const text = card?.querySelector('.fmt-card-title .fmt-card-info')?.getAttribute('data-tip') || '';
+    check.eq('prettier help describes handled file types', await page.evaluate(`(() => {
+      const text = document.getElementById('settings-help-plugin-format-prettier')?.textContent || '';
       return text.includes('JSON') && text.includes('TypeScript') && text.includes('Markdown') && text.includes('.editorconfig') && text.includes('.env');
     })()`), true);
-    check.eq('system formatter cards describe handled languages and extensions', await page.evaluate(`(() => {
-      const desc = (id) => document.querySelector('.plugin-card[data-plugin-id="' + id + '"] .fmt-card-title .fmt-card-info')?.getAttribute('data-tip') || '';
-      return desc('format-system-biome').includes('JavaScript') && desc('format-system-biome').includes('JSON/JSONC') &&
-        desc('format-system-clang-format').includes('Java') && desc('format-system-clang-format').includes('.proto') &&
-        desc('format-system-rustfmt').includes('.rs') && desc('format-system-ruff').includes('.py');
+    check.eq('system formatter help describes handled languages and extensions', await page.evaluate(`(() => {
+      const text = (id) => document.getElementById('settings-help-' + id)?.textContent || '';
+      return text('plugin-format-system-biome').includes('JavaScript') && text('plugin-format-system-biome').includes('JSON/JSONC') &&
+        text('plugin-format-system-clang-format').includes('Java') && text('plugin-format-system-clang-format').includes('.proto') &&
+        text('plugin-format-system-rustfmt').includes('.rs') && text('plugin-format-system-ruff').includes('.py');
     })()`), true);
-    check.eq('formatter capabilities live in info tooltip not visible body', await page.evaluate(`document.querySelectorAll('.plugin-card.fmt-card .plugin-desc').length === 0 && document.querySelectorAll('.plugin-card.fmt-card .fmt-card-title .fmt-card-info[data-tip]').length > 0`), true);
+    check.eq('formatter capabilities live in the `?` panel not the visible card body', await page.evaluate(`(() => {
+      const cards = Array.from(document.querySelectorAll('.plugin-card.fmt-card'));
+      return document.querySelectorAll('.plugin-card.fmt-card .plugin-desc').length === 0 &&
+        cards.length > 0 && cards.every((card) => {
+          const trigger = card.querySelector('.fmt-card-title .field-help-trigger');
+          const panel = document.getElementById(trigger?.getAttribute('aria-controls') || '');
+          return Boolean(trigger && panel) && panel.getAttribute('role') === 'dialog' && panel.hidden;
+        });
+    })()`), true);
+    check.eq('every plugin card exposes its own `?` help', await page.evaluate(`(() => {
+      const cards = Array.from(document.querySelectorAll('#settings-plugins .plugin-card'));
+      return cards.length > 0 && cards.every((card) => {
+        const trigger = card.querySelector('.plugin-card-title .field-help-trigger, .fmt-card-title .field-help-trigger');
+        const panel = document.getElementById(trigger?.getAttribute('aria-controls') || '');
+        return Boolean(trigger && panel) && panel.getAttribute('role') === 'dialog' && (panel.textContent || '').trim().length > 20;
+      });
+    })()`), true);
     check.eq('settings renders plugin switch checked', await page.evaluate(`document.querySelector('input[name="plugin:format-prettier"]')?.checked === true`), true);
     check.eq('settings sections are collapsible details', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure').length`), 6);
     check.eq('settings sections start collapsed', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure[open]').length`), 0);
@@ -120,50 +135,41 @@ timeout_ms = 5000
     })()`), true);
     await page.evaluate(`(() => { const details = document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config'); if (details) details.open = false; })()`);
     check.eq('all formatter titles match capability group title size', await page.evaluate(`(() => { const size = (el) => getComputedStyle(el).fontSize; const group = size(document.querySelector('#settings-plugins .plugin-group-title')); const title = size(document.querySelector('.plugin-card.fmt-card .fmt-card-title .plugin-name')); const pathTitle = size(document.querySelector('.plugin-card.fmt-card .plugin-config-label')); const alertTitle = size(document.querySelector('.plugin-card.fmt-card .fmt-card-alert-title')); return group === '14px' && title === group && pathTitle === group && alertTitle === group; })()`), true);
-    await page.evaluate(`document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info')?.focus()`);
+    await page.evaluate(`document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .field-help-trigger')?.focus()`);
     await sleep(180);
-    check.eq('formatter info tooltip is not clipped by card', await page.evaluate(`(() => {
-      const help = document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info');
-      const card = help?.closest('.plugin-card');
-      const bubble = help?.querySelector('.help-tip');
-      if (!help || !card || !bubble) return false;
-      const cardStyle = getComputedStyle(card);
-      const tip = getComputedStyle(bubble);
-      return cardStyle.overflow === 'visible' &&
-        tip.visibility === 'visible' && tip.opacity === '1' && tip.boxShadow === 'none' &&
-        tip.whiteSpace === 'pre-line' && parseFloat(tip.maxWidth) <= 420 &&
-        parseFloat(tip.height) > 40 && (bubble.textContent || '').includes('JavaScript');
+    check.eq('formatter help opens from keyboard focus inside its card', await page.waitFor(`document.getElementById('settings-help-plugin-format-system-biome')?.classList.contains('is-open')`, 2000), true);
+    check.eq('formatter help panel floats without being clipped by its card', await page.evaluate(`(() => {
+      const trigger = document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .field-help-trigger');
+      const panel = document.getElementById(trigger?.getAttribute('aria-controls') || '');
+      const rect = panel.getBoundingClientRect();
+      return panel.classList.contains('is-floating') && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight &&
+        (panel.textContent || '').includes('JavaScript') && panel.querySelector('.field-help__close') !== null;
     })()`), true);
-    const formatterHelp = await page.evaluate(`(async () => {
-      const help = document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info');
-      const tip = help?.querySelector('.help-tip');
-      if (!help || !tip) return null;
+    const formatterHelp = await page.evaluate(`(() => {
+      const trigger = document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .field-help-trigger');
+      const panel = document.getElementById(trigger?.getAttribute('aria-controls') || '');
+      const meaning = panel.querySelector('.field-help__meaning');
       const range = document.createRange();
-      range.selectNodeContents(tip);
+      range.selectNodeContents(meaning);
       const selection = getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
       const selected = selection.toString();
       selection.removeAllRanges();
-      help.dispatchEvent(new MouseEvent('mouseleave'));
-      tip.dispatchEvent(new MouseEvent('mouseenter'));
-      await new Promise((resolve) => setTimeout(resolve, 220));
       return {
-        textMatches: selected === (help.getAttribute('data-tip') || ''),
-        describedBy: help.getAttribute('aria-describedby') === tip.id,
-        pointerEvents: getComputedStyle(tip).pointerEvents,
-        userSelect: getComputedStyle(tip).userSelect,
-        staysOpenOnTip: help.classList.contains('is-open'),
+        textMatches: selected === meaning.textContent && selected.length > 10,
+        describedBy: trigger.getAttribute('aria-describedby') === panel.id,
+        userSelect: getComputedStyle(panel).userSelect,
       };
     })()`);
-    check.eq('formatter info tooltip text is real selectable DOM text', formatterHelp?.textMatches, true);
-    check.eq('formatter info tooltip is linked by aria-describedby', formatterHelp?.describedBy, true);
-    check.eq('visible info tooltip accepts the pointer', formatterHelp?.pointerEvents, 'auto');
-    check.eq('formatter info tooltip text is selectable', formatterHelp?.userSelect, 'text');
-    check.eq('formatter info tooltip stays open when pointer enters', formatterHelp?.staysOpenOnTip, true);
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
-    await page.evaluate(`document.activeElement?.blur?.()`);
-    check.eq('formatter info tooltip closes after focus leaves', await page.waitFor(`!document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info')?.classList.contains('is-open')`, 2000), true);
+    check.eq('formatter help text is selectable DOM text', formatterHelp.textMatches, true);
+    check.eq('formatter help panel is linked by aria-describedby', formatterHelp.describedBy, true);
+    check.eq('formatter help text is not user-select disabled', formatterHelp.userSelect !== 'none', true);
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await sleep(100);
+    check.eq('formatter help closes on Escape and returns focus', await page.evaluate(`document.querySelectorAll('.field-help.is-open').length === 0 && document.activeElement === document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .field-help-trigger')`), true);
+    check.eq('formatter path config carries its own `?` help', await page.evaluate(`(() => { const input = document.querySelector('input[name="formatter_path_biome"]'); const panel = document.getElementById('settings-help-plugin-path-biome'); return Boolean(input?.closest('.settings-field')?.querySelector('.field-help-trigger')) && panel?.getAttribute('role') === 'dialog' && (panel.textContent || '').includes('biome'); })()`), true);
     check.includes('settings shows plugin dependency chips', settingsHtml, 'plugin-deps');
     check.eq('export plugin card lists markdown and html dependencies with help', await page.evaluate(`(() => {
       const card = Array.from(document.querySelectorAll('.plugin-card')).find((node) => node.querySelector('.plugin-id')?.textContent === 'ext-export');

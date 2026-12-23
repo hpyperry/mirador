@@ -146,7 +146,7 @@ export function enableHelpTips(root: ParentNode = document): void {
     if (!host.querySelector(':scope > .help-tip')) host.replaceChildren(createInfoGlyph());
   });
   root
-    .querySelectorAll<HTMLElement>('.settings-help[data-tip], .fmt-card-info[data-tip]')
+    .querySelectorAll<HTMLElement>('.settings-help[data-tip]')
     .forEach((host) => {
       const text = host.dataset.tip || '';
       if (text) bindHelpTip(host, text);

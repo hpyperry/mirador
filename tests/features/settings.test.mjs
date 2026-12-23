@@ -428,6 +428,208 @@ export default async function run(check) {
     check.eq('settings plugin subgroup expands on click', await page.evaluate(`document.querySelectorAll('#settings-plugins details.plugin-group')[2]?.open === true`), true);
     check.eq('settings plugin path config lives inside formatter card', await page.evaluate(`(() => { const input = document.querySelector('input[name="formatter_path_biome"]'); return Boolean(input?.closest('.plugin-card .plugin-config')); })()`), true);
     await page.evaluate(`document.querySelectorAll('#settings-page details').forEach((details) => { details.open = true; })`);
+
+    // --- #224: per-field `?` explanations on the settings page ---
+    const helpCoverage = await page.evaluate(`(() => {
+      const triggers = Array.from(document.querySelectorAll('#settings-page .field-help-trigger'));
+      const panels = Array.from(document.querySelectorAll('#settings-page .field-help'));
+      const panelFor = (trigger) => document.getElementById(trigger.getAttribute('aria-controls') || '');
+      const broken = triggers.filter((trigger) => {
+        const panel = panelFor(trigger);
+        const title = panel?.querySelector('.field-help__title');
+        return !panel ||
+          panel !== document.getElementById(trigger.getAttribute('aria-describedby') || '') ||
+          panel.getAttribute('role') !== 'dialog' ||
+          !title?.id || panel.getAttribute('aria-labelledby') !== title.id ||
+          !title.textContent?.trim() ||
+          !panel.querySelector('.field-help__meaning')?.textContent?.trim() ||
+          !panel.querySelector('.field-help__close');
+      });
+      const sectionCounts = {};
+      for (const section of document.querySelectorAll('#settings-page details.settings-group')) {
+        sectionCounts[section.querySelector('.settings-summary-title')?.textContent?.trim() || ''] =
+          section.querySelectorAll('.field-help-trigger').length;
+      }
+      const cards = Array.from(document.querySelectorAll('#settings-plugins .plugin-card'));
+      const pathInputs = Array.from(document.querySelectorAll('#settings-plugins input[name^="formatter_path_"]'));
+      return {
+        triggers: triggers.length,
+        panels: panels.length,
+        broken: broken.length,
+        orphanPanels: panels.filter((panel) => !triggers.some((trigger) => trigger.getAttribute('aria-controls') === panel.id)).length,
+        visiblePanels: panels.filter((panel) => !panel.hidden || getComputedStyle(panel).display !== 'none').length,
+        expanded: triggers.filter((trigger) => trigger.getAttribute('aria-expanded') !== 'false').length,
+        badLabels: triggers.filter((trigger) => trigger.getAttribute('aria-haspopup') !== 'dialog' || !/^查看「.+」的说明$/.test(trigger.getAttribute('aria-label') || '')).length,
+        sectionCounts,
+        pluginCards: cards.length,
+        cardsWithHelp: cards.filter((card) => card.querySelector('.plugin-card-title .field-help-trigger, .fmt-card-title .field-help-trigger')).length,
+        pathFields: pathInputs.length,
+        pathsWithHelp: pathInputs.filter((input) => input.closest('.settings-field')?.querySelector('.field-help-trigger')).length,
+      };
+    })()`);
+    check.eq('settings renders one `?` explanation per configuration entry', [helpCoverage.triggers, helpCoverage.panels], [67, 67]);
+    check.eq('every `?` trigger controls its titled dialog panel', [helpCoverage.broken, helpCoverage.orphanPanels], [0, 0]);
+    check.eq('all help panels start hidden and collapsed', [helpCoverage.visiblePanels, helpCoverage.expanded], [0, 0]);
+    check.eq('help triggers expose dialog semantics and accessible names', helpCoverage.badLabels, 0);
+    check.eq('every settings group exposes `?` triggers for its fields', helpCoverage.sectionCounts, { '服务': 6, '内容与预览': 6, '导出': 3, '资源限制': 14, 'TLS 与诊断': 3, '插件与能力': 35 });
+    check.eq('every plugin card and formatter path field has `?` help', [helpCoverage.cardsWithHelp, helpCoverage.pluginCards, helpCoverage.pathsWithHelp, helpCoverage.pathFields], [26, 26, 9, 9]);
+    const helpCopy = await page.evaluate(`(() => {
+      const panels = Array.from(document.querySelectorAll('#settings-page .field-help'));
+      const text = panels.map((panel) => panel.textContent || '').join('\\n');
+      return {
+        missingDefault: panels.filter((panel) => !Array.from(panel.querySelectorAll('.field-help__facts dt')).some((dt) => dt.textContent === '默认')).length,
+        missingAdvice: panels.filter((panel) => !Array.from(panel.querySelectorAll('.field-help__facts dt')).some((dt) => dt.textContent === '建议')).length,
+        missingNote: panels.filter((panel) => !panel.querySelector('.field-help__note')?.textContent?.trim()).length,
+        leaks: ['LRU', 'TTL', 'token', '同源', '例如', '素材包', 'AI '].filter((word) => text.includes(word)),
+        archive: document.getElementById('settings-help-archive_max_bytes')?.textContent || '',
+        maxPreview: document.getElementById('settings-help-max_preview')?.textContent || '',
+        cache: document.getElementById('settings-help-archive_cache_bytes')?.textContent || '',
+        prettier: document.getElementById('settings-help-plugin-format-prettier')?.textContent || '',
+        rustfmtPath: document.getElementById('settings-help-plugin-path-rustfmt')?.textContent || '',
+        markdownTitle: document.getElementById('settings-help-plugin-ext-markdown')?.querySelector('.field-help__title')?.textContent || '',
+      };
+    })()`);
+    check.eq('every help panel states default, advice and a boundary note', [helpCopy.missingDefault, helpCopy.missingAdvice, helpCopy.missingNote], [0, 0, 0]);
+    check.eq('help copy stays formal without examples or implementation terms', helpCopy.leaks, []);
+    check.includes('archive help gives the default and suggested range', helpCopy.archive, '200 MB – 2 GB');
+    check.includes('archive help states the positive-limit boundary', helpCopy.archive, '必须大于 0（0 不表示不限制）');
+    check.includes('preview help explains zero as unlimited', helpCopy.maxPreview, '0 表示不限制');
+    check.includes('cache help omits LRU wording and describes automatic cleanup', helpCopy.cache, '自动清理较早的缓存');
+    check.includes('formatter help keeps its supported file types', helpCopy.prettier, 'TypeScript');
+    check.includes('system formatter path help names the tool', helpCopy.rustfmtPath, 'rustfmt');
+    check.eq('content plugin help uses the visible plugin title', helpCopy.markdownTitle, 'Markdown 渲染');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+    const helpPoint = async (key) => {
+      await page.evaluate(`document.querySelector('[data-help-trigger="${key}"]').scrollIntoView({ block: 'center' })`);
+      await sleep(110);
+      return JSON.parse(await page.evaluate(`JSON.stringify((() => { const rect = document.querySelector('[data-help-trigger="${key}"]').getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })())`));
+    };
+    const helpClick = async (point) => {
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 });
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1 });
+    };
+    const helpEscape = async () => {
+      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+      await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    };
+    const helpOpenIds = () => page.evaluate(`Array.from(document.querySelectorAll('.field-help.is-open')).map((panel) => panel.id)`);
+    const archiveHelpPoint = await helpPoint('archive_max_bytes');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: archiveHelpPoint.x, y: archiveHelpPoint.y });
+    check.eq('hovering `?` opens its explanation', await page.waitFor(`document.getElementById('settings-help-archive_max_bytes')?.classList.contains('is-open')`, 1000), true);
+    const helpGeometry = await page.evaluate(`(() => {
+      const panel = document.getElementById('settings-help-archive_max_bytes');
+      const rect = panel.getBoundingClientRect();
+      const control = document.querySelector('input[name="archive_max_bytes_value"]').getBoundingClientRect();
+      return {
+        floating: panel.classList.contains('is-floating'), below: panel.classList.contains('is-below'),
+        overlap: !(rect.right <= control.left || rect.left >= control.right || rect.bottom <= control.top || rect.top >= control.bottom),
+        inViewport: rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
+        width: Math.round(rect.width), arrow: getComputedStyle(panel).getPropertyValue('--arrow-x').trim(), zIndex: getComputedStyle(panel).zIndex,
+      };
+    })()`);
+    check.eq('floating help sits below the field control without covering it', [helpGeometry.floating, helpGeometry.below, helpGeometry.overlap, helpGeometry.inViewport, helpGeometry.width, helpGeometry.zIndex], [true, true, false, true, 360, '80']);
+    check.eq('floating help arrow is anchored to the trigger', helpGeometry.arrow.endsWith('px'), true);
+    const panelCentre = JSON.parse(await page.evaluate(`JSON.stringify((() => { const rect = document.getElementById('settings-help-archive_max_bytes').getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + 60 }; })())`));
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: panelCentre.x, y: panelCentre.y });
+    await sleep(260);
+    check.eq('pointer can move into the help panel', await helpOpenIds(), ['settings-help-archive_max_bytes']);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+    await sleep(80);
+    check.eq('help stays open during the leave grace delay', await helpOpenIds(), ['settings-help-archive_max_bytes']);
+    check.eq('help closes 170ms after the pointer leaves', await page.waitFor(`document.querySelectorAll('.field-help.is-open').length === 0`, 1000), true);
+    const archivePinPoint = await helpPoint('archive_max_bytes');
+    await helpClick(archivePinPoint);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+    await sleep(300);
+    check.eq('click pins the help panel after the pointer leaves', await helpOpenIds(), ['settings-help-archive_max_bytes']);
+    const adjacentPoint = JSON.parse(await page.evaluate(`JSON.stringify((() => { const rect = document.querySelector('[data-help-trigger="archive_max_extracted_bytes"]').getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })())`));
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: adjacentPoint.x, y: adjacentPoint.y });
+    await sleep(150);
+    check.eq('hovering another `?` does not replace a pinned panel', await helpOpenIds(), ['settings-help-archive_max_bytes']);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+    await helpEscape();
+    await sleep(80);
+    check.eq('Escape closes a pinned panel', await helpOpenIds(), []);
+    check.eq('Escape returns focus to the trigger', await page.evaluate(`document.activeElement === document.querySelector('[data-help-trigger="archive_max_bytes"]')`), true);
+    const outsidePinPoint = await helpPoint('archive_max_bytes');
+    await helpClick(outsidePinPoint);
+    await sleep(100);
+    await helpClick(JSON.parse(await page.evaluate(`JSON.stringify((() => { const rect = document.querySelector('.settings-standalone-head h1').getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })())`)));
+    await sleep(120);
+    check.eq('outside click closes the help panel', await helpOpenIds(), []);
+    const scrollPoint = await helpPoint('archive_max_bytes');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: scrollPoint.x, y: scrollPoint.y });
+    await sleep(80);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 720, y: 300, deltaX: 0, deltaY: 180 });
+    await sleep(220);
+    check.eq('scrolling closes floating help', await helpOpenIds(), []);
+    const closePinPoint = await helpPoint('archive_max_bytes');
+    await helpClick(closePinPoint);
+    await sleep(100);
+    const closeButtonPoint = JSON.parse(await page.evaluate(`JSON.stringify((() => { const rect = document.querySelector('#settings-help-archive_max_bytes .field-help__close').getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })())`));
+    await helpClick(closeButtonPoint);
+    await sleep(100);
+    check.eq('close button dismisses help and returns focus', await page.evaluate(`document.querySelectorAll('.field-help.is-open').length === 0 && document.activeElement === document.querySelector('[data-help-trigger="archive_max_bytes"]')`), true);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+    await page.evaluate(`document.querySelector('[data-help-trigger="archive_max_bytes"]').scrollIntoView({ block: 'center' })`);
+    await sleep(250);
+    await page.evaluate(`document.activeElement?.blur?.(); document.querySelector('[data-help-trigger="archive_max_bytes"]').focus()`);
+    check.eq('keyboard focus opens the help panel', await page.waitFor(`document.getElementById('settings-help-archive_max_bytes')?.classList.contains('is-open')`, 1000), true);
+    await page.evaluate(`document.querySelector('input[name="archive_max_bytes_value"]').focus()`);
+    await sleep(260);
+    check.eq('focus inside the same field keeps help open', await helpOpenIds(), ['settings-help-archive_max_bytes']);
+    await page.evaluate(`document.activeElement.blur()`);
+    check.eq('focus leaving the field closes help', await page.waitFor(`document.querySelectorAll('.field-help.is-open').length === 0`, 1000), true);
+    check.eq('clicking a `?` inside a checkbox label leaves the checkbox unchanged', await page.evaluate(`(() => { const box = document.querySelector('input[name="safe"]'); const before = box.checked; document.querySelector('[data-help-trigger="safe"]').click(); return box.checked === before && document.getElementById('settings-help-safe').classList.contains('is-open'); })()`), true);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+    await helpEscape();
+    await sleep(80);
+    // Narrow screens expand the same panel inline below the field.
+    await page.setViewport(390, 844);
+    await page.evaluate(`window.scrollTo(0, 0)`);
+    const mobileBefore = await page.evaluate(`document.documentElement.scrollHeight`);
+    const mobilePoint = await helpPoint('archive_max_bytes');
+    await helpClick(mobilePoint);
+    await sleep(160);
+    const mobileHelp = await page.evaluate(`(() => {
+      const trigger = document.querySelector('[data-help-trigger="archive_max_bytes"]');
+      const panel = document.getElementById(trigger.getAttribute('aria-controls'));
+      const rect = panel.getBoundingClientRect();
+      const control = document.querySelector('input[name="archive_max_bytes_value"]').getBoundingClientRect();
+      const field = document.querySelector('input[name="archive_max_bytes_value"]').closest('.settings-field').getBoundingClientRect();
+      return {
+        inline: panel.classList.contains('is-inline'), floating: panel.classList.contains('is-floating'),
+        overlap: !(rect.right <= control.left || rect.left >= control.right || rect.bottom <= control.top || rect.top >= control.bottom),
+        belowField: rect.top >= field.bottom - 1, overflow: document.documentElement.scrollWidth > innerWidth + 1,
+        width: Math.round(rect.width), fieldWidth: Math.round(field.width),
+        scrollHeight: document.documentElement.scrollHeight, expanded: trigger.getAttribute('aria-expanded'),
+      };
+    })()`);
+    check.eq('narrow screens expand help inline below the field', [mobileHelp.inline, mobileHelp.floating, mobileHelp.overlap, mobileHelp.belowField, mobileHelp.overflow, mobileHelp.expanded], [true, false, false, true, false, 'true']);
+    check.eq('inline help grows the page instead of overlaying fields', mobileHelp.scrollHeight > mobileBefore, true);
+    check.eq('inline help matches the field width', Math.abs(mobileHelp.width - mobileHelp.fieldWidth) <= 2, true);
+    const mobileNextPoint = await helpPoint('trusted');
+    await helpClick(mobileNextPoint);
+    await sleep(160);
+    check.eq('only one inline help panel stays open', await page.evaluate(`JSON.stringify(Array.from(document.querySelectorAll('.field-help.is-open')).map((panel) => panel.id))`), '["settings-help-trusted"]');
+    await page.evaluate(`document.querySelector('#settings-help-trusted .field-help__close').focus()`);
+    await helpEscape();
+    await sleep(100);
+    check.eq('Escape closes inline help and returns focus to its trigger', await page.evaluate(`document.querySelectorAll('.field-help.is-open').length === 0 && document.activeElement === document.querySelector('[data-help-trigger="trusted"]')`), true);
+    await page.setViewport(1440, 900);
+    await page.evaluate(`window.scrollTo(0, 0)`);
+    await sleep(120);
+    // Without JavaScript the same explanation text is revealed inline.
+    const noJsPage = await browser.openPage();
+    await noJsPage.send('Emulation.setScriptExecutionDisabled', { value: true });
+    await noJsPage.goto(newSettingsLink(server));
+    await noJsPage.waitFor(`document.querySelector('.field-help') !== null`, 4000);
+    const noJsHelp = await noJsPage.evaluate(`(() => { const panel = document.querySelector('.field-help'); const trigger = document.querySelector('.field-help-trigger'); return { panel: getComputedStyle(panel).display, trigger: getComputedStyle(trigger).display, meaning: panel.querySelector('.field-help__meaning')?.textContent?.trim() || '' }; })()`);
+    check.eq('without JS the help text is revealed inline', [noJsHelp.panel, noJsHelp.trigger], ['block', 'none']);
+    check.includes('no-JS help keeps its explanation text', noJsHelp.meaning, 'mirador');
+    await noJsPage.send('Emulation.setScriptExecutionDisabled', { value: false });
+    await noJsPage.close();
     check.eq('plugin dependency tooltip anchors inside plugin card', await page.evaluate(`(() => {
       const card = Array.from(document.querySelectorAll('.plugin-card')).find((node) => node.querySelector('.plugin-id')?.textContent === 'ext-highlight');
       const deps = card?.querySelector('.plugin-deps');
