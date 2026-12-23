@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>按功能 loading · 动效分镜 · mirador 4.2.0 原型</title>
+  <link rel="stylesheet" href="assets/tokens.css">
+  <link rel="stylesheet" href="assets/base.css">
+  <link rel="stylesheet" href="assets/loading.css">
+  <script src="assets/proto.js"></script>
+  <script src="assets/loading-scenes.js"></script>
+</head>
+<body class="storyboard-body">
+  <div class="sb-wrap">
+    <header class="sb-head">
+      <div>
+        <span class="sb-eyebrow">MIRADOR 4.2.0 · 原型证据</span>
+        <h1>按功能 loading · 动效分镜</h1>
+        <p class="sb-intro">六个核心耗时操作各有自己的“小场景”，都套在同一张紧凑卡片里：<code>解压</code>是把文档从压缩包里抽出来，<code>格式化</code>是几行代码对齐，<code>搜索</code>是放大镜扫过文字，<code>预览</code>是纸叠被掀起，<code>文件夹 zip</code>是文件飞进拉链盒，<code>导出</code>是文档落进托盘。下面是每个场景循环中的四个代表时刻（暂停在对应毫秒）；真实运动见 <code>shots/gifs/</code> 或打开 <code>loading.html</code>。</p>
+      </div>
+    </header>
+
+    <div class="sb-legend" aria-label="图例">
+      <span class="chip"><span class="swatch" style="background: var(--md-sys-color-secondary-container)"></span>解压 / 预览 / 保存 / 目录兜底</span>
+      <span class="chip"><span class="swatch" style="background: var(--md-sys-color-tertiary-container)"></span>格式化 / 文件夹 zip</span>
+      <span class="chip"><span class="swatch" style="background: var(--md-sys-color-primary-container)"></span>搜索 / 导出</span>
+      <span class="chip">所有动效只动 transform / opacity</span>
+      <span class="chip">减弱动效 = 关闭循环，保留同一格静态代表帧</span>
+    </div>
+
+    <div id="storyboardRows"></div>
+
+    <footer class="sb-footer">
+      <div class="sb-foot-card">
+        <h3><span class="icon" data-icon="schedule" aria-hidden="true"></span>时间轴</h3>
+        <p>导航与格式化的遮罩沿用 180ms 防闪（<code>NAVIGATION_DELAY</code> / <code>FORMAT_OVERLAY_DELAY</code>）：快请求一帧都不闪。卡片入场 160ms 淡入 + 180ms 上浮；退场保持立即移除（不做延迟淡出），避免旧遮罩留在 bfcache / 下一次导航上。</p>
+      </div>
+      <div class="sb-foot-card">
+        <h3><span class="icon" data-icon="info" aria-hidden="true"></span>统一外壳</h3>
+        <p>遮罩仍是全屏 <code>fixed</code> scrim + 居中卡片（导出仍在底部 dock）；卡片宽度 ≤ 400px，高度约 90–110px。场景 60px 圆底、46px 小画；标题沿用现有文案，新增一行 12px 的细节说明（文件名 / 动作 / 阶段）。</p>
+      </div>
+      <div class="sb-foot-card">
+        <h3><span class="icon" data-icon="verified_user" aria-hidden="true"></span>语义不回归</h3>
+        <p><code>role="status"</code> + <code>aria-live="polite"</code>、进度条 <code>role="progressbar"</code>、取消按钮“取消/关闭”、Escape 走同一 dismiss 层、错误态只换静态错误图标与颜色、<code>prefers-reduced-motion</code> 下不循环；无 JS 时服务端不输出遮罩；<code>pagehide/pageshow</code> 清理不变。</p>
+      </div>
+    </footer>
+  </div>
+
+  <div class="review-bar" role="group" aria-label="原型审阅控制">
+    <a class="review-link" href="index.html">← 总览</a>
+    <span class="review-sep" aria-hidden="true"></span>
+    <a class="review-link" href="loading.html">打开可播放原型 →</a>
+    <span class="review-sep" aria-hidden="true"></span>
+    <button type="button" id="themeToggle">深色</button>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var DATA = window.PROTO_LOADING;
+    var wrap = document.getElementById('storyboardRows');
+
+    function esc(value) {
+      return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function cap(t, total) {
+      var f = total > 0 ? t / total : 0;
+      if (f < 0.18) return '起势';
+      if (f < 0.45) return '展开';
+      if (f < 0.75) return '主帧';
+      return '收束';
+    }
+    function tags(s) {
+      var list = [];
+      list.push('<span class="sb-tag is-primary"><span class="icon" data-icon="schedule" aria-hidden="true"></span>循环 ' + (s.loopMs / 1000).toFixed(1) + 's</span>');
+      if (s.progress === 'indeterminate') list.push('<span class="sb-tag">进度条：不确定</span>');
+      else if (s.progress && s.progress !== 'none') list.push('<span class="sb-tag">进度条：' + Math.round(s.progress.value * 100) + '%</span>');
+      else list.push('<span class="sb-tag">不显示进度条</span>');
+      if (s.cancel) list.push('<span class="sb-tag"><span class="icon" data-icon="close" aria-hidden="true"></span>可取消 / Esc</span>');
+      if (s.dock === 'bottom') list.push('<span class="sb-tag">底部 dock</span>');
+      if (s.error) list.push('<span class="sb-tag">静态 · 错误态</span>');
+      return list.join('');
+    }
+    function row(s, idx, isError) {
+      var frames = '';
+      if (isError) {
+        frames = '<div class="sb-frame is-static" data-frame-t="0">' +
+          '<div class="loading-stage" data-scene="error" aria-hidden="true">' + DATA.errorStage + '</div>' +
+          '<span class="sb-time">静态</span><span class="sb-cap">不循环；布局不跳动</span></div>' +
+          '<div class="sb-error-note"><b>语义：</b>错误态不新增整屏红块或弹窗——同一张卡片，场景换成静态错误图标，标题用 <code>--md-sys-color-error</code>，保留“关闭”按钮（压缩超时 / 准备失败沿用现有 dirzip 错误文案）。取消、重试、错误提示仍由现有流程负责。</div>';
+      } else {
+        frames = s.frames.map(function (t, i) {
+          return '<div class="sb-frame" data-frame-t="' + t + '">' +
+            '<div class="loading-stage" data-scene="' + s.id + '" aria-hidden="true">' + s.svg + '</div>' +
+            '<span class="sb-time">' + (t / 1000).toFixed(2) + 's</span>' +
+            '<span class="sb-cap">' + cap(t, s.loopMs) + '</span></div>';
+        }).join('');
+      }
+      return '<section class="sb-row" aria-labelledby="sb-title-' + s.id + '">' +
+        '<div class="sb-meta">' +
+          '<h2 id="sb-title-' + s.id + '"><span class="sb-index">' + idx + '</span>' + esc(isError ? s.name : s.name) + '</h2>' +
+          '<p class="sb-trigger">' + esc(s.trigger) + '</p>' +
+          '<p class="sb-motion">' + esc(s.motion) + '</p>' +
+          '<div class="sb-tags">' + tags(s) + '</div>' +
+          '<p class="sb-copy"><b>' + esc(s.title) + '</b><br>' + esc(s.detail) + '</p>' +
+        '</div>' +
+        '<div class="sb-frames">' + frames + '</div>' +
+      '</section>';
+    }
+
+    var html = '';
+    DATA.scenes.forEach(function (s, i) {
+      html += row(s, String(i + 1).padStart(2, '0'), false);
+    });
+    html += row(DATA.error, String(DATA.scenes.length + 1).padStart(2, '0'), true);
+    wrap.innerHTML = html;
+
+    // 把每个 frame 里的场景动画暂停在指定毫秒，得到确定性的代表帧。
+    function pauseFrames() {
+      Array.prototype.forEach.call(document.querySelectorAll('.sb-frame'), function (frame) {
+        var t = Number(frame.getAttribute('data-frame-t') || 0);
+        var stage = frame.querySelector('.loading-stage');
+        if (!stage) return;
+        var els = [stage].concat(Array.prototype.slice.call(stage.querySelectorAll('*')));
+        els.forEach(function (el) {
+          if (!el.getAnimations) return;
+          el.getAnimations().forEach(function (animation) {
+            try { animation.pause(); animation.currentTime = t; } catch (error) { /* ignore */ }
+          });
+        });
+      });
+    }
+
+    Proto.wireTheme(document.getElementById('themeToggle'));
+    Proto.whenReady(function () {
+      pauseFrames();
+      requestAnimationFrame(function () {
+        document.documentElement.classList.add('ready');
+      });
+    });
+  })();
+  </script>
+</body>
+</html>

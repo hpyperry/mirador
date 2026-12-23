@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>按功能 loading 动效 · mirador 4.2.0 原型</title>
+  <link rel="stylesheet" href="assets/tokens.css">
+  <link rel="stylesheet" href="assets/base.css">
+  <link rel="stylesheet" href="assets/loading.css">
+  <script src="assets/proto.js"></script>
+  <script src="assets/loading-scenes.js"></script>
+</head>
+<body class="loading-page">
+
+  <!-- ===== 背景 mock：仅用于给遮罩提供真实页面上下文（被 scrim 压暗、模糊） ===== -->
+  <div class="mock app" data-mock="dir" hidden>
+    <header class="topbar">
+      <div class="topbar-start">
+        <a class="icon-btn" href="index.html" aria-label="mirador 首页"><span class="icon" data-icon="home" aria-hidden="true"></span></a>
+        <button class="icon-btn" type="button" aria-label="打开导航"><span class="icon" data-icon="menu" aria-hidden="true"></span></button>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" type="button" aria-label="搜索"><span class="icon" data-icon="search" aria-hidden="true"></span></button>
+        <button class="icon-btn" type="button" aria-label="外观"><span class="icon" data-icon="palette" aria-hidden="true"></span></button>
+        <button class="icon-btn" type="button" aria-label="实例信息"><span class="icon" data-icon="info" aria-hidden="true"></span></button>
+      </div>
+    </header>
+    <nav class="gap-crumb" aria-label="面包屑">
+      <ol class="crumbs">
+        <li><span class="icon" data-icon="folder" aria-hidden="true"></span></li>
+        <li><a href="#">资料库</a><span class="icon sep" data-icon="chevron_right" aria-hidden="true"></span></li>
+        <li><a href="#">项目</a><span class="icon sep" data-icon="chevron_right" aria-hidden="true"></span></li>
+        <li><span class="current" aria-current="page">归档</span></li>
+      </ol>
+    </nav>
+    <main class="content-card">
+      <div class="mock-list">
+        <div class="mock-lhead"><span></span><span>名称</span><span>大小</span><span>修改时间</span><span></span></div>
+        <div class="mock-row"><span class="mock-ficon is-folder"><span class="icon" data-icon="folder" aria-hidden="true"></span></span><span class="mock-name">设计资料</span><span class="mock-size">—</span><span class="mock-time">2026-12-22 18:40</span><span class="mock-act"><span class="icon" data-icon="download" aria-hidden="true"></span></span></div>
+        <div class="mock-row"><span class="mock-ficon"><span class="icon" data-icon="folder_zip" aria-hidden="true"></span></span><span class="mock-name">资料.zip</span><span class="mock-size">1.2 GB</span><span class="mock-time">2026-12-23 09:12</span><span class="mock-act"><span class="icon" data-icon="download" aria-hidden="true"></span></span></div>
+        <div class="mock-row"><span class="mock-ficon"><span class="icon" data-icon="folder_zip" aria-hidden="true"></span></span><span class="mock-name">inner.zip</span><span class="mock-size">18.6 MB</span><span class="mock-time">2026-12-22 21:30</span><span class="mock-act"><span class="icon" data-icon="download" aria-hidden="true"></span></span></div>
+        <div class="mock-row"><span class="mock-ficon"><span class="icon" data-icon="folder_zip" aria-hidden="true"></span></span><span class="mock-name">归档 2025.tar.gz</span><span class="mock-size">864 MB</span><span class="mock-time">2026-12-20 14:02</span><span class="mock-act"><span class="icon" data-icon="download" aria-hidden="true"></span></span></div>
+        <div class="mock-row"><span class="mock-ficon"><span class="icon" data-icon="markdown" aria-hidden="true"></span></span><span class="mock-name">发布说明.md</span><span class="mock-size">12.4 KB</span><span class="mock-time">2026-12-23 10:05</span><span class="mock-act"><span class="icon" data-icon="download" aria-hidden="true"></span></span></div>
+        <div class="mock-row"><span class="mock-ficon"><span class="icon" data-icon="image" aria-hidden="true"></span></span><span class="mock-name">截图.png</span><span class="mock-size">1.4 MB</span><span class="mock-time">2026-12-22 16:48</span><span class="mock-act"><span class="icon" data-icon="download" aria-hidden="true"></span></span></div>
+        <div class="mock-row"><span class="mock-ficon"><span class="icon" data-icon="code" aria-hidden="true"></span></span><span class="mock-name">app.ts</span><span class="mock-size">8.1 KB</span><span class="mock-time">2026-12-23 11:20</span><span class="mock-act"><span class="icon" data-icon="download" aria-hidden="true"></span></span></div>
+      </div>
+    </main>
+  </div>
+
+  <div class="mock app" data-mock="doc" hidden>
+    <header class="topbar">
+      <div class="topbar-start">
+        <a class="icon-btn" href="index.html" aria-label="mirador 首页"><span class="icon" data-icon="home" aria-hidden="true"></span></a>
+        <button class="icon-btn" type="button" aria-label="打开导航"><span class="icon" data-icon="menu" aria-hidden="true"></span></button>
+      </div>
+      <div class="topbar-title"><h1>发布说明.md</h1></div>
+      <div class="topbar-actions">
+        <button class="icon-btn" type="button" aria-label="搜索"><span class="icon" data-icon="search" aria-hidden="true"></span></button>
+        <button class="icon-btn" type="button" aria-label="外观"><span class="icon" data-icon="palette" aria-hidden="true"></span></button>
+        <button class="icon-btn" type="button" aria-label="实例信息"><span class="icon" data-icon="info" aria-hidden="true"></span></button>
+      </div>
+    </header>
+    <nav class="gap-crumb" aria-label="面包屑">
+      <ol class="crumbs">
+        <li><span class="icon" data-icon="folder" aria-hidden="true"></span></li>
+        <li><a href="#">资料库</a><span class="icon sep" data-icon="chevron_right" aria-hidden="true"></span></li>
+        <li><a href="#">文档</a><span class="icon sep" data-icon="chevron_right" aria-hidden="true"></span></li>
+        <li><span class="current" aria-current="page">发布说明.md</span></li>
+      </ol>
+    </nav>
+    <main class="content-card mock-doc-card">
+      <div class="mock-doc-inner">
+        <div class="mock-kicker">RELEASE NOTES</div>
+        <h1>发布说明</h1>
+        <div class="mock-meta">2026-12-22 · 阅读约 4 分钟 · 更新于 18:40</div>
+        <p>这次更新把目录、搜索与压缩包浏览收进了同一套 M3 界面：顶栏只在需要时出现文件名，面包屑留在缝隙里，主岛负责内容本身。</p>
+        <div class="mock-quote">只读浏览不再等于“只能看 Markdown”。压缩包、源码、媒体与导出都走同一条导航。</div>
+        <h2>改动一览</h2>
+        <ul>
+          <li>全站导航浮层按层预载目录树，展开时才请求下一层。</li>
+          <li>嵌套压缩包按需进入：最外层算第 1 层，默认支持 1 层嵌套。</li>
+          <li>耗时操作共享同一张状态卡，按功能显示各自的小场景。</li>
+        </ul>
+        <h2>升级提示</h2>
+        <p>Profile 会保留旧配置；首次打开设置页时，可以先核对端口与根目录，再点击「保存并重启」。搜索与压缩包上限的单位统一为 <code>B / K / M / G</code>。</p>
+        <p>如果你在用反向代理，记得把设置页端口与 HTML 第二 origin 端口单独转发；它们和主站点不在同一个 origin。</p>
+      </div>
+    </main>
+  </div>
+
+  <div class="mock app" data-mock="source" hidden>
+    <header class="topbar">
+      <div class="topbar-start">
+        <a class="icon-btn" href="index.html" aria-label="mirador 首页"><span class="icon" data-icon="home" aria-hidden="true"></span></a>
+        <button class="icon-btn" type="button" aria-label="打开导航"><span class="icon" data-icon="menu" aria-hidden="true"></span></button>
+      </div>
+      <div class="topbar-title"><h1>app.ts</h1></div>
+      <div class="topbar-actions">
+        <button class="icon-btn" type="button" aria-label="搜索"><span class="icon" data-icon="search" aria-hidden="true"></span></button>
+        <button class="icon-btn" type="button" aria-label="外观"><span class="icon" data-icon="palette" aria-hidden="true"></span></button>
+        <button class="icon-btn" type="button" aria-label="实例信息"><span class="icon" data-icon="info" aria-hidden="true"></span></button>
+      </div>
+    </header>
+    <nav class="gap-crumb" aria-label="面包屑">
+      <ol class="crumbs">
+        <li><span class="icon" data-icon="folder" aria-hidden="true"></span></li>
+        <li><a href="#">资料库</a><span class="icon sep" data-icon="chevron_right" aria-hidden="true"></span></li>
+        <li><a href="#">项目</a><span class="icon sep" data-icon="chevron_right" aria-hidden="true"></span></li>
+        <li><a href="#">src</a><span class="icon sep" data-icon="chevron_right" aria-hidden="true"></span></li>
+        <li><span class="current" aria-current="page">app.ts</span></li>
+      </ol>
+    </nav>
+    <main class="content-card">
+      <div class="mock-codebar"><span class="mock-lang"><span class="icon" data-icon="code" aria-hidden="true"></span>TypeScript · 42 行</span><span>复制 · 下载 · 格式化</span></div>
+      <pre class="mock-code"><code><span class="ln">1</span><span class="kw">import</span> { createServer } <span class="kw">from</span> <span class="st">"./server"</span>;
+<span class="ln">2</span><span class="kw">import</span> { loadConfig } <span class="kw">from</span> <span class="st">"./config"</span>;
+<span class="ln">3</span>
+<span class="ln">4</span><span class="cm">// 启动只读目录服务：先读配置，再绑定端口。</span>
+<span class="ln">5</span><span class="kw">export async function</span> <span class="fn">boot</span>() {
+<span class="ln">6</span>  <span class="kw">const</span> config = <span class="kw">await</span> <span class="fn">loadConfig</span>();
+<span class="ln">7</span>  <span class="kw">const</span> app = <span class="fn">createServer</span>(config);
+<span class="ln">8</span>  <span class="kw">await</span> app.<span class="fn">listen</span>(config.port);
+<span class="ln">9</span>  console.<span class="fn">log</span>(<span class="st">`mirador ready on ${config.port}`</span>);
+<span class="ln">10</span>}
+<span class="ln">11</span>
+<span class="ln">12</span><span class="kw">const</span> limits = { maxEntries: <span class="num">20000</span>, maxDepth: <span class="num">2</span> };
+<span class="ln">13</span><span class="kw">void</span> <span class="fn">boot</span>();</code></pre>
+    </main>
+  </div>
+
+  <div class="mock app" data-mock="search" hidden>
+    <header class="topbar">
+      <div class="topbar-start">
+        <a class="icon-btn" href="index.html" aria-label="mirador 首页"><span class="icon" data-icon="home" aria-hidden="true"></span></a>
+        <button class="icon-btn" type="button" aria-label="打开导航"><span class="icon" data-icon="menu" aria-hidden="true"></span></button>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" type="button" aria-label="搜索"><span class="icon" data-icon="search" aria-hidden="true"></span></button>
+        <button class="icon-btn" type="button" aria-label="外观"><span class="icon" data-icon="palette" aria-hidden="true"></span></button>
+        <button class="icon-btn" type="button" aria-label="实例信息"><span class="icon" data-icon="info" aria-hidden="true"></span></button>
+      </div>
+    </header>
+    <main class="content-card">
+      <section class="mock-search-head">
+        <h1>搜索</h1>
+        <div class="mock-search-form"><span class="icon" data-icon="search" aria-hidden="true"></span><span class="mock-query">部署</span><span class="mock-search-btn">搜索</span></div>
+      </section>
+      <section class="mock-results">
+        <div class="mock-result">
+          <div class="mock-result-head"><span class="icon" data-icon="markdown" aria-hidden="true"></span>docs/deploy.md<span class="mock-count">3 条结果</span></div>
+          <div class="mock-hit"><span class="ln">12</span><span>本文说明如何把 mirador <mark>部署</mark> 到内网服务器。</span></div>
+          <div class="mock-hit"><span class="ln">28</span><span>反向代理下的<mark>部署</mark>需要单独转发第二端口。</span></div>
+          <div class="mock-hit"><span class="ln">41</span><span>回滚<mark>部署</mark>时保留 Profile 即可。</span></div>
+        </div>
+        <div class="mock-result">
+          <div class="mock-result-head"><span class="icon" data-icon="code" aria-hidden="true"></span>scripts/deploy.sh<span class="mock-count">2 条结果</span></div>
+          <div class="mock-hit"><span class="ln">4</span><span><span class="cm"># 本地<mark>部署</mark>脚本：只监听 127.0.0.1</span></span></div>
+          <div class="mock-hit"><span class="ln">9</span><span>mirador --root "$ROOT" --trust</span></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="mock app" data-mock="settings" hidden>
+    <header class="topbar">
+      <div class="topbar-start">
+        <a class="icon-btn" href="index.html" aria-label="mirador 首页"><span class="icon" data-icon="home" aria-hidden="true"></span></a>
+        <button class="icon-btn" type="button" aria-label="打开导航"><span class="icon" data-icon="menu" aria-hidden="true"></span></button>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" type="button" aria-label="外观"><span class="icon" data-icon="palette" aria-hidden="true"></span></button>
+        <button class="icon-btn" type="button" aria-label="实例信息"><span class="icon" data-icon="info" aria-hidden="true"></span></button>
+      </div>
+    </header>
+    <main class="content-card">
+      <div class="mock-settings-inner">
+        <h1>设置</h1>
+        <div class="mock-setting-card">
+          <h2>服务</h2>
+          <div class="mock-setting-row"><span>监听端口</span><span>8000</span></div>
+          <div class="mock-setting-row"><span>根目录</span><span>/Users/lin/Documents/资料库</span></div>
+        </div>
+        <div class="mock-setting-card">
+          <h2>资源限制</h2>
+          <div class="mock-setting-row"><span>压缩包最大体积</span><span>200 MB</span></div>
+          <div class="mock-setting-row"><span>搜索单批最多扫描文件数</span><span>2000</span></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- 遮罩（由 loading.js 按场景渲染） -->
+  <div id="loadingRoot"></div>
+
+  <div class="review-bar" role="group" aria-label="原型审阅控制">
+    <a class="review-link" href="index.html">← 总览</a>
+    <span class="review-sep" aria-hidden="true"></span>
+    <span class="review-label">场景</span>
+    <button type="button" data-scene-btn="extract">解压</button>
+    <button type="button" data-scene-btn="format">格式化</button>
+    <button type="button" data-scene-btn="search">搜索</button>
+    <button type="button" data-scene-btn="preview">预览</button>
+    <button type="button" data-scene-btn="zip">文件夹 zip</button>
+    <button type="button" data-scene-btn="export">导出</button>
+    <button type="button" data-scene-btn="save">保存</button>
+    <button type="button" data-scene-btn="nav">目录导航</button>
+    <button type="button" data-scene-btn="error">错误</button>
+    <span class="review-sep" aria-hidden="true"></span>
+    <button type="button" id="reducedToggle" aria-pressed="false">减弱动效</button>
+    <button type="button" id="replay">重播</button>
+    <a class="review-link" href="loading-storyboard.html">动效分镜 →</a>
+    <button type="button" id="themeToggle">深色</button>
+  </div>
+
+  <div class="proto-toast" id="protoToast" role="status" aria-live="polite" hidden></div>
+  <noscript><p style="padding:16px">这个原型页需要 JavaScript 来播放按功能 loading 场景；设计说明见 README.md 与 loading-storyboard.html（静态分镜）。</p></noscript>
+
+  <script src="assets/loading.js"></script>
+</body>
+</html>

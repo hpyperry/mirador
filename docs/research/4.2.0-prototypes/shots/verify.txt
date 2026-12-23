@@ -1,0 +1,182 @@
+(node:8831) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+# 1. 空目录空态
+ok   空态 A/deep/1440 标题
+ok   空态 A/deep/1440 操作层级
+ok   空态 A/deep/1440 图标几何居中
+ok   空态 A/deep/1440 无横向溢出
+ok   空态 A/deep/1440 kind 属性
+ok   空态 A/deep/390 标题
+ok   空态 A/deep/390 操作层级
+ok   空态 A/deep/390 图标几何居中
+ok   空态 A/deep/390 无横向溢出
+ok   空态 A/shallow/1440 标题
+ok   空态 A/shallow/1440 操作层级
+ok   空态 A/shallow/1440 图标几何居中
+ok   空态 A/shallow/1440 无横向溢出
+ok   空态 A/shallow/1440 kind 属性
+ok   空态 A/shallow/390 标题
+ok   空态 A/shallow/390 操作层级
+ok   空态 A/shallow/390 图标几何居中
+ok   空态 A/shallow/390 无横向溢出
+ok   空态 A/root/1440 标题
+ok   空态 A/root/1440 操作层级
+ok   空态 A/root/1440 图标几何居中
+ok   空态 A/root/1440 无横向溢出
+ok   空态 A/root/1440 kind 属性
+ok   空态 A/root/1440 根目录不自链
+ok   空态 A/root/390 标题
+ok   空态 A/root/390 操作层级
+ok   空态 A/root/390 图标几何居中
+ok   空态 A/root/390 无横向溢出
+ok   空态 A/root/390 根目录不自链
+ok   空态 A/filtered/1440 标题
+ok   空态 A/filtered/1440 操作层级
+ok   空态 A/filtered/1440 图标几何居中
+ok   空态 A/filtered/1440 无横向溢出
+ok   空态 A/filtered/1440 kind 属性
+ok   空态 A/filtered/1440 过滤计数徽标
+ok   空态 A/filtered/390 标题
+ok   空态 A/filtered/390 操作层级
+ok   空态 A/filtered/390 图标几何居中
+ok   空态 A/filtered/390 无横向溢出
+ok   空态 A/filtered/390 过滤计数徽标
+ok   空态 A/safe/1440 标题
+ok   空态 A/safe/1440 操作层级
+ok   空态 A/safe/1440 图标几何居中
+ok   空态 A/safe/1440 无横向溢出
+ok   空态 A/safe/1440 kind 属性
+ok   空态 A/safe/1440 安全模式徽标
+ok   空态 A/safe/390 标题
+ok   空态 A/safe/390 操作层级
+ok   空态 A/safe/390 图标几何居中
+ok   空态 A/safe/390 无横向溢出
+ok   空态 A/safe/390 安全模式徽标
+ok   空态 B/deep/1440 标题
+ok   空态 B/deep/1440 操作层级
+ok   空态 B/deep/1440 图标几何居中
+ok   空态 B/deep/1440 无横向溢出
+ok   空态 B/deep/1440 kind 属性
+ok   空态 B/deep/390 标题
+ok   空态 B/deep/390 操作层级
+ok   空态 B/deep/390 图标几何居中
+ok   空态 B/deep/390 无横向溢出
+ok   空态 B/shallow/1440 标题
+ok   空态 B/shallow/1440 操作层级
+ok   空态 B/shallow/1440 图标几何居中
+ok   空态 B/shallow/1440 无横向溢出
+ok   空态 B/shallow/1440 kind 属性
+ok   空态 B/shallow/390 标题
+ok   空态 B/shallow/390 操作层级
+ok   空态 B/shallow/390 图标几何居中
+ok   空态 B/shallow/390 无横向溢出
+ok   空态 B/root/1440 标题
+ok   空态 B/root/1440 操作层级
+ok   空态 B/root/1440 图标几何居中
+ok   空态 B/root/1440 无横向溢出
+ok   空态 B/root/1440 kind 属性
+ok   空态 B/root/1440 根目录不自链
+ok   空态 B/root/390 标题
+ok   空态 B/root/390 操作层级
+ok   空态 B/root/390 图标几何居中
+ok   空态 B/root/390 无横向溢出
+ok   空态 B/root/390 根目录不自链
+ok   空态 B/filtered/1440 标题
+ok   空态 B/filtered/1440 操作层级
+ok   空态 B/filtered/1440 图标几何居中
+ok   空态 B/filtered/1440 无横向溢出
+ok   空态 B/filtered/1440 kind 属性
+ok   空态 B/filtered/1440 过滤计数徽标
+ok   空态 B/filtered/390 标题
+ok   空态 B/filtered/390 操作层级
+ok   空态 B/filtered/390 图标几何居中
+ok   空态 B/filtered/390 无横向溢出
+ok   空态 B/filtered/390 过滤计数徽标
+ok   空态 B/safe/1440 标题
+ok   空态 B/safe/1440 操作层级
+ok   空态 B/safe/1440 图标几何居中
+ok   空态 B/safe/1440 无横向溢出
+ok   空态 B/safe/1440 kind 属性
+ok   空态 B/safe/1440 安全模式徽标
+ok   空态 B/safe/390 标题
+ok   空态 B/safe/390 操作层级
+ok   空态 B/safe/390 图标几何居中
+ok   空态 B/safe/390 无横向溢出
+ok   空态 B/safe/390 安全模式徽标
+ok   空态 A 320px 无横向溢出
+ok   空态 A 360px 无横向溢出
+ok   空态 B 320px 无横向溢出
+ok   空态 B 360px 无横向溢出
+
+# 2. 设置页 `?` 说明
+ok   设置：每个配置项都有 ? 触发器与说明面板
+ok   设置：触发器数量覆盖全部字段（含插件示例）
+ok   设置：真实鼠标悬停打开说明
+ok   设置：桌面浮层贴在字段下方且不遮本字段输入
+ok   设置：浮层完整在视口内
+ok   设置：鼠标可以从 ? 移入浮层而不关闭
+ok   设置：点击 ? 固定浮层
+ok   设置：固定后移开鼠标不关闭
+ok   设置：Escape 关闭并同步 aria-expanded
+ok   设置：点击空白处关闭
+ok   设置：键盘 Tab 聚焦 ? 自动打开说明
+ok   设置：键盘焦点环 (:focus-visible) 命中
+ok   设置：Tab 到本字段输入框时说明保持可见
+ok   设置：Escape 再次关闭
+ok   设置 390：点击 ? 在字段下方内联展开
+ok   设置 390：内联说明不覆盖本字段输入
+ok   设置 390：内联说明把字段撑高而非浮层
+ok   设置 390：无横向溢出
+ok   设置 390：关闭按钮可收起
+ok   设置 390：Escape 可收起内联说明
+
+# 3. 按功能 loading
+ok   loading extract：卡片/状态语义/文案
+ok   loading extract：场景为专属 SVG 且无通用 spinner
+ok   loading extract：取消/进度/dock 语义
+ok   loading extract：居中紧凑卡片
+ok   loading format：卡片/状态语义/文案
+ok   loading format：场景为专属 SVG 且无通用 spinner
+ok   loading format：取消/进度/dock 语义
+ok   loading format：居中紧凑卡片
+ok   loading search：卡片/状态语义/文案
+ok   loading search：场景为专属 SVG 且无通用 spinner
+ok   loading search：取消/进度/dock 语义
+ok   loading search：居中紧凑卡片
+ok   loading preview：卡片/状态语义/文案
+ok   loading preview：场景为专属 SVG 且无通用 spinner
+ok   loading preview：取消/进度/dock 语义
+ok   loading preview：居中紧凑卡片
+ok   loading zip：卡片/状态语义/文案
+ok   loading zip：场景为专属 SVG 且无通用 spinner
+ok   loading zip：取消/进度/dock 语义
+ok   loading zip：居中紧凑卡片
+ok   loading export：卡片/状态语义/文案
+ok   loading export：场景为专属 SVG 且无通用 spinner
+ok   loading export：取消/进度/dock 语义
+ok   loading save：卡片/状态语义/文案
+ok   loading save：场景为专属 SVG 且无通用 spinner
+ok   loading save：取消/进度/dock 语义
+ok   loading save：居中紧凑卡片
+ok   loading nav：卡片/状态语义/文案
+ok   loading nav：场景为专属 SVG 且无通用 spinner
+ok   loading nav：取消/进度/dock 语义
+ok   loading nav：居中紧凑卡片
+ok   loading error：静态错误图标 + 错误色 + 关闭
+ok   loading zip：取消按钮移除遮罩并给反馈
+ok   loading zip：Escape 取消遮罩
+ok   loading 减弱动效：揭示遮罩、保留静态代表帧且无循环
+ok   loading extract 390：无横向溢出
+ok   loading format 390：无横向溢出
+ok   loading search 390：无横向溢出
+ok   loading preview 390：无横向溢出
+ok   loading zip 390：无横向溢出
+ok   loading export 390：无横向溢出
+ok   loading error 390：无横向溢出
+
+# 4. Chromium 111 静态扫描
+ok   原型 CSS 不含 >111 裸特性（light-dark/@starting-style/@scope/subgrid/field-sizing/…）
+
+[verify] PASS=169 FAIL=0
+EXIT=0
