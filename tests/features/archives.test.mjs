@@ -609,6 +609,18 @@ export default async function run(check) {
     check.includes('archive folder row keeps data-zip', foldersRoot.text, 'data-zip="1"');
     check.includes('archive folder row has zip label', foldersRoot.text, 'aria-label="打包下载 docs"');
     check.excludes('archive folder page leaves the loading overlay to the shared module', foldersRoot.text, 'loading-overlay');
+    // #223: an empty virtual folder reuses the shared direction A empty state
+    // (deep: virtual parent + home), with no archive-specific extra button.
+    const emptyArchive = await fetchText(`${server.url}/folders.zip/empty/`);
+    check.eq('archive empty folder renders the shared empty state', emptyArchive.status, 200);
+    check.includes('archive empty folder uses the direction A layout', emptyArchive.text, 'class="empty-state empty-a"');
+    check.includes('archive empty folder is a deep empty state', emptyArchive.text, 'data-empty-state="deep"');
+    check.includes('archive empty folder keeps the dedicated icon', emptyArchive.text, '<div class="empty-icon" aria-hidden="true">');
+    check.includes('archive empty folder uses formal copy', emptyArchive.text, '<h1 id="empty-title">此目录为空</h1>');
+    check.includes('archive empty folder primary action returns to the virtual parent', emptyArchive.text, 'href="/folders.zip/" data-empty-action="parent"');
+    check.includes('archive empty folder offers a home action from deep directories', emptyArchive.text, 'data-empty-action="home"');
+    check.excludes('archive empty folder does not expose internal filter rules', emptyArchive.text, '隐藏或跳过');
+    check.excludes('archive empty folder is not called root', emptyArchive.text, 'data-empty-root');
     const foldersNestedPage = await fetchText(`${server.url}/folders.zip/docs/`);
     check.includes(
       'archive nested folder row has zip href',
@@ -851,6 +863,29 @@ export default async function run(check) {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
     check.eq('archive folder zip error dismisses with Escape through the layer stack', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2000), true);
+
+    // #223: archive virtual empty folder: same server-rendered component,
+    // centered icon, parent link back to /folders.zip/ and home link.
+    await page.goto(`${server.url}/folders.zip/empty/`);
+    check.eq('archive empty folder renders the redesigned empty state in Chrome', await page.evaluate(`(() => {
+      const el = document.querySelector('.empty-state');
+      const circle = el?.querySelector('.empty-icon');
+      const glyph = circle?.querySelector('.icon');
+      if (!el || !circle || !glyph) return false;
+      const c = circle.getBoundingClientRect();
+      const g = glyph.getBoundingClientRect();
+      return el.dataset.emptyState === 'deep' && el.dataset.emptyKind === 'empty' &&
+        el.querySelector('h1')?.textContent === '此目录为空' &&
+        el.querySelector('.empty-desc')?.textContent === '该目录中暂无文件或子目录。' &&
+        glyph.dataset.icon === 'folder' &&
+        Math.abs((c.left + c.width / 2) - (g.left + g.width / 2)) <= 0.5 &&
+        Math.abs((c.top + c.height / 2) - (g.top + g.height / 2)) <= 0.5 &&
+        document.querySelector('[data-empty-action="parent"]')?.getAttribute('href') === '/folders.zip/' &&
+        document.querySelector('[data-empty-action="home"]')?.getAttribute('href') === '/' &&
+        !document.querySelector('.dir-list');
+    })()`), true);
+    await page.evaluate(`document.querySelector('[data-empty-action="parent"]').click()`);
+    check.eq('archive empty folder parent action returns to the virtual parent', await page.waitFor(`location.pathname === '/folders.zip/' && document.readyState === 'complete' && document.querySelector('.dir-row[data-kind="dir"]') !== null`, 5000), true);
 
     // #209: archive entry and nested-folder navigation show "正在解压…" after
     // the anti-flash delay; leaving the archive returns to "正在加载…".

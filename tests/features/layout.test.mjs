@@ -1,4 +1,5 @@
-import { FIXTURES, startServer, launchBrowser, fetchText, installLoadingRecorder, readLoadingEvents, setNetworkLatency, sleep } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, fetchText, installLoadingRecorder, readLoadingEvents, setNetworkLatency, sleep, withTempRoot } from './harness.mjs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 
@@ -855,6 +856,18 @@ export default async function run(check) {
       const missing = await fetchText(`${server.url}/missing-page`);
       check.eq('404 keeps the status and shared error template', missing.status === 404 && missing.text.includes('data-error-page="1"') && missing.text.includes('<h1>页面不存在</h1>'), true);
       await errorPage.goto(`${server.url}/missing-page`);
+      check.eq('error page keeps the red trust icon separate from the directory empty icon', await errorPage.evaluate(`(() => {
+        const panel = document.querySelector('.empty-state[data-error-page="1"]');
+        const icon = panel?.querySelector('.trust-icon');
+        if (!icon) return false;
+        const probe = document.createElement('span');
+        probe.style.backgroundColor = 'var(--md-sys-color-error-container)';
+        panel.appendChild(probe);
+        const expected = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return !panel.classList.contains('empty-a') && !panel.querySelector('.empty-icon') &&
+          getComputedStyle(icon).backgroundColor === expected;
+      })()`), true);
       const errorActions = await errorPage.evaluate(`Array.from(document.querySelectorAll('.empty-state[data-error-page="1"] .action')).map((a) => ({ label: a.textContent.trim(), href: a.getAttribute('href'), back: a.hasAttribute('data-history-back'), fallback: a.getAttribute('data-history-fallback'), primary: a.classList.contains('primary') }))`);
       check.eq('error page keeps the home entry and adds 返回上一页 with a no-JS home fallback', JSON.stringify(errorActions) === JSON.stringify([
         { label: '返回上一页', href: '/', back: true, fallback: '/', primary: true },
@@ -952,6 +965,107 @@ export default async function run(check) {
       }
     } finally {
       await errorPage.close();
+    }
+
+    // #223: 空目录空态（方向 A「安静留白」）在 1440/390/360/320、深浅色下：
+    // 专用 .empty-icon 的图标圆底几何居中（偏差 ≤0.5px）、桌面垂直居中、
+    // 移动端上对齐并把主操作拉成整行；空态与错误页互不串样式。
+    const emptyTemp = await withTempRoot('layout', async (root) => {
+      await mkdir(join(root, 'empty', 'deep'), { recursive: true });
+      await mkdir(join(root, 'shallow-empty'), { recursive: true });
+      await mkdir(join(root, 'filtered', '.hidden'), { recursive: true });
+      await writeFile(join(root, 'filtered', '.hidden', 'keep.md'), '# hidden\n');
+    });
+    const emptyServer = await startServer({ root: emptyTemp.root });
+    try {
+      // localStorage is origin-scoped: seed the theme on the empty-state
+      // server's own origin before switching views.
+      await page.goto(`${emptyServer.url}/`);
+      const themes = [];
+      for (const [width, height, theme] of [[1440, 900, 'light'], [390, 844, 'dark'], [360, 740, 'light'], [320, 720, 'dark']]) {
+        await page.setViewport(width, height);
+        await page.evaluate(`localStorage.setItem('mirador-theme', '${theme}')`);
+        await page.goto(`${emptyServer.url}/empty/deep/`);
+        const state = await page.evaluate(`(() => {
+          const el = document.querySelector('.empty-state');
+          const circle = el?.querySelector('.empty-icon');
+          const glyph = circle?.querySelector('.icon');
+          const card = document.querySelector('.content-card');
+          const parent = document.querySelector('[data-empty-action="parent"]');
+          const home = document.querySelector('[data-empty-action="home"]');
+          if (!el || !circle || !glyph || !card || !parent || !home) return null;
+          const c = circle.getBoundingClientRect();
+          const g = glyph.getBoundingClientRect();
+          const s = el.getBoundingClientRect();
+          const k = card.getBoundingClientRect();
+          const pr = parent.getBoundingClientRect();
+          const hr = home.getBoundingClientRect();
+          return {
+            theme: document.documentElement.dataset.theme,
+            overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+            state: el.dataset.emptyState,
+            icon: { w: c.width, h: c.height, gw: g.width, gh: g.height,
+              dx: Math.abs((c.left + c.width / 2) - (g.left + g.width / 2)),
+              dy: Math.abs((c.top + c.height / 2) - (g.top + g.height / 2)) },
+            centerDelta: Math.abs((s.top + s.height / 2) - (k.top + k.height / 2)),
+            topDelta: c.top - k.top,
+            actions: { pw: pr.width, ph: pr.height, hw: hr.width, hh: hr.height,
+              inside: pr.left >= 0 && pr.right <= window.innerWidth + 0.5 && hr.left >= 0 && hr.right <= window.innerWidth + 0.5,
+              stacked: hr.top >= pr.bottom - 0.5 },
+            colors: [getComputedStyle(el).color, getComputedStyle(circle).backgroundColor, getComputedStyle(el.querySelector('h1')).color, getComputedStyle(parent).backgroundColor, getComputedStyle(home).color].join('|'),
+          };
+        })()`);
+        themes.push([width, theme, state]);
+      }
+      check.eq('empty state layout samples stay inside the viewport', themes.every(([, , s]) => Boolean(s) && s.overflow && s.state === 'deep'), true, JSON.stringify(themes));
+      check.eq('empty icon stays geometrically centered at every width', themes.every(([width, , s]) => {
+        if (!s) return false;
+        const desktop = width > 720;
+        return s.icon.w === (desktop ? 72 : 64) && s.icon.h === (desktop ? 72 : 64) &&
+          s.icon.gw === (desktop ? 36 : 30) && s.icon.gh === (desktop ? 36 : 30) &&
+          s.icon.dx <= 0.5 && s.icon.dy <= 0.5;
+      }), true, JSON.stringify(themes.map(([w, , s]) => [w, s?.icon])));
+      check.eq('desktop empty state centers vertically; mobile top-aligns at 52px', themes.every(([width, , s]) => {
+        if (!s) return false;
+        return width > 720 ? s.centerDelta <= 2 : Math.abs(s.topDelta - 52) <= 1;
+      }), true, JSON.stringify(themes.map(([w, , s]) => [w, s?.centerDelta, s?.topDelta])));
+      check.eq('empty actions stack inside the viewport at mobile widths', themes.every(([width, , s]) => {
+        if (!s) return false;
+        return width > 720
+          ? s.actions.ph >= 42 && s.actions.hh >= 42 && Math.abs(s.actions.ph - s.actions.hh) <= 1
+          : s.actions.stacked && s.actions.ph >= 48 && s.actions.inside;
+      }), true, JSON.stringify(themes.map(([w, , s]) => [w, s?.actions])));
+      check('empty state follows light/dark tokens', themes[0][2]?.theme === 'light' && themes[1][2]?.theme === 'dark' &&
+        themes[0][2]?.colors !== themes[1][2]?.colors && themes[2][2]?.colors !== themes[3][2]?.colors,
+      JSON.stringify(themes.map(([w, t, s]) => [w, t, s?.theme, s?.colors])));
+
+      // 浅层（父目录就是首页）只给“返回上一级”，不重复“返回首页”。
+      await page.setViewport(1440, 900);
+      await page.evaluate(`localStorage.setItem('mirador-theme', 'system')`);
+      await page.goto(`${emptyServer.url}/shallow-empty/`);
+      check.eq('shallow empty state renders only the parent action', await page.evaluate(`(() => {
+        const el = document.querySelector('.empty-state');
+        return el?.dataset.emptyState === 'shallow' && document.querySelectorAll('[data-empty-action]').length === 1 &&
+          document.querySelector('[data-empty-action="parent"]')?.getAttribute('href') === '/' &&
+          document.querySelector('.empty-icon .icon')?.dataset.icon === 'folder';
+      })()`), true);
+
+      // 过滤后的空态在深色下保留徽标 token，且徽标不溢出。
+      await page.evaluate(`localStorage.setItem('mirador-theme', 'dark')`);
+      await page.goto(`${emptyServer.url}/filtered/`);
+      check.eq('filtered empty state keeps its badge inside the viewport in dark mode', await page.evaluate(`(() => {
+        const el = document.querySelector('.empty-state');
+        const chip = el?.querySelector('.empty-chip');
+        if (!el || !chip) return false;
+        const r = chip.getBoundingClientRect();
+        return el.dataset.emptyState === 'filtered' && chip.textContent.trim() === el.dataset.emptyFiltered + ' 项未显示' &&
+          r.width > 0 && r.left >= 0 && r.right <= window.innerWidth + 0.5 &&
+          document.documentElement.scrollWidth <= window.innerWidth + 1;
+      })()`), true);
+      await page.evaluate(`localStorage.setItem('mirador-theme', 'system')`);
+    } finally {
+      await emptyServer.stop();
+      await emptyTemp.cleanup();
     }
 
     await page.close();
