@@ -1,6 +1,196 @@
-import { FIXTURES, startServer, launchBrowser, installLoadingRecorder, readLoadingEvents, setNetworkLatency } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, installLoadingRecorder, readLoadingEvents, setNetworkLatency, sleep } from './harness.mjs';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
+
+// #220：目录表头排序几何采样。标签只量文字节点，排序箭头槽单独量；
+// 状态层（::before）的几何按相对按钮内缩的 left/right 换算成视口坐标。
+function dirSortMeasureScript(key) {
+  return `(() => {
+    const btn = document.querySelector('.dir-sort[data-sort="${key}"]');
+    if (!btn) return null;
+    const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+    const labelNode = Array.from(btn.childNodes).find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+    const range = document.createRange();
+    range.selectNodeContents(labelNode);
+    const label = rect(range);
+    const mark = btn.querySelector('.sort-mark');
+    const style = getComputedStyle(btn);
+    const layerStyle = getComputedStyle(btn, '::before');
+    const box = rect(btn);
+    const row = document.querySelector('.dir-row');
+    const rowEl = row ? ('${key}' === 'name' ? row.querySelector('.nm') : row.querySelector('${key}' === 'size' ? '.meta-size' : '.meta-time')) : null;
+    const col = btn.closest('.head-col');
+    return {
+      box, label, mark: rect(mark),
+      arrow: getComputedStyle(mark, '::after').content,
+      ariaSort: col?.getAttribute('aria-sort') || '',
+      hover: btn.matches(':hover'),
+      active: btn.matches(':active'),
+      focusVisible: btn.matches(':focus-visible'),
+      row: rowEl ? rect(rowEl) : null,
+      padLeft: parseFloat(style.paddingLeft),
+      padRight: parseFloat(style.paddingRight),
+      background: style.backgroundColor,
+      layer: {
+        left: box.left + parseFloat(layerStyle.left),
+        right: box.right - parseFloat(layerStyle.right),
+        top: box.top + parseFloat(layerStyle.top),
+        bottom: box.bottom - parseFloat(layerStyle.bottom),
+        opacity: parseFloat(layerStyle.opacity),
+      },
+      ring: (() => {
+        const ringStyle = getComputedStyle(btn, '::after');
+        return {
+          left: box.left + parseFloat(ringStyle.left),
+          right: box.right - parseFloat(ringStyle.right),
+          top: box.top + parseFloat(ringStyle.top),
+          bottom: box.bottom - parseFloat(ringStyle.bottom),
+          outlineStyle: ringStyle.outlineStyle,
+          outlineWidth: parseFloat(ringStyle.outlineWidth),
+          outlineOffset: parseFloat(ringStyle.outlineOffset),
+          outlineColor: ringStyle.outlineColor,
+        };
+      })(),
+      overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+    };
+  })()`;
+}
+
+const DIR_SORT_KEYS = ['name', 'size', 'time'];
+const near = (actual, expected, tolerance = 0.75) => Math.abs(actual - expected) <= tolerance;
+const sortArrowShown = (geometry) => /[↑↓]/.test(geometry.arrow);
+// 状态层/聚焦环围绕“可见内容”取对称 padding：未排序只有标签，排序后含箭头。
+const layerPadding = (geometry) => {
+  const contentLeft = sortArrowShown(geometry) ? Math.min(geometry.label.left, geometry.mark.left) : geometry.label.left;
+  const contentRight = sortArrowShown(geometry) ? Math.max(geometry.label.right, geometry.mark.right) : geometry.label.right;
+  return { left: contentLeft - geometry.layer.left, right: geometry.layer.right - contentRight };
+};
+
+async function hoverDirSort(page, key) {
+  const point = await page.evaluate(`(() => { const r = document.querySelector('.dir-sort[data-sort="${key}"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+  await page.waitFor(`document.querySelector('.dir-sort[data-sort="${key}"]')?.matches(':hover') && parseFloat(getComputedStyle(document.querySelector('.dir-sort[data-sort="${key}"]'), '::before').opacity) > 0.05`, 1800);
+  await sleep(200);
+  return page.evaluate(dirSortMeasureScript(key));
+}
+
+async function checkDirSortHeader(check, page, server, width) {
+  const label = `${width}px`;
+  await page.setViewport(width, 800);
+  await page.goto(`${server.url}/`);
+  check.eq(`${label}: dir sort controls are enabled`, await page.waitFor(`!document.querySelector('.dir-sort')?.disabled`, 4000), true);
+  const initial = {};
+  for (const key of DIR_SORT_KEYS) initial[key] = await page.evaluate(dirSortMeasureScript(key));
+  const mobile = width <= 720;
+  check.eq(`${label}: sort arrows stay hidden before sorting`, DIR_SORT_KEYS.every((key) => !sortArrowShown(initial[key]) && initial[key].ariaSort === 'none'), true);
+  check.eq(`${label}: name label aligns with row names`, near(initial.name.label.left, initial.name.row.left), true);
+  if (!mobile) {
+    check.eq(`${label}: size label right edge aligns with row size values`, near(initial.size.label.right, initial.size.row.right), true);
+    check.eq(`${label}: time label right edge aligns with row time values`, near(initial.time.label.right, initial.time.row.right), true);
+  }
+  check.eq(`${label}: page stays within the viewport before sorting`, DIR_SORT_KEYS.every((key) => initial[key].overflow), true);
+  // 未排序时箭头槽仍占位（所以排序不会推动文字），但状态层只贴合标签+padding。
+  check.eq(
+    `${label}: empty arrow slot stays reserved without joining the state layer`,
+    near(initial.name.label.left - initial.name.box.left, initial.name.padLeft) &&
+      near(initial.name.box.right - initial.name.label.right, initial.name.padRight + 14) &&
+      near(initial.size.label.left - initial.size.box.left, initial.size.padLeft + 14) &&
+      near(initial.size.box.right - initial.size.label.right, initial.size.padRight) &&
+      near(initial.time.label.left - initial.time.box.left, initial.time.padLeft + 14) &&
+      near(initial.time.box.right - initial.time.label.right, initial.time.padRight),
+    true,
+  );
+
+  // hover：状态层只覆盖标签与左右对称的 padding，不含箭头占位。
+  for (const key of DIR_SORT_KEYS) {
+    const g = await hoverDirSort(page, key);
+    const pad = layerPadding(g);
+    check.eq(`${label}: ${key} hover shows the state layer`, g.hover && g.layer.opacity >= 0.06, true);
+    check.eq(`${label}: ${key} hover layer pads the label symmetrically`, near(pad.left, g.padLeft) && near(pad.right, g.padRight) && near(pad.left, pad.right), true);
+    check.eq(`${label}: ${key} hover layer covers the padded button box vertically`, near(g.layer.top, g.box.top) && near(g.layer.bottom, g.box.bottom), true);
+    check.eq(`${label}: ${key} hover keeps the button background transparent`, g.background === 'rgba(0, 0, 0, 0)', true);
+    check.eq(`${label}: ${key} hover does not move the label`, near(g.label.left, initial[key].label.left) && near(g.label.right, initial[key].label.right), true);
+    check.eq(`${label}: ${key} hover keeps the page within the viewport`, g.overflow, true);
+  }
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+
+  // 升序：箭头在预留槽内出现但不推动任何标签；hover 仍对称，状态层覆盖箭头+标签。
+  await page.evaluate(`document.querySelector('.dir-sort[data-sort="size"]').click()`);
+  check.eq(`${label}: clicking size enters ascending sort`, await page.waitFor(`document.querySelector('.head-size')?.getAttribute('aria-sort') === 'ascending'`, 1500), true);
+  const asc = {};
+  for (const key of DIR_SORT_KEYS) asc[key] = await page.evaluate(dirSortMeasureScript(key));
+  check.eq(`${label}: ascending arrow appears only on the size column`, /↑/.test(asc.size.arrow) && !sortArrowShown(asc.name) && !sortArrowShown(asc.time), true);
+  check.eq(`${label}: appearing arrow does not move any label`, DIR_SORT_KEYS.every((key) => near(asc[key].label.left, initial[key].label.left) && near(asc[key].label.right, initial[key].label.right)), true);
+  check.eq(`${label}: ascending arrow fills the reserved slot before the size label`, asc.size.mark.right <= asc.size.label.left && near(asc.size.label.left - asc.size.mark.right, 4, 1), true);
+  const ascHover = await hoverDirSort(page, 'size');
+  {
+    const pad = layerPadding(ascHover);
+    check.eq(`${label}: hover layer stays symmetric while the size column is sorted`, near(pad.left, ascHover.padLeft) && near(pad.right, ascHover.padRight) && near(pad.left, pad.right), true);
+    check.eq(`${label}: sorted hover layer now covers both the arrow and the label`, ascHover.layer.left <= ascHover.mark.left + 0.5 && ascHover.layer.right >= ascHover.label.right - 0.5 && ascHover.layer.left <= ascHover.label.left + 0.5, true);
+    check.eq(`${label}: sorted hover does not move the size label`, near(ascHover.label.left, initial.size.label.left) && near(ascHover.label.right, initial.size.label.right), true);
+  }
+
+  // 降序：箭头换向，文字仍不动。
+  await page.evaluate(`document.querySelector('.dir-sort[data-sort="size"]').click()`);
+  check.eq(`${label}: clicking size again enters descending sort`, await page.waitFor(`document.querySelector('.head-size')?.getAttribute('aria-sort') === 'descending'`, 1500), true);
+  const desc = await page.evaluate(dirSortMeasureScript('size'));
+  check.eq(`${label}: descending arrow appears without moving the size label`, /↓/.test(desc.arrow) && near(desc.label.left, initial.size.label.left) && near(desc.label.right, initial.size.label.right), true);
+
+  // active：按下「名称」时状态层更深、padding 仍对称，标签不动；松手后排序生效。
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+  const namePoint = await page.evaluate(`(() => { const r = document.querySelector('.dir-sort[data-sort="name"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: namePoint.x, y: namePoint.y });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: namePoint.x, y: namePoint.y, button: 'left', buttons: 1, clickCount: 1 });
+  check.eq(`${label}: mouse press activates the name sort button`, await page.waitFor(`document.querySelector('.dir-sort[data-sort="name"]')?.matches(':active')`, 1500), true);
+  await sleep(200);
+  const active = await page.evaluate(dirSortMeasureScript('name'));
+  const activePad = layerPadding(active);
+  check.eq(`${label}: active state layer is pressed rather than hover`, active.layer.opacity >= 0.095 && active.layer.opacity <= 0.11, true);
+  check.eq(`${label}: active state layer pads the label symmetrically`, near(activePad.left, active.padLeft) && near(activePad.right, active.padRight) && near(activePad.left, activePad.right), true);
+  check.eq(`${label}: active press does not move the label`, near(active.label.left, initial.name.label.left) && near(active.label.right, initial.name.label.right), true);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: namePoint.x, y: namePoint.y, button: 'left', buttons: 0, clickCount: 1 });
+  check.eq(`${label}: releasing the press sorts by name`, await page.waitFor(`document.querySelector('.head-name')?.getAttribute('aria-sort') === 'ascending'`, 1500), true);
+  const switched = {};
+  for (const key of DIR_SORT_KEYS) switched[key] = await page.evaluate(dirSortMeasureScript(key));
+  check.eq(`${label}: switching the sort key keeps every label in place`, DIR_SORT_KEYS.every((key) => near(switched[key].label.left, initial[key].label.left) && near(switched[key].label.right, initial[key].label.right)), true);
+  check.eq(`${label}: the previous size column drops its arrow after switching`, switched.size.ariaSort === 'none' && !sortArrowShown(switched.size), true);
+  const sizeAgain = await hoverDirSort(page, 'size');
+  {
+    const pad = layerPadding(sizeAgain);
+    check.eq(`${label}: hover on the now-unsorted size column is symmetric again`, near(pad.left, sizeAgain.padLeft) && near(pad.right, sizeAgain.padRight) && near(pad.left, pad.right), true);
+  }
+
+  // 箭头本身仍可点击（位于按钮内部），且不移动标签。
+  const nameArrowPoint = await page.evaluate(`(() => { const r = document.querySelector('.dir-sort[data-sort="name"] .sort-mark').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: nameArrowPoint.x, y: nameArrowPoint.y });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: nameArrowPoint.x, y: nameArrowPoint.y, button: 'left', buttons: 1, clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: nameArrowPoint.x, y: nameArrowPoint.y, button: 'left', buttons: 0, clickCount: 1 });
+  check.eq(`${label}: clicking the sorted arrow still toggles the sort`, await page.waitFor(`document.querySelector('.head-name')?.getAttribute('aria-sort') === 'descending'`, 1500), true);
+  const arrowToggled = await page.evaluate(dirSortMeasureScript('name'));
+  check.eq(`${label}: arrow click keeps the name label in place`, near(arrowToggled.label.left, initial.name.label.left) && near(arrowToggled.label.right, initial.name.label.right), true);
+
+  // focus：键盘 Tab 聚焦后 focus-visible 轮廓 2px solid / offset 2px，按钮盒与标签都不变。
+  await page.goto(`${server.url}/`);
+  await page.waitFor(`!document.querySelector('.dir-sort')?.disabled`, 4000);
+  let focused = false;
+  for (let i = 0; i < 30; i += 1) {
+    await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 });
+    if (await page.evaluate(`document.activeElement?.classList.contains('dir-sort')`)) { focused = true; break; }
+  }
+  check.eq(`${label}: keyboard Tab reaches a dir sort button`, focused, true);
+  const focusKey = await page.evaluate(`document.activeElement?.dataset.sort || ''`);
+  const focusGeometry = await page.evaluate(dirSortMeasureScript(focusKey));
+  check.eq(`${label}: focused sort button matches :focus-visible`, focusGeometry.focusVisible, true);
+  check.eq(`${label}: focus ring is a solid 2px outline with 2px offset`, focusGeometry.ring.outlineStyle === 'solid' && focusGeometry.ring.outlineWidth >= 2 && focusGeometry.ring.outlineOffset === 2 && focusGeometry.ring.outlineColor !== 'rgba(0, 0, 0, 0)', true);
+  {
+    const ringLeft = focusGeometry.label.left - (focusGeometry.ring.left - focusGeometry.ring.outlineOffset);
+    const ringRight = (focusGeometry.ring.right + focusGeometry.ring.outlineOffset) - focusGeometry.label.right;
+    check.eq(`${label}: focus ring hugs the label with symmetric padding`, near(ringLeft, focusGeometry.padLeft + focusGeometry.ring.outlineOffset) && near(ringRight, focusGeometry.padRight + focusGeometry.ring.outlineOffset), true);
+  }
+  check.eq(`${label}: focusing does not resize or move the sort button`, near(focusGeometry.box.left, initial[focusKey].box.left) && near(focusGeometry.box.right, initial[focusKey].box.right) && near(focusGeometry.label.left, initial[focusKey].label.left), true);
+  check.eq(`${label}: focus keeps the page within the viewport`, focusGeometry.overflow, true);
+}
 
 export default async function run(check) {
   const server = await startServer({ root: join(FIXTURES, 'layout/root') });
@@ -630,68 +820,11 @@ export default async function run(check) {
     check.eq('main page print produces a PDF', mainPdfBytes.subarray(0, 5).toString() === '%PDF-' && mainPdfBytes.length > 5000, true);
     await page.send('Emulation.setEmulatedMedia', { media: 'screen' });
 
-    // #204B: directory sort hover state layer gets horizontal padding without
-    // shifting labels off their columns; sorting still works after the change.
-    await page.setViewport(1440, 800);
-    await page.goto(`${server.url}/`);
-    await page.waitFor(`!document.querySelector('.dir-sort')?.disabled`, 4000);
-    const dirGeometry = await page.evaluate(`(() => {
-      const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
-      const textBox = (el) => { const range = document.createRange(); range.selectNodeContents(el); const r = range.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
-      const pick = (key) => {
-        const btn = document.querySelector('.dir-sort[data-sort="' + key + '"]');
-        const style = getComputedStyle(btn);
-        const col = btn.closest('.head-col').getBoundingClientRect();
-        return { button: box(btn), text: textBox(btn), column: { left: col.left, right: col.right }, paddingLeft: style.paddingLeft, paddingRight: style.paddingRight, marginLeft: style.marginLeft, marginRight: style.marginRight };
-      };
-      const row = document.querySelector('.dir-row');
-      return {
-        name: pick('name'), size: pick('size'), time: pick('time'),
-        rowName: box(row.querySelector('.nm')),
-        rowSize: box(row.querySelector('.meta-size')),
-        rowTime: box(row.querySelector('.meta-time')),
-        docOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
-      };
-    })()`);
-    check.eq('dir sort hover layer gets horizontal padding', [dirGeometry.name, dirGeometry.size, dirGeometry.time].every((g) => parseFloat(g.paddingLeft) >= 6 && parseFloat(g.paddingRight) >= 6), true);
-    check.eq('dir sort negative margin keeps labels aligned to their row columns', Math.abs(dirGeometry.name.button.left + parseFloat(dirGeometry.name.paddingLeft) - dirGeometry.rowName.left) <= 1 && Math.abs(dirGeometry.size.button.right - parseFloat(dirGeometry.size.paddingRight) - dirGeometry.rowSize.right) <= 1 && Math.abs(dirGeometry.time.button.right - parseFloat(dirGeometry.time.paddingRight) - dirGeometry.rowTime.right) <= 1, true);
-    check.eq('dir sort header keeps the page within the viewport', dirGeometry.docOverflow, true);
-    const sortPoint = await page.evaluate(`(() => { const r = document.querySelector('.dir-sort[data-sort="size"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: sortPoint.x, y: sortPoint.y });
-    const hoverShown = await page.waitFor(`parseFloat(getComputedStyle(document.querySelector('.dir-sort[data-sort="size"]'), '::before').opacity) > 0.05`, 1500);
-    const dirHover = await page.evaluate(`(() => {
-      const btn = document.querySelector('.dir-sort[data-sort="size"]');
-      const before = getComputedStyle(btn, '::before');
-      const style = getComputedStyle(btn);
-      const box = btn.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(btn);
-      const text = range.getBoundingClientRect();
-      return {
-        matches: btn.matches(':hover'),
-        opacity: parseFloat(before.opacity),
-        top: before.top, right: before.right, bottom: before.bottom, left: before.left,
-        background: style.backgroundColor,
-        width: box.width, height: box.height,
-        textLeft: text.left,
-        textWidth: text.width,
-        radius: parseFloat(style.borderTopLeftRadius),
-      };
-    })()`);
-    check.eq('dir sort hover shows the state layer on the padded button', hoverShown && dirHover.matches && dirHover.opacity > 0.05, true);
-    check.eq('dir sort hover state layer covers the expanded button box', dirHover.top === '0px' && dirHover.right === '0px' && dirHover.bottom === '0px' && dirHover.left === '0px' && Math.abs(dirHover.width - dirGeometry.size.button.width) <= 0.6 && Math.abs(dirHover.height - dirGeometry.size.button.height) <= 0.6 && dirHover.width >= dirHover.textWidth + 8 && dirHover.height >= 26, true);
-    check.eq('dir sort hover keeps the button background transparent and text in place', dirHover.background === 'rgba(0, 0, 0, 0)' && Math.abs(dirHover.textLeft - dirGeometry.size.text.left) <= 0.5, true);
-    await page.evaluate(`document.querySelector('.dir-sort[data-sort="size"]').click()`);
-    check.eq('dir sort still sorts after the hover geometry fix', await page.waitFor(`document.querySelector('.dir-head .head-size')?.getAttribute('aria-sort') === 'ascending'`, 1500), true);
-    await page.setViewport(390, 800);
-    await page.goto(`${server.url}/`);
-    await page.waitFor(`!document.querySelector('.dir-sort')?.disabled`, 4000);
-    const mobileSort = await page.evaluate(`(() => {
-      const btn = document.querySelector('.dir-sort[data-sort="name"]');
-      const style = getComputedStyle(btn);
-      return { paddingLeft: parseFloat(style.paddingLeft), paddingRight: parseFloat(style.paddingRight), docOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 };
-    })()`);
-    check.eq('390: dir sort hover layer keeps horizontal padding without page overflow', mobileSort.paddingLeft >= 4 && mobileSort.paddingRight >= 4 && mobileSort.docOverflow, true);
+    // #220: 表头 hover 状态层左右 padding 对称（排序箭头不再占按钮内部空槽），
+    // 标签与列对齐；排序箭头出现/消失以及 hover/focus/active 时标签都不位移。
+    for (const width of [1440, 1280, 390]) {
+      await checkDirSortHeader(check, page, server, width);
+    }
 
     await page.close();
   } finally {

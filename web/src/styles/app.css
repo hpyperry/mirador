@@ -3390,6 +3390,19 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
   .dir-sort:hover { background: transparent; color: var(--md-sys-color-on-surface); }
 }
 .dir-head [aria-sort="ascending"] .dir-sort, .dir-head [aria-sort="descending"] .dir-sort { color: var(--md-sys-color-primary); }
+/* 空箭头槽始终留在按钮内，排序箭头出现/消失时标签不跳动；右对齐列把槽放在文字左侧，
+   标签右缘仍与数值列右缘对齐。未排序时状态层与聚焦环只覆盖文字与左右对称的 padding，
+   不含空槽；排序后覆盖箭头 + 文字。 */
+.dir-head .head-size .sort-mark, .dir-head .head-time .sort-mark { order: -1; }
+.dir-head .head-name .dir-sort::before { right: 14px; }
+.dir-head .head-size .dir-sort::before, .dir-head .head-time .dir-sort::before { left: 14px; }
+.dir-head [aria-sort="ascending"] .dir-sort::before, .dir-head [aria-sort="descending"] .dir-sort::before { left: 0; right: 0; }
+.dir-sort:focus-visible { outline: none; }
+.dir-sort::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: inherit; pointer-events: none; }
+.dir-sort:focus-visible::after { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 2px; }
+.dir-head .head-name .dir-sort::after { right: 14px; }
+.dir-head .head-size .dir-sort::after, .dir-head .head-time .dir-sort::after { left: 14px; }
+.dir-head [aria-sort="ascending"] .dir-sort::after, .dir-head [aria-sort="descending"] .dir-sort::after { left: 0; right: 0; }
 .dir-row {
   min-height: 60px;
   padding-top: 0;

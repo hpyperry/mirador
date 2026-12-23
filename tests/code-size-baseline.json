@@ -9,7 +9,7 @@
     "tests/features/settings.test.mjs": 1802,
     "web/src/islands/export.ts": 2395,
     "web/src/islands/settings.ts": 1113,
-    "web/src/styles/app.css": 4951
+    "web/src/styles/app.css": 4964
   },
   "functions": {
     "src/offline.rs::build_zip": 259,
@@ -23,7 +23,7 @@
     "src/server/settings_ui.rs::render_settings_page": 699,
     "src/server/settings_ui.rs::run_settings_process": 186,
     "src/server/settings_ui.rs::settings_save": 607,
-    "src/server/source.rs::source_page": 236,
+    "src/server/source.rs::source_page": 235,
     "src/settings.rs::apply_stored": 151,
     "web/src/islands/cardscroll.ts::mountCardScrollbar": 203,
     "web/src/islands/export.ts::buildStandaloneHtml": 176,

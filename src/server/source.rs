@@ -160,12 +160,12 @@ pub(super) async fn source_page(
         state.plugins.format_providers_for_mode(path, !state.safe)
     };
     let format_provider = format_providers.first().copied();
-    // Types without any bundled/candidate provider still explain the reason
-    // and next step instead of silently hiding the format action.
-    let (format_attr, format_note_html) = if source_lite {
-        (String::new(), String::new())
+    // Sources without a usable provider show neither the format action nor a
+    // "missing formatter" notice (#221); the support matrix lives in the docs.
+    let format_attr = if source_lite {
+        String::new()
     } else {
-        format_support(path, &format_providers)
+        format_attrs(path, &format_providers)
     };
     let (source_markup, line_count) = if chunked_mode {
         let (chunks, total) = source_chunked(&text, SOURCE_CHUNK_LINES, &code_class);
@@ -296,11 +296,10 @@ pub(super) async fn source_page(
     let island_head = head.render_island_head();
     let gap_crumb = head.render_gap_crumb();
     let body = format!(
-        "<div class=\"content-card\">{island_head}{notice_html}{lite_notice}{format_note_html}{source_markup}</div>",
+        "<div class=\"content-card\">{island_head}{notice_html}{lite_notice}{source_markup}</div>",
         island_head = island_head.as_deref().unwrap_or_default(),
         notice_html = notice_html,
         lite_notice = lite_notice,
-        format_note_html = format_note_html,
         source_markup = source_markup
     );
     html_page(
@@ -432,98 +431,52 @@ fn highlight_language(path: &Path) -> Option<&'static str> {
     })
 }
 
-/// Explain why a known source type has no format action. Only types with a
-/// documented limitation are listed; ordinary text files stay silent.
-fn format_unsupported_note(path: &Path) -> Option<&'static str> {
-    let ext = path
+/// Build the source container's format-provider attributes. Source types with
+/// no available provider stay silent: the page renders neither the format
+/// action nor a "missing formatter" notice (#221).
+fn format_attrs(path: &Path, providers: &[&FormatProvider]) -> String {
+    let Some(provider) = providers.first().copied() else {
+        return String::new();
+    };
+    let file_name = path
+        .file_name()
+        .and_then(OsStr::to_str)
+        .unwrap_or("source.txt");
+    let extension = path
         .extension()
         .and_then(OsStr::to_str)
         .unwrap_or("")
         .to_ascii_lowercase();
-    Some(match ext.as_str() {
-        "sh" | "bash" => {
-            "Shell 无内置格式化器：需本机安装 shfmt 并在设置页“插件与能力 → 格式化器”中启用或配置路径；也可通过插件目录清单接入外部格式化器。"
-        }
-        "zsh" => {
-            "Shell 无内置格式化器：shfmt 自动探测只覆盖 .sh/.bash，.zsh 需通过插件目录清单接入外部格式化器。"
-        }
-        "fish" => {
-            "Shell 无内置格式化器：需本机安装 fish_indent 并在设置页“插件与能力 → 格式化器”中启用或配置路径；也可通过插件目录清单接入外部格式化器。"
-        }
-        "dtd" => {
-            "DTD 无内置格式化器：内置 Prettier 的 XML 格式化器不支持 DTD 语法，需通过插件目录清单接入外部格式化器。"
-        }
-        "bat" | "cmd" => {
-            "BAT/CMD 无内置格式化器：Prettier 与内置系统工具都不覆盖批处理脚本，需通过插件目录清单接入外部格式化器。"
-        }
-        _ => return None,
-    })
-}
-
-/// Build the source container's format-provider attributes and, when no
-/// provider matches a documented limitation, the explanatory note HTML.
-fn format_support(path: &Path, providers: &[&FormatProvider]) -> (String, String) {
-    let provider = providers.first().copied();
-    let note_html = if provider.is_some() {
-        String::new()
-    } else {
-        format_unsupported_note(path)
-            .map(|text| {
-                format!(
-                    "<p class=\"source-note source-notice source-format-note\" data-format-unsupported=\"1\">{}</p>",
-                    escape_html(text)
-                )
-            })
-            .unwrap_or_default()
-    };
-    let attr = provider
-        .map(|provider| {
-            let file_name = path
-                .file_name()
-                .and_then(OsStr::to_str)
-                .unwrap_or("source.txt");
-            let extension = path
-                .extension()
-                .and_then(OsStr::to_str)
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let mut candidates = Vec::new();
-            for candidate in providers {
-                let (language, worker, engine) = match &candidate.engine {
-                    FormatEngine::Prettier { parser, worker } => {
-                        (parser.clone(), (*worker).to_string(), "prettier")
-                    }
-                    FormatEngine::System { .. } => {
-                        (extension.clone(), "system".to_string(), "system")
-                    }
-                };
-                candidates.push(serde_json::json!({
-                    "provider": candidate.id,
-                    "engine": engine,
-                    "worker": worker,
-                    "language": language,
-                    "filename": file_name,
-                }));
+    let mut candidates = Vec::new();
+    for candidate in providers {
+        let (language, worker, engine) = match &candidate.engine {
+            FormatEngine::Prettier { parser, worker } => {
+                (parser.clone(), (*worker).to_string(), "prettier")
             }
-            let (language, worker) = match &provider.engine {
-                FormatEngine::Prettier { parser, worker } => {
-                    (parser.clone(), (*worker).to_string())
-                }
-                FormatEngine::System { .. } => (extension.clone(), "system".to_string()),
-            };
-            let candidates = serde_json::to_string(&candidates).unwrap_or_default();
-            format!(
-                " data-format-provider=\"{}\" data-format-engine=\"{}\" data-format-worker=\"{}\" data-format-language=\"{}\" data-format-filename=\"{}\" data-format-candidates=\"{}\"",
-                escape_html(&provider.id),
-                provider.engine.kind(),
-                escape_html(&worker),
-                escape_html(&language),
-                escape_html(file_name),
-                escape_html(&candidates)
-            )
-        })
-        .unwrap_or_default();
-    (attr, note_html)
+            FormatEngine::System { .. } => (extension.clone(), "system".to_string(), "system"),
+        };
+        candidates.push(serde_json::json!({
+            "provider": candidate.id,
+            "engine": engine,
+            "worker": worker,
+            "language": language,
+            "filename": file_name,
+        }));
+    }
+    let (language, worker) = match &provider.engine {
+        FormatEngine::Prettier { parser, worker } => (parser.clone(), (*worker).to_string()),
+        FormatEngine::System { .. } => (extension.clone(), "system".to_string()),
+    };
+    let candidates = serde_json::to_string(&candidates).unwrap_or_default();
+    format!(
+        " data-format-provider=\"{}\" data-format-engine=\"{}\" data-format-worker=\"{}\" data-format-language=\"{}\" data-format-filename=\"{}\" data-format-candidates=\"{}\"",
+        escape_html(&provider.id),
+        provider.engine.kind(),
+        escape_html(&worker),
+        escape_html(&language),
+        escape_html(file_name),
+        escape_html(&candidates)
+    )
 }
 
 #[cfg(test)]
@@ -557,29 +510,64 @@ mod tests {
         assert_eq!(highlight_language(Path::new("plain.txt")), None);
     }
 
+    fn prettier_provider(id: &str, parser: &str, worker: &'static str) -> FormatProvider {
+        FormatProvider {
+            id: id.to_string(),
+            plugin_id: "format-prettier".to_string(),
+            label: "Test".to_string(),
+            extensions: vec![parser.to_string()],
+            file_names: Vec::new(),
+            engine: FormatEngine::Prettier {
+                parser: parser.to_string(),
+                worker,
+            },
+            priority: 200,
+        }
+    }
+
     #[test]
-    fn unsupported_formatter_notes_cover_shell_dtd_and_batch_only() {
-        let shell_note = format_unsupported_note(Path::new("deploy.sh")).unwrap();
-        assert!(shell_note.contains("无内置格式化器"));
-        assert!(shell_note.contains("shfmt"));
+    fn format_attrs_only_appear_when_a_provider_matches() {
+        // #221: no provider means no provider attributes, and the page shows no
+        // "missing formatter" notice either (see feature tests).
+        for name in [
+            "deploy.sh",
+            "prompt.zsh",
+            "fish.fish",
+            "legacy.dtd",
+            "script.bat",
+            "helper.cmd",
+            "plain.txt",
+            "Makefile",
+        ] {
+            assert_eq!(format_attrs(Path::new(name), &[]), "", "{name}");
+        }
+        let builtin = prettier_provider("prettier-json", "json", "core");
+        let attrs = format_attrs(Path::new("data.json"), &[&builtin]);
         assert!(
-            format_unsupported_note(Path::new("fish.fish"))
-                .unwrap()
-                .contains("fish_indent")
+            attrs.contains("data-format-provider=\"prettier-json\""),
+            "{attrs}"
         );
+        assert!(attrs.contains("data-format-engine=\"prettier\""), "{attrs}");
+        assert!(attrs.contains("data-format-candidates="), "{attrs}");
+        // Shell types get provider attributes only when a system tool matched.
+        let system = FormatProvider {
+            id: "system-shfmt".to_string(),
+            plugin_id: "format-system-shfmt".to_string(),
+            label: "Shell · shfmt".to_string(),
+            extensions: vec!["sh".to_string()],
+            file_names: Vec::new(),
+            engine: FormatEngine::System {
+                program: PathBuf::from("/usr/bin/shfmt"),
+                args: Vec::new(),
+                timeout_ms: 5_000,
+            },
+            priority: 300,
+        };
+        let shell = format_attrs(Path::new("deploy.sh"), &[&system, &builtin]);
         assert!(
-            format_unsupported_note(Path::new("legacy.dtd"))
-                .unwrap()
-                .contains("DTD 无内置格式化器")
+            shell.contains("data-format-provider=\"system-shfmt\""),
+            "{shell}"
         );
-        assert!(
-            format_unsupported_note(Path::new("script.bat"))
-                .unwrap()
-                .contains("BAT/CMD 无内置格式化器")
-        );
-        assert!(format_unsupported_note(Path::new("helper.cmd")).is_some());
-        assert!(format_unsupported_note(Path::new("schema.xsd")).is_none());
-        assert!(format_unsupported_note(Path::new("plain.txt")).is_none());
-        assert!(format_unsupported_note(Path::new("Makefile")).is_none());
+        assert!(shell.contains("data-format-engine=\"system\""), "{shell}");
     }
 }

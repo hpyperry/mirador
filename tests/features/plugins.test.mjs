@@ -174,6 +174,7 @@ timeout_ms = 5000
 
     await page.goto(`${server.url}/plain.txt`);
     check.eq('no format button without provider', await page.evaluate(`document.getElementById('format-toggle') === null`), true);
+    check.eq('no formatter notice without provider', await page.evaluate(`document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器') && !document.body.innerText.includes('shfmt')`), true);
 
     await page.goto(`${server.url}/demo.rs`);
     check.eq('system tool adds format button', await page.evaluate(`document.getElementById('format-toggle') !== null`), true);
@@ -232,6 +233,7 @@ timeout_ms = 5000
     check.includes('settings highlight switch persists to plugins.toml', pluginConfig, 'ext-highlight = false');
     await page.goto(`${server.url}/data.json`);
     check.eq('toggled off plugin hides format button after restart', await page.evaluate(`document.getElementById('format-toggle') === null`), true);
+    check.eq('toggled off plugin leaves no missing-formatter notice', await page.evaluate(`document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器')`), true);
     const noHl = await page.html();
     check.eq('highlight plugin off omits highlight assets and language class', noHl.includes('/_assets/highlight.js') || noHl.includes('language-json'), false);
     check.eq('highlight plugin off keeps source readable', await page.evaluate(`document.querySelector('.source-wrap code')?.textContent.includes('"name":"mirador"') || false`), true);
@@ -429,6 +431,7 @@ core-fs = false
       check.eq('missing path and PATH fall back to builtin prettier', await page6.evaluate(`document.querySelector('.source-wrap')?.dataset.formatProvider`), 'prettier-json');
       await page6.goto(`${fallbackBuiltinServer.url}/demo.rs`);
       check.eq('no builtin fallback leaves unsupported type without formatter', await page6.evaluate(`document.getElementById('format-toggle') === null`), true);
+      check.eq('unsupported type renders no missing-formatter notice', await page6.evaluate(`document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器') && !document.body.innerText.includes('shfmt')`), true);
       await page6.goto(newSettingsLink(fallbackBuiltinServer));
       check.eq('enabled formatter with missing path remains ineffective', await page6.waitFor(`document.querySelector('input[name="formatter_path_biome"]')?.closest('.plugin-card')?.textContent.includes('未生效')`, 3000), true);
       await page6.close();
@@ -487,6 +490,7 @@ core-fs = false
       await page8.evaluate(`document.getElementById('format-toggle').click()`);
       check.eq('all formatter fallbacks failing keeps original and reports error', await page8.waitFor(`document.getElementById('mirador-toast')?.textContent.includes('格式化失败或超时，已保留原文')`, 8000), true);
       check.eq('all formatter fallbacks failing leaves original source visible', await page8.evaluate(`document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap')?.hidden !== true`), true);
+      check.eq('failed formatter keeps no missing-formatter notice', await page8.evaluate(`document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器')`), true);
       await page8.close();
     } finally {
       await allFailServer.stop();
