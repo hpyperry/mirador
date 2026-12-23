@@ -1,6 +1,6 @@
 # 插件宿主与格式化能力
 
-- 对应功能：F-128、F-129
+- 对应功能：F-128、F-129、F-141
 - 夹具根：`tests/fixtures/plugins/root/`
 
 自动测试会在临时目录生成假 `rustfmt` 与 `fakefmt` 可执行脚本，并通过
