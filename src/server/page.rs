@@ -745,6 +745,11 @@ pub(super) async fn html_page(
             islands.push("more");
         }
     }
+    // The password prompt on an encrypted archive page is the only consumer of
+    // the `archive` island; other archive pages keep their normal manifest.
+    if page.body.contains("data-archive-unlock=\"1\"") {
+        islands.push("archive");
+    }
     islands.push("totop");
     islands.push("scrollbar");
     if is_doc || page.kind == PageKind::Source {
@@ -969,9 +974,14 @@ pub(super) async fn error_page(
         _ => "请求无法处理",
     };
     let body = format!(
-        "<div class=\"content-card\"><div class=\"empty-state\"><div class=\"trust-icon\">{error_icon}</div><h1>{title}</h1>\
-         <p>{message}</p><a class=\"action primary\" href=\"/\">返回首页</a></div></div>",
+        "<div class=\"content-card\"><div class=\"empty-state\" data-error-page=\"1\">\
+         <div class=\"trust-icon\">{error_icon}</div><h1>{title}</h1>\
+         <p>{message}</p><div class=\"page-actions\">\
+         <a class=\"action primary\" href=\"/\" data-history-back data-history-fallback=\"/\">{back_icon}<span>返回上一页</span></a>\
+         <a class=\"action\" href=\"/\">{home_icon}<span>返回首页</span></a></div></div></div>",
         error_icon = icon("error"),
+        back_icon = icon("arrow-left"),
+        home_icon = icon("home"),
         title = escape_html(title),
         message = escape_html(message)
     );

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>mirador 4.2.0 · 可审阅原型</title>
+  <link rel="stylesheet" href="assets/tokens.css">
+  <link rel="stylesheet" href="assets/base.css">
+  <style>
+    body { background: var(--md-sys-color-background); }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 40px 32px 56px; }
+    .hero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); gap: 36px; align-items: end; padding-bottom: 30px; border-bottom: 1px solid var(--md-sys-color-outline-variant); }
+    .eyebrow { display: inline-flex; align-items: center; gap: 8px; color: var(--md-sys-color-primary); font: 600 11px/16px "Roboto", sans-serif; letter-spacing: .12em; text-transform: uppercase; }
+    .eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--md-sys-color-primary); }
+    h1 { margin: 14px 0 14px; font: 500 40px/48px "Roboto", "PingFang SC", sans-serif; letter-spacing: -.02em; color: var(--md-sys-color-on-surface); }
+    .hero p { margin: 0; max-width: 680px; color: var(--md-sys-color-on-surface-variant); font-size: 15px; line-height: 25px; }
+    .hero p code, .card p code { padding: 1px 5px; border-radius: 5px; background: var(--md-sys-color-surface-container-high); font-family: "Roboto Mono", monospace; font-size: 12px; }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
+    .hero-side { padding: 18px 20px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 18px; background: var(--md-sys-color-surface-container-low); }
+    .hero-side h2 { margin: 0 0 8px; font: 600 13px/20px "Roboto", "PingFang SC", sans-serif; color: var(--md-sys-color-on-surface); }
+    .hero-side ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; color: var(--md-sys-color-on-surface-variant); font-size: 12.5px; line-height: 19px; }
+    .hero-side a { color: var(--md-sys-color-primary); text-decoration: none; }
+    .hero-side a:hover { text-decoration: underline; }
+    .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 26px 0 8px; }
+    .card { display: flex; flex-direction: column; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 20px; background: var(--md-sys-color-surface-container-low); overflow: hidden; transition: box-shadow 160ms ease, transform 160ms ease; }
+    .card:hover { box-shadow: var(--md-sys-elevation-2); transform: translateY(-2px); }
+    .card__img { position: relative; display: block; aspect-ratio: 16 / 10; background: var(--md-sys-color-surface-container-highest); overflow: hidden; }
+    .card__img img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+    .card__num { position: absolute; left: 12px; top: 12px; padding: 3px 9px; border-radius: 999px; background: var(--md-sys-color-inverse-surface); color: var(--md-sys-color-inverse-on-surface); font: 600 11px/16px "Roboto Mono", monospace; letter-spacing: .04em; }
+    .card__body { display: flex; flex-direction: column; flex: 1 1 auto; padding: 16px 18px 18px; }
+    .card__kicker { color: var(--md-sys-color-primary); font: 600 11px/16px "Roboto", sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+    .card h2 { margin: 4px 0 7px; font: 500 21px/28px "Roboto", "PingFang SC", sans-serif; color: var(--md-sys-color-on-surface); }
+    .card p { margin: 0 0 12px; color: var(--md-sys-color-on-surface-variant); font-size: 13px; line-height: 21px; }
+    .card__tags { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 14px; }
+    .card__links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+    .card__links a { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--md-sys-color-outline); color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-label-large); text-decoration: none; }
+    .card__links a:first-child { background: var(--md-sys-color-primary); border-color: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+    .card__links a:hover { filter: brightness(1.04); }
+    .card__links a:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 2px; }
+    .card__links .icon { width: 16px; height: 16px; font-size: 16px; }
+    .section { margin-top: 38px; }
+    .section h2 { margin: 0 0 12px; font: 500 22px/30px "Roboto", "PingFang SC", sans-serif; color: var(--md-sys-color-on-surface); }
+    .howto { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .howto__item { padding: 14px 16px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 14px; background: var(--md-sys-color-surface-container-low); }
+    .howto__item b { display: block; margin-bottom: 4px; color: var(--md-sys-color-on-surface); font-size: 13px; }
+    .howto__item p { margin: 0; color: var(--md-sys-color-on-surface-variant); font-size: 12px; line-height: 19px; }
+    .howto__item code { padding: 1px 5px; border-radius: 5px; background: var(--md-sys-color-surface-container-high); font-family: "Roboto Mono", monospace; font-size: 11px; }
+    .questions { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+    .questions li { display: flex; gap: 10px; padding: 11px 14px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 12px; background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface-variant); font-size: 13px; line-height: 21px; }
+    .questions .q { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-top: 0; border-radius: 7px; background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font: 600 11px/1 "Roboto Mono", monospace; }
+    .questions b { color: var(--md-sys-color-on-surface); font-weight: 600; }
+    .questions a { color: var(--md-sys-color-primary); }
+    .foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--md-sys-color-outline-variant); color: var(--md-sys-color-on-surface-variant); font-size: 12px; line-height: 18px; }
+    .foot a { color: var(--md-sys-color-primary); }
+    @media (max-width: 980px) {
+      .hero { grid-template-columns: 1fr; gap: 20px; }
+      .cards { grid-template-columns: 1fr; }
+      .card__img { aspect-ratio: 16 / 8; }
+      .howto { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .wrap { padding: 24px 16px 36px; }
+      h1 { font-size: 30px; line-height: 38px; }
+      .card__img { aspect-ratio: 16 / 10; }
+    }
+    @media (prefers-reduced-motion: reduce) { .card { transition: none; } .card:hover { transform: none; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div>
+        <span class="eyebrow">mirador 4.2.0 · design review</span>
+        <h1>三个“说不清”的地方，<br>先做成能看、能点的原型。</h1>
+        <p>这一轮只交付原型与设计决策，不改产品代码：<b>空目录空态</b>（方向 A / B，推荐 A）、<b>设置页每个配置项后的 <code>?</code> 说明</b>、<b>按功能区分的耗时 loading 动效</b>。三页都沿用现有 M3 token、顶栏 / 面包屑 / 主岛与设置页骨架，Chromium 111 可运行，深浅色与 390 / 320 宽度都做了走查。</p>
+        <div class="hero-meta">
+          <span class="chip">对应 #222 · #223 · #224</span>
+          <span class="chip chip--quiet">base main <code>51f20a7</code>（4.1.0）</span>
+          <span class="chip chip--quiet">分支 <code>docs/4.2.0-prototypes</code></span>
+          <span class="chip chip--quiet">2026-12-23</span>
+        </div>
+      </div>
+      <aside class="hero-side" aria-label="审阅顺序建议">
+        <h2>建议按这个顺序看</h2>
+        <ol>
+          <li><a href="empty-state.html">空目录空态</a>：切换方向 A/B 与 5 个状态</li>
+          <li><a href="settings-help.html">设置页 <code>?</code></a>：悬停 / Tab / 点击，或点底部“跳到说明”</li>
+          <li><a href="loading.html">按功能 loading</a>：逐场景播放，或看 <a href="loading-storyboard.html">动效分镜</a> / GIF</li>
+          <li>需要拍板的问题列在下方，完整理由见 <a href="README.md">README</a></li>
+        </ol>
+      </aside>
+    </header>
+
+    <section class="cards" aria-label="三个原型入口">
+      <article class="card">
+        <a class="card__img" href="empty-state.html" aria-label="打开空目录空态原型">
+          <img src="shots/empty-1440-A-deep.png" alt="空目录空态方向 A：居中留白，图标几何居中，返回上一级为主操作" loading="lazy">
+          <span class="card__num">01</span>
+        </a>
+        <div class="card__body">
+          <span class="card__kicker">Empty directory</span>
+          <h2>空目录空态</h2>
+          <p>方向 A「安静留白」居中克制、图标圆底几何居中；方向 B「目录名片」把状态 / 位置 / 下一步做成一张信息卡。覆盖真实空、浅层、根目录、过滤后与安全模式五态，区分主次操作；根目录不渲染自链。</p>
+          <div class="card__tags">
+            <span class="chip chip--quiet">2 个方向 · 推荐 A</span>
+            <span class="chip chip--quiet">1440 / 390 / 320</span>
+            <span class="chip chip--quiet">深浅色</span>
+          </div>
+          <div class="card__links">
+            <a href="empty-state.html"><span class="icon" data-icon="visibility" aria-hidden="true"></span>打开原型</a>
+            <a href="shots/empty-1440-A-deep.png">看 1440 截图</a>
+            <a href="shots/empty-390-A-deep.png">看 390 截图</a>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <a class="card__img" href="settings-help.html" aria-label="打开设置页问号说明原型">
+          <img src="shots/settings-1440-help-archive.png" alt="设置页资源限制：压缩包最大体积标签后有问号，字段下方展开说明卡片" loading="lazy">
+          <span class="card__num">02</span>
+        </a>
+        <div class="card__body">
+          <span class="card__kicker">Settings help</span>
+          <h2>设置页 <code>?</code> 说明</h2>
+          <p>每个配置项标题后统一放 <code>?</code>：桌面悬停 / Tab / 点击都能看到“含义、默认值、建议值、示例、边界”；浮层贴在当前字段下方，不盖本字段的标签和输入。≤720px 点击后在字段下就地展开，把表单推下去而不遮挡。</p>
+          <div class="card__tags">
+            <span class="chip chip--quiet">服务 / 内容 / 导出 / 资源限制 / TLS / 插件</span>
+            <span class="chip chip--quiet">hover · focus · click</span>
+            <span class="chip chip--quiet">Esc / 外部点击关闭</span>
+          </div>
+          <div class="card__links">
+            <a href="settings-help.html"><span class="icon" data-icon="visibility" aria-hidden="true"></span>打开原型</a>
+            <a href="shots/settings-1440-help-archive.png">看 1440 截图</a>
+            <a href="shots/settings-390-inline-archive.png">看 390 截图</a>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <a class="card__img" href="loading.html" aria-label="打开按功能 loading 动效原型">
+          <img src="shots/loading-1440-extract.png" alt="解压 loading：盒子拉链打开，文档从压缩包里被抽出来" loading="lazy">
+          <span class="card__num">03</span>
+        </a>
+        <div class="card__body">
+          <span class="card__kicker">Task-specific loading</span>
+          <h2>按功能 loading 动效</h2>
+          <p>去掉通用 spinner：解压是文档从压缩包里被抽出来，格式化是代码行对齐，搜索是放大镜扫过文字，预览是纸叠被掀起，文件夹 zip 是文件飞进拉链盒，导出是文档落进托盘。同一张紧凑卡片，保留 180ms 防闪、可取消、错误、进度与减弱动效语义。</p>
+          <div class="card__tags">
+            <span class="chip chip--quiet">6 个核心场景 + 保存 / 导航兜底 / 错误态</span>
+            <span class="chip chip--quiet">6 个 GIF</span>
+          </div>
+          <div class="card__links">
+            <a href="loading.html"><span class="icon" data-icon="visibility" aria-hidden="true"></span>打开可播放原型</a>
+            <a href="loading-storyboard.html">动效分镜</a>
+            <a href="shots/gifs/loading-extract.gif">看 GIF</a>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="section">
+      <h2>怎么审阅</h2>
+      <div class="howto">
+        <div class="howto__item">
+          <b>1 · 直接开页面</b>
+          <p>三页都是静态 HTML/CSS/JS，没有构建与网络请求。直接双击打开，或在本目录跑 <code>python3 -m http.server 8137</code>。每页底部都有“原型控制器”：切方向 / 状态 / 场景、深色、重播。</p>
+        </div>
+        <div class="howto__item">
+          <b>2 · 截图如何复现</b>
+          <p>截图带 <code>?capture=1</code> 会隐藏原型控制器；<code>?theme=dark</code> 切深色。<code>tools/capture.mjs</code> 会启动只读随机端口静态服务 + Chrome for Testing 重新生成全部 PNG / GIF（不碰任何已有预览端口）。</p>
+        </div>
+        <div class="howto__item">
+          <b>3 · 这不是实现</b>
+          <p>原型只是设计载体：页面骨架、类名和现有产品相近，方便对照 app.css；正式实现仍走 issue + 分支 + 测试 + 截图证据流程。实现落点、测试建议与取舍写在 <a href="README.md">README</a>。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>需要你拍板</h2>
+      <ol class="questions">
+        <li><span class="q">Q1</span><span><b>空态选哪个方向？</b> 推荐 A「安静留白」。若更看重“把状态/位置/下一步都摊开说清”，选 B「目录名片」。A 中过滤后 / 安全模式增加的“已隐藏 N 项”小徽标是否保留？根目录只给说明、不放“刷新”按钮是否 OK？</span></li>
+        <li><span class="q">Q2</span><span><b>设置项 <code>?</code> 的桌面浮层位置：</b> 当前贴在“当前字段下方”，不盖本字段的标签与输入，但会盖住相邻的下一项；移动端是字段下内联展开。能接受这个取舍吗，还是希望桌面也点击后内联展开（零遮挡，但每次点都推布局）？</span></li>
+        <li><span class="q">Q3</span><span><b>帮助里的“建议值”请逐项确认：</b> 例如压缩包最大体积建议 200MB–2GB、搜索单批扫描时间建议 800–2000ms、格式化并发建议 1–2（笔记本）/2–4（工作站）。这些是 UX 建议，不是产品硬限制。</span></li>
+        <li><span class="q">Q4</span><span><b>loading 的比喻是否对味？</b> 六类动画都只改 transform / opacity，统一 60px 圆底小画 + 卡片；导出仍保留底部 dock。是否还要给“保存 / 重启”和“目录导航”也做专属场景（当前是兜底级小动画）？“预览导航”标题保留“正在加载…”以减少测试改动，可以吗？</span></li>
+        <li><span class="q">Q5</span><span><b>过滤后空态的计数：</b> 现在服务端只有一个 <code>filtered</code> 总数；文案用“N 项被过滤掉了”。若希望更精确（隐藏目录 / 跳过目录 / 读取失败分开说），需要服务端多返回几个计数——要不要一起做？</span></li>
+      </ol>
+    </section>
+
+    <footer class="foot">
+      <span>mirador 4.2.0 原型 · 仅文档与静态原型（<code>docs/research/4.2.0-prototypes/**</code>），未改产品代码 / 测试；未 push / PR。</span>
+      <span><a href="README.md">设计说明与实现建议 →</a> · <a href="loading-storyboard.html">动效分镜 →</a></span>
+    </footer>
+  </div>
+</body>
+</html>

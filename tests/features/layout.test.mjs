@@ -1,6 +1,197 @@
-import { FIXTURES, startServer, launchBrowser, installLoadingRecorder, readLoadingEvents, setNetworkLatency } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, fetchText, installLoadingRecorder, readLoadingEvents, setNetworkLatency, sleep, withTempRoot } from './harness.mjs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
+
+// #220：目录表头排序几何采样。标签只量文字节点，排序箭头槽单独量；
+// 状态层（::before）的几何按相对按钮内缩的 left/right 换算成视口坐标。
+function dirSortMeasureScript(key) {
+  return `(() => {
+    const btn = document.querySelector('.dir-sort[data-sort="${key}"]');
+    if (!btn) return null;
+    const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+    const labelNode = Array.from(btn.childNodes).find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+    const range = document.createRange();
+    range.selectNodeContents(labelNode);
+    const label = rect(range);
+    const mark = btn.querySelector('.sort-mark');
+    const style = getComputedStyle(btn);
+    const layerStyle = getComputedStyle(btn, '::before');
+    const box = rect(btn);
+    const row = document.querySelector('.dir-row');
+    const rowEl = row ? ('${key}' === 'name' ? row.querySelector('.nm') : row.querySelector('${key}' === 'size' ? '.meta-size' : '.meta-time')) : null;
+    const col = btn.closest('.head-col');
+    return {
+      box, label, mark: rect(mark),
+      arrow: getComputedStyle(mark, '::after').content,
+      ariaSort: col?.getAttribute('aria-sort') || '',
+      hover: btn.matches(':hover'),
+      active: btn.matches(':active'),
+      focusVisible: btn.matches(':focus-visible'),
+      row: rowEl ? rect(rowEl) : null,
+      padLeft: parseFloat(style.paddingLeft),
+      padRight: parseFloat(style.paddingRight),
+      background: style.backgroundColor,
+      layer: {
+        left: box.left + parseFloat(layerStyle.left),
+        right: box.right - parseFloat(layerStyle.right),
+        top: box.top + parseFloat(layerStyle.top),
+        bottom: box.bottom - parseFloat(layerStyle.bottom),
+        opacity: parseFloat(layerStyle.opacity),
+      },
+      ring: (() => {
+        const ringStyle = getComputedStyle(btn, '::after');
+        return {
+          left: box.left + parseFloat(ringStyle.left),
+          right: box.right - parseFloat(ringStyle.right),
+          top: box.top + parseFloat(ringStyle.top),
+          bottom: box.bottom - parseFloat(ringStyle.bottom),
+          outlineStyle: ringStyle.outlineStyle,
+          outlineWidth: parseFloat(ringStyle.outlineWidth),
+          outlineOffset: parseFloat(ringStyle.outlineOffset),
+          outlineColor: ringStyle.outlineColor,
+        };
+      })(),
+      overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+    };
+  })()`;
+}
+
+const DIR_SORT_KEYS = ['name', 'size', 'time'];
+const near = (actual, expected, tolerance = 0.75) => Math.abs(actual - expected) <= tolerance;
+const sortArrowShown = (geometry) => /[↑↓]/.test(geometry.arrow);
+// 状态层/聚焦环围绕“可见内容”取对称 padding：未排序只有标签，排序后含箭头。
+const layerPadding = (geometry) => {
+  const contentLeft = sortArrowShown(geometry) ? Math.min(geometry.label.left, geometry.mark.left) : geometry.label.left;
+  const contentRight = sortArrowShown(geometry) ? Math.max(geometry.label.right, geometry.mark.right) : geometry.label.right;
+  return { left: contentLeft - geometry.layer.left, right: geometry.layer.right - contentRight };
+};
+
+async function hoverDirSort(page, key) {
+  const point = await page.evaluate(`(() => { const r = document.querySelector('.dir-sort[data-sort="${key}"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+  await page.waitFor(`document.querySelector('.dir-sort[data-sort="${key}"]')?.matches(':hover') && parseFloat(getComputedStyle(document.querySelector('.dir-sort[data-sort="${key}"]'), '::before').opacity) > 0.05`, 1800);
+  await sleep(200);
+  return page.evaluate(dirSortMeasureScript(key));
+}
+
+async function checkDirSortHeader(check, page, server, width) {
+  const label = `${width}px`;
+  await page.setViewport(width, 800);
+  await page.goto(`${server.url}/`);
+  check.eq(`${label}: dir sort controls are enabled`, await page.waitFor(`!document.querySelector('.dir-sort')?.disabled`, 4000), true);
+  const initial = {};
+  for (const key of DIR_SORT_KEYS) initial[key] = await page.evaluate(dirSortMeasureScript(key));
+  const mobile = width <= 720;
+  check.eq(`${label}: sort arrows stay hidden before sorting`, DIR_SORT_KEYS.every((key) => !sortArrowShown(initial[key]) && initial[key].ariaSort === 'none'), true);
+  check.eq(`${label}: name label aligns with row names`, near(initial.name.label.left, initial.name.row.left), true);
+  if (!mobile) {
+    check.eq(`${label}: size label right edge aligns with row size values`, near(initial.size.label.right, initial.size.row.right), true);
+    check.eq(`${label}: time label right edge aligns with row time values`, near(initial.time.label.right, initial.time.row.right), true);
+  }
+  check.eq(`${label}: page stays within the viewport before sorting`, DIR_SORT_KEYS.every((key) => initial[key].overflow), true);
+  // 未排序时箭头槽仍占位（所以排序不会推动文字），但状态层只贴合标签+padding。
+  check.eq(
+    `${label}: empty arrow slot stays reserved without joining the state layer`,
+    near(initial.name.label.left - initial.name.box.left, initial.name.padLeft) &&
+      near(initial.name.box.right - initial.name.label.right, initial.name.padRight + 14) &&
+      near(initial.size.label.left - initial.size.box.left, initial.size.padLeft + 14) &&
+      near(initial.size.box.right - initial.size.label.right, initial.size.padRight) &&
+      near(initial.time.label.left - initial.time.box.left, initial.time.padLeft + 14) &&
+      near(initial.time.box.right - initial.time.label.right, initial.time.padRight),
+    true,
+  );
+
+  // hover：状态层只覆盖标签与左右对称的 padding，不含箭头占位。
+  for (const key of DIR_SORT_KEYS) {
+    const g = await hoverDirSort(page, key);
+    const pad = layerPadding(g);
+    check.eq(`${label}: ${key} hover shows the state layer`, g.hover && g.layer.opacity >= 0.06, true);
+    check.eq(`${label}: ${key} hover layer pads the label symmetrically`, near(pad.left, g.padLeft) && near(pad.right, g.padRight) && near(pad.left, pad.right), true);
+    check.eq(`${label}: ${key} hover layer covers the padded button box vertically`, near(g.layer.top, g.box.top) && near(g.layer.bottom, g.box.bottom), true);
+    check.eq(`${label}: ${key} hover keeps the button background transparent`, g.background === 'rgba(0, 0, 0, 0)', true);
+    check.eq(`${label}: ${key} hover does not move the label`, near(g.label.left, initial[key].label.left) && near(g.label.right, initial[key].label.right), true);
+    check.eq(`${label}: ${key} hover keeps the page within the viewport`, g.overflow, true);
+  }
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+
+  // 升序：箭头在预留槽内出现但不推动任何标签；hover 仍对称，状态层覆盖箭头+标签。
+  await page.evaluate(`document.querySelector('.dir-sort[data-sort="size"]').click()`);
+  check.eq(`${label}: clicking size enters ascending sort`, await page.waitFor(`document.querySelector('.head-size')?.getAttribute('aria-sort') === 'ascending'`, 1500), true);
+  const asc = {};
+  for (const key of DIR_SORT_KEYS) asc[key] = await page.evaluate(dirSortMeasureScript(key));
+  check.eq(`${label}: ascending arrow appears only on the size column`, /↑/.test(asc.size.arrow) && !sortArrowShown(asc.name) && !sortArrowShown(asc.time), true);
+  check.eq(`${label}: appearing arrow does not move any label`, DIR_SORT_KEYS.every((key) => near(asc[key].label.left, initial[key].label.left) && near(asc[key].label.right, initial[key].label.right)), true);
+  check.eq(`${label}: ascending arrow fills the reserved slot before the size label`, asc.size.mark.right <= asc.size.label.left && near(asc.size.label.left - asc.size.mark.right, 4, 1), true);
+  const ascHover = await hoverDirSort(page, 'size');
+  {
+    const pad = layerPadding(ascHover);
+    check.eq(`${label}: hover layer stays symmetric while the size column is sorted`, near(pad.left, ascHover.padLeft) && near(pad.right, ascHover.padRight) && near(pad.left, pad.right), true);
+    check.eq(`${label}: sorted hover layer now covers both the arrow and the label`, ascHover.layer.left <= ascHover.mark.left + 0.5 && ascHover.layer.right >= ascHover.label.right - 0.5 && ascHover.layer.left <= ascHover.label.left + 0.5, true);
+    check.eq(`${label}: sorted hover does not move the size label`, near(ascHover.label.left, initial.size.label.left) && near(ascHover.label.right, initial.size.label.right), true);
+  }
+
+  // 降序：箭头换向，文字仍不动。
+  await page.evaluate(`document.querySelector('.dir-sort[data-sort="size"]').click()`);
+  check.eq(`${label}: clicking size again enters descending sort`, await page.waitFor(`document.querySelector('.head-size')?.getAttribute('aria-sort') === 'descending'`, 1500), true);
+  const desc = await page.evaluate(dirSortMeasureScript('size'));
+  check.eq(`${label}: descending arrow appears without moving the size label`, /↓/.test(desc.arrow) && near(desc.label.left, initial.size.label.left) && near(desc.label.right, initial.size.label.right), true);
+
+  // active：按下「名称」时状态层更深、padding 仍对称，标签不动；松手后排序生效。
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+  const namePoint = await page.evaluate(`(() => { const r = document.querySelector('.dir-sort[data-sort="name"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: namePoint.x, y: namePoint.y });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: namePoint.x, y: namePoint.y, button: 'left', buttons: 1, clickCount: 1 });
+  check.eq(`${label}: mouse press activates the name sort button`, await page.waitFor(`document.querySelector('.dir-sort[data-sort="name"]')?.matches(':active')`, 1500), true);
+  await sleep(200);
+  const active = await page.evaluate(dirSortMeasureScript('name'));
+  const activePad = layerPadding(active);
+  check.eq(`${label}: active state layer is pressed rather than hover`, active.layer.opacity >= 0.095 && active.layer.opacity <= 0.11, true);
+  check.eq(`${label}: active state layer pads the label symmetrically`, near(activePad.left, active.padLeft) && near(activePad.right, active.padRight) && near(activePad.left, activePad.right), true);
+  check.eq(`${label}: active press does not move the label`, near(active.label.left, initial.name.label.left) && near(active.label.right, initial.name.label.right), true);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: namePoint.x, y: namePoint.y, button: 'left', buttons: 0, clickCount: 1 });
+  check.eq(`${label}: releasing the press sorts by name`, await page.waitFor(`document.querySelector('.head-name')?.getAttribute('aria-sort') === 'ascending'`, 1500), true);
+  const switched = {};
+  for (const key of DIR_SORT_KEYS) switched[key] = await page.evaluate(dirSortMeasureScript(key));
+  check.eq(`${label}: switching the sort key keeps every label in place`, DIR_SORT_KEYS.every((key) => near(switched[key].label.left, initial[key].label.left) && near(switched[key].label.right, initial[key].label.right)), true);
+  check.eq(`${label}: the previous size column drops its arrow after switching`, switched.size.ariaSort === 'none' && !sortArrowShown(switched.size), true);
+  const sizeAgain = await hoverDirSort(page, 'size');
+  {
+    const pad = layerPadding(sizeAgain);
+    check.eq(`${label}: hover on the now-unsorted size column is symmetric again`, near(pad.left, sizeAgain.padLeft) && near(pad.right, sizeAgain.padRight) && near(pad.left, pad.right), true);
+  }
+
+  // 箭头本身仍可点击（位于按钮内部），且不移动标签。
+  const nameArrowPoint = await page.evaluate(`(() => { const r = document.querySelector('.dir-sort[data-sort="name"] .sort-mark').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: nameArrowPoint.x, y: nameArrowPoint.y });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: nameArrowPoint.x, y: nameArrowPoint.y, button: 'left', buttons: 1, clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: nameArrowPoint.x, y: nameArrowPoint.y, button: 'left', buttons: 0, clickCount: 1 });
+  check.eq(`${label}: clicking the sorted arrow still toggles the sort`, await page.waitFor(`document.querySelector('.head-name')?.getAttribute('aria-sort') === 'descending'`, 1500), true);
+  const arrowToggled = await page.evaluate(dirSortMeasureScript('name'));
+  check.eq(`${label}: arrow click keeps the name label in place`, near(arrowToggled.label.left, initial.name.label.left) && near(arrowToggled.label.right, initial.name.label.right), true);
+
+  // focus：键盘 Tab 聚焦后 focus-visible 轮廓 2px solid / offset 2px，按钮盒与标签都不变。
+  await page.goto(`${server.url}/`);
+  await page.waitFor(`!document.querySelector('.dir-sort')?.disabled`, 4000);
+  let focused = false;
+  for (let i = 0; i < 30; i += 1) {
+    await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 });
+    if (await page.evaluate(`document.activeElement?.classList.contains('dir-sort')`)) { focused = true; break; }
+  }
+  check.eq(`${label}: keyboard Tab reaches a dir sort button`, focused, true);
+  const focusKey = await page.evaluate(`document.activeElement?.dataset.sort || ''`);
+  const focusGeometry = await page.evaluate(dirSortMeasureScript(focusKey));
+  check.eq(`${label}: focused sort button matches :focus-visible`, focusGeometry.focusVisible, true);
+  check.eq(`${label}: focus ring is a solid 2px outline with 2px offset`, focusGeometry.ring.outlineStyle === 'solid' && focusGeometry.ring.outlineWidth >= 2 && focusGeometry.ring.outlineOffset === 2 && focusGeometry.ring.outlineColor !== 'rgba(0, 0, 0, 0)', true);
+  {
+    const ringLeft = focusGeometry.label.left - (focusGeometry.ring.left - focusGeometry.ring.outlineOffset);
+    const ringRight = (focusGeometry.ring.right + focusGeometry.ring.outlineOffset) - focusGeometry.label.right;
+    check.eq(`${label}: focus ring hugs the label with symmetric padding`, near(ringLeft, focusGeometry.padLeft + focusGeometry.ring.outlineOffset) && near(ringRight, focusGeometry.padRight + focusGeometry.ring.outlineOffset), true);
+  }
+  check.eq(`${label}: focusing does not resize or move the sort button`, near(focusGeometry.box.left, initial[focusKey].box.left) && near(focusGeometry.box.right, initial[focusKey].box.right) && near(focusGeometry.label.left, initial[focusKey].label.left), true);
+  check.eq(`${label}: focus keeps the page within the viewport`, focusGeometry.overflow, true);
+}
 
 export default async function run(check) {
   const server = await startServer({ root: join(FIXTURES, 'layout/root') });
@@ -337,9 +528,9 @@ export default async function run(check) {
     const slowShow = slowShows[0] || null;
     const slowSettled = (slowShow && slowShow.settled) || slowShow;
     const slowDelay = slowShow && log.clickAt ? slowShow.t - log.clickAt : 0;
-    check.eq('slow preview navigation shows the unified loading card once', slowShows.length === 1 && slowShow.text.includes('正在加载') && slowShow.role === 'status' && slowShow.live === 'polite' && slowShow.spinner, true);
+    check.eq('slow preview navigation shows the unified loading card once', slowShows.length === 1 && slowShow.text.includes('正在加载') && slowShow.role === 'status' && slowShow.live === 'polite' && slowShow.stage && slowShow.scene === 'preview', true);
     check('slow preview loading card appears after the ~180ms anti-flash delay', slowDelay >= 150 && slowDelay <= 700, `delay=${slowDelay}ms`);
-    check.eq('navigation loading overlay uses the shared fade-in and spinner animations', slowShow.overlayAnimation === 'loading-overlay-in' && slowShow.cardAnimation === 'loading-card-in' && slowShow.spinnerAnimation === 'loading-spin', true);
+    check.eq('navigation loading overlay uses the shared fade-in and inline preview scene animations', slowShow.overlayAnimation === 'loading-overlay-in' && slowShow.cardAnimation === 'loading-card-in' && slowShow.sceneAnimations.includes('pv-page') && slowShow.sceneAnimations.includes('pv-back'), true, JSON.stringify(slowShow.sceneAnimations));
     check(
       'slow preview loading overlay is a compact centered card over a full-screen fixed scrim',
       Boolean(
@@ -463,6 +654,7 @@ export default async function run(check) {
       a.id = 'probe-custom';
       a.href = '/long.md';
       a.dataset.loading = '正在打开报告…';
+      a.dataset.loadingScene = 'format';
       a.textContent = 'custom';
       document.body.appendChild(a);
     })()`);
@@ -473,7 +665,26 @@ export default async function run(check) {
     await setNetworkLatency(page, 0);
     log = await readLoadingEvents(page);
     const customShow = showEvents(log)[0] || null;
-    check('data-loading overrides the navigation status copy', Boolean(customShow && customShow.text.includes('正在打开报告')), JSON.stringify({ customShow, clickAt: log.clickAt, events: log.events.map((event) => event.type + ':' + (event.text || '')) }));
+    check('data-loading overrides the navigation status copy and data-loading-scene overrides the scene', Boolean(customShow && customShow.text.includes('正在打开报告') && customShow.scene === 'format'), JSON.stringify({ customShow, clickAt: log.clickAt, events: log.events.map((event) => event.type + ':' + (event.text || '')) }));
+
+    // Directory navigation has no dedicated scene: the restrained generic dots
+    // are the fallback, with the existing "正在加载…" copy.
+    await installLoadingRecorder(page);
+    await setNetworkLatency(page, 900);
+    await page.evaluate(`(() => {
+      const a = document.createElement('a');
+      a.id = 'probe-dir';
+      a.href = '/';
+      a.textContent = 'dir';
+      document.body.appendChild(a);
+      sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now())));
+      a.click();
+    })()`);
+    check.eq('directory navigation lands on the root', await page.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 9000), true);
+    await setNetworkLatency(page, 0);
+    log = await readLoadingEvents(page);
+    const dirShow = showEvents(log)[0] || null;
+    check.eq('directory navigation uses the restrained generic fallback scene', Boolean(dirShow && dirShow.stage && dirShow.scene === 'generic' && dirShow.text.includes('正在加载') && dirShow.sceneAnimations.includes('gn-dot') && dirShow.sceneVisible >= 3), true, JSON.stringify(dirShow));
 
     // F-71: no-JS baseline keeps content and search/source readable, hides dead controls.
     const noJsPage = await browser.openPage();
@@ -515,7 +726,7 @@ export default async function run(check) {
     const motionShow = motionLog.events.find((event) => event.type === "show") || null;
     const motionSettled = (motionShow && motionShow.settled) || motionShow;
     check.eq("reduced motion still reveals the loading overlay", Boolean(motionShow && motionShow.text.includes("正在加载")), true);
-    check.eq("reduced motion disables loading overlay, card and spinner animation", Boolean(motionSettled && motionSettled.overlayAnimation === "none" && motionSettled.cardAnimation === "none" && motionSettled.spinnerAnimation === "none" && motionSettled.overlayOpacity === "1"), true, JSON.stringify(motionShow));
+    check.eq("reduced motion disables loading overlay, card and scene animation but keeps the static preview frame", Boolean(motionSettled && motionSettled.scene === "preview" && motionSettled.overlayAnimation === "none" && motionSettled.cardAnimation === "none" && motionSettled.sceneAnimations.length === 0 && motionSettled.sceneVisible >= 10 && motionSettled.overlayOpacity === "1"), true, JSON.stringify(motionShow));
     await motionPage.close();
     await page.send('Page.bringToFront');
 
@@ -630,68 +841,232 @@ export default async function run(check) {
     check.eq('main page print produces a PDF', mainPdfBytes.subarray(0, 5).toString() === '%PDF-' && mainPdfBytes.length > 5000, true);
     await page.send('Emulation.setEmulatedMedia', { media: 'screen' });
 
-    // #204B: directory sort hover state layer gets horizontal padding without
-    // shifting labels off their columns; sorting still works after the change.
-    await page.setViewport(1440, 800);
-    await page.goto(`${server.url}/`);
-    await page.waitFor(`!document.querySelector('.dir-sort')?.disabled`, 4000);
-    const dirGeometry = await page.evaluate(`(() => {
-      const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
-      const textBox = (el) => { const range = document.createRange(); range.selectNodeContents(el); const r = range.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
-      const pick = (key) => {
-        const btn = document.querySelector('.dir-sort[data-sort="' + key + '"]');
-        const style = getComputedStyle(btn);
-        const col = btn.closest('.head-col').getBoundingClientRect();
-        return { button: box(btn), text: textBox(btn), column: { left: col.left, right: col.right }, paddingLeft: style.paddingLeft, paddingRight: style.paddingRight, marginLeft: style.marginLeft, marginRight: style.marginRight };
-      };
-      const row = document.querySelector('.dir-row');
-      return {
-        name: pick('name'), size: pick('size'), time: pick('time'),
-        rowName: box(row.querySelector('.nm')),
-        rowSize: box(row.querySelector('.meta-size')),
-        rowTime: box(row.querySelector('.meta-time')),
-        docOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
-      };
-    })()`);
-    check.eq('dir sort hover layer gets horizontal padding', [dirGeometry.name, dirGeometry.size, dirGeometry.time].every((g) => parseFloat(g.paddingLeft) >= 6 && parseFloat(g.paddingRight) >= 6), true);
-    check.eq('dir sort negative margin keeps labels aligned to their row columns', Math.abs(dirGeometry.name.button.left + parseFloat(dirGeometry.name.paddingLeft) - dirGeometry.rowName.left) <= 1 && Math.abs(dirGeometry.size.button.right - parseFloat(dirGeometry.size.paddingRight) - dirGeometry.rowSize.right) <= 1 && Math.abs(dirGeometry.time.button.right - parseFloat(dirGeometry.time.paddingRight) - dirGeometry.rowTime.right) <= 1, true);
-    check.eq('dir sort header keeps the page within the viewport', dirGeometry.docOverflow, true);
-    const sortPoint = await page.evaluate(`(() => { const r = document.querySelector('.dir-sort[data-sort="size"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: sortPoint.x, y: sortPoint.y });
-    const hoverShown = await page.waitFor(`parseFloat(getComputedStyle(document.querySelector('.dir-sort[data-sort="size"]'), '::before').opacity) > 0.05`, 1500);
-    const dirHover = await page.evaluate(`(() => {
-      const btn = document.querySelector('.dir-sort[data-sort="size"]');
-      const before = getComputedStyle(btn, '::before');
-      const style = getComputedStyle(btn);
-      const box = btn.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(btn);
-      const text = range.getBoundingClientRect();
-      return {
-        matches: btn.matches(':hover'),
-        opacity: parseFloat(before.opacity),
-        top: before.top, right: before.right, bottom: before.bottom, left: before.left,
-        background: style.backgroundColor,
-        width: box.width, height: box.height,
-        textLeft: text.left,
-        textWidth: text.width,
-        radius: parseFloat(style.borderTopLeftRadius),
-      };
-    })()`);
-    check.eq('dir sort hover shows the state layer on the padded button', hoverShown && dirHover.matches && dirHover.opacity > 0.05, true);
-    check.eq('dir sort hover state layer covers the expanded button box', dirHover.top === '0px' && dirHover.right === '0px' && dirHover.bottom === '0px' && dirHover.left === '0px' && Math.abs(dirHover.width - dirGeometry.size.button.width) <= 0.6 && Math.abs(dirHover.height - dirGeometry.size.button.height) <= 0.6 && dirHover.width >= dirHover.textWidth + 8 && dirHover.height >= 26, true);
-    check.eq('dir sort hover keeps the button background transparent and text in place', dirHover.background === 'rgba(0, 0, 0, 0)' && Math.abs(dirHover.textLeft - dirGeometry.size.text.left) <= 0.5, true);
-    await page.evaluate(`document.querySelector('.dir-sort[data-sort="size"]').click()`);
-    check.eq('dir sort still sorts after the hover geometry fix', await page.waitFor(`document.querySelector('.dir-head .head-size')?.getAttribute('aria-sort') === 'ascending'`, 1500), true);
-    await page.setViewport(390, 800);
-    await page.goto(`${server.url}/`);
-    await page.waitFor(`!document.querySelector('.dir-sort')?.disabled`, 4000);
-    const mobileSort = await page.evaluate(`(() => {
-      const btn = document.querySelector('.dir-sort[data-sort="name"]');
-      const style = getComputedStyle(btn);
-      return { paddingLeft: parseFloat(style.paddingLeft), paddingRight: parseFloat(style.paddingRight), docOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 };
-    })()`);
-    check.eq('390: dir sort hover layer keeps horizontal padding without page overflow', mobileSort.paddingLeft >= 4 && mobileSort.paddingRight >= 4 && mobileSort.docOverflow, true);
+    // #220: 表头 hover 状态层左右 padding 对称（排序箭头不再占按钮内部空槽），
+    // 标签与列对齐；排序箭头出现/消失以及 hover/focus/active 时标签都不位移。
+    for (const width of [1440, 1280, 390]) {
+      await checkDirSortHeader(check, page, server, width);
+    }
+
+    // #218: 错误页在保留「返回首页」入口的同时增加「返回上一页」：有历史时
+    // history.back()，直接打开没有历史时回首页，无 JS 时链接仍可回首页；
+    // 360–1440、深浅色、键盘都能用且不溢出。
+    const errorPage = await browser.openPage();
+    try {
+      await errorPage.setViewport(1440, 900);
+      const missing = await fetchText(`${server.url}/missing-page`);
+      check.eq('404 keeps the status and shared error template', missing.status === 404 && missing.text.includes('data-error-page="1"') && missing.text.includes('<h1>页面不存在</h1>'), true);
+      await errorPage.goto(`${server.url}/missing-page`);
+      check.eq('error page keeps the red trust icon separate from the directory empty icon', await errorPage.evaluate(`(() => {
+        const panel = document.querySelector('.empty-state[data-error-page="1"]');
+        const icon = panel?.querySelector('.trust-icon');
+        if (!icon) return false;
+        const probe = document.createElement('span');
+        probe.style.backgroundColor = 'var(--md-sys-color-error-container)';
+        panel.appendChild(probe);
+        const expected = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return !panel.classList.contains('empty-a') && !panel.querySelector('.empty-icon') &&
+          getComputedStyle(icon).backgroundColor === expected;
+      })()`), true);
+      const errorActions = await errorPage.evaluate(`Array.from(document.querySelectorAll('.empty-state[data-error-page="1"] .action')).map((a) => ({ label: a.textContent.trim(), href: a.getAttribute('href'), back: a.hasAttribute('data-history-back'), fallback: a.getAttribute('data-history-fallback'), primary: a.classList.contains('primary') }))`);
+      check.eq('error page keeps the home entry and adds 返回上一页 with a no-JS home fallback', JSON.stringify(errorActions) === JSON.stringify([
+        { label: '返回上一页', href: '/', back: true, fallback: '/', primary: true },
+        { label: '返回首页', href: '/', back: false, fallback: null, primary: false },
+      ]), true, JSON.stringify(errorActions));
+
+      // 直接打开错误页（没有可回退历史）：不能掉回 about:blank，回首页且替换
+      // 当前错误页记录，后退不会又回到错误页。
+      const freshError = await browser.openPage();
+      try {
+        await freshError.goto(`${server.url}/missing-page`);
+        const freshState = await freshError.evaluate(`({ canGoBack: window.navigation?.canGoBack, length: history.length })`);
+        check.eq('a directly opened error page reports no history to go back to', freshState.canGoBack === false, true, JSON.stringify(freshState));
+        await freshError.evaluate(`document.querySelector('[data-history-back]').click()`);
+        check.eq('返回上一页 falls back to the home page without history', await freshError.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+        check.eq('home fallback replaces the error entry instead of stacking a back loop', await freshError.evaluate(`history.length === ${freshState.length}`), true);
+      } finally {
+        await freshError.close();
+      }
+
+      // 有历史：优先 history.back()，回到真实上一页。
+      await errorPage.goto(`${server.url}/doc.md`);
+      await errorPage.evaluate(`location.assign('/missing-page')`);
+      check.eq('navigating from a page to a missing URL lands on the error page', await errorPage.waitFor(`location.pathname === '/missing-page' && document.readyState === 'complete'`, 5000), true);
+      await errorPage.evaluate(`document.querySelector('[data-history-back]').click()`);
+      check.eq('返回上一页 prefers history.back() and returns to the real previous page', await errorPage.waitFor(`location.pathname === '/doc.md' && document.readyState === 'complete'`, 5000), true);
+
+      // 键盘 Enter 激活与鼠标点击走同一逻辑。
+      await errorPage.goto(`${server.url}/long.md`);
+      await errorPage.evaluate(`location.assign('/missing-page')`);
+      await errorPage.waitFor(`location.pathname === '/missing-page' && document.readyState === 'complete'`, 5000);
+      await errorPage.evaluate(`document.querySelector('[data-history-back]')?.focus()`);
+      await errorPage.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await errorPage.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      check.eq('keyboard Enter on 返回上一页 returns to the previous page', await errorPage.waitFor(`location.pathname === '/long.md' && document.readyState === 'complete'`, 5000), true);
+
+      // 保留的「返回首页」始终直达首页，不受历史影响。
+      await errorPage.evaluate(`location.assign('/missing-page')`);
+      await errorPage.waitFor(`location.pathname === '/missing-page' && document.readyState === 'complete'`, 5000);
+      await errorPage.evaluate(`Array.from(document.querySelectorAll('.empty-state[data-error-page="1"] .action')).find((a) => a.textContent.trim() === '返回首页').click()`);
+      check.eq('返回首页 still navigates straight to the home page', await errorPage.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+
+      // 360–1440、深浅色：两个按钮完整可见、不横向溢出、token 随主题变化。
+      const errorThemes = [];
+      for (const [width, height, theme] of [[1440, 900, 'light'], [360, 740, 'dark']]) {
+        await errorPage.setViewport(width, height);
+        await errorPage.evaluate(`localStorage.setItem('mirador-theme', '${theme}')`);
+        await errorPage.goto(`${server.url}/missing-page`);
+        const state = await errorPage.evaluate(`(() => {
+          const actions = Array.from(document.querySelectorAll('.empty-state[data-error-page="1"] .action'));
+          const panel = document.querySelector('.empty-state[data-error-page="1"]');
+          return {
+            theme: document.documentElement.dataset.theme,
+            overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+            visible: actions.length === 2 && actions.every((a) => { const r = a.getBoundingClientRect(); return r.width > 0 && r.height >= 39 && r.left >= 0 && r.right <= window.innerWidth + 0.5; }),
+            colors: [getComputedStyle(panel).color, getComputedStyle(actions[0]).backgroundColor, getComputedStyle(actions[1]).backgroundColor].join('|'),
+          };
+        })()`);
+        errorThemes.push([width, theme, state]);
+      }
+      check.eq('error page actions stay visible and overflow-free at 1440 light and 360 dark', errorThemes.every(([, , state]) => (state.theme === 'light' || state.theme === 'dark') && state.overflow && state.visible), true, JSON.stringify(errorThemes));
+      check.eq('error page dark theme uses dark tokens', errorThemes[1][2].theme === 'dark' && errorThemes[0][2].theme === 'light' && errorThemes[0][2].colors !== errorThemes[1][2].colors, true, JSON.stringify(errorThemes));
+      await errorPage.evaluate(`localStorage.setItem('mirador-theme', 'system')`);
+
+      // 移动端触摸：360px 下点按「返回上一页」同样回到上一页。
+      const touchError = await browser.openPage();
+      try {
+        await touchError.setViewport(360, 740);
+        await touchError.goto(`${server.url}/doc.md`);
+        await touchError.evaluate(`location.assign('/missing-page')`);
+        await touchError.waitFor(`location.pathname === '/missing-page' && document.readyState === 'complete'`, 5000);
+        await touchError.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+        const touchPoint = await touchError.evaluate(`(() => { const r = document.querySelector('[data-history-back]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+        await touchError.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: touchPoint.x, y: touchPoint.y, id: 1, force: 1 }] });
+        await touchError.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        check.eq('mobile touch on 返回上一页 returns to the previous page', await touchError.waitFor(`location.pathname === '/doc.md' && document.readyState === 'complete'`, 5000), true);
+      } finally {
+        await touchError.close();
+      }
+
+      // 无 JS：错误页上的链接仍可回到首页（可用的 fallback）。
+      const noJsError = await browser.openPage();
+      try {
+        await noJsError.send('Emulation.setScriptExecutionDisabled', { value: true });
+        await noJsError.goto(`${server.url}/missing-page`);
+        const noJsActions = await noJsError.evaluate(`(() => {
+          const actions = Array.from(document.querySelectorAll('.empty-state[data-error-page="1"] .action'));
+          return { nojs: document.documentElement.classList.contains('no-js'), labels: actions.map((a) => a.textContent.trim()), hrefs: actions.map((a) => a.getAttribute('href')) };
+        })()`);
+        check.eq('no-JS error page keeps usable 返回上一页/返回首页 home links', noJsActions.nojs && noJsActions.labels.join('|') === '返回上一页|返回首页' && noJsActions.hrefs.join('|') === '/|/', true, JSON.stringify(noJsActions));
+        await noJsError.evaluate(`document.querySelector('[data-history-back]').click()`);
+        check.eq('no-JS 返回上一页 falls back to the home page', await noJsError.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+      } finally {
+        await noJsError.close();
+      }
+    } finally {
+      await errorPage.close();
+    }
+
+    // #223: 空目录空态（方向 A「安静留白」）在 1440/390/360/320、深浅色下：
+    // 专用 .empty-icon 的图标圆底几何居中（偏差 ≤0.5px）、桌面垂直居中、
+    // 移动端上对齐并把主操作拉成整行；空态与错误页互不串样式。
+    const emptyTemp = await withTempRoot('layout', async (root) => {
+      await mkdir(join(root, 'empty', 'deep'), { recursive: true });
+      await mkdir(join(root, 'shallow-empty'), { recursive: true });
+      await mkdir(join(root, 'filtered', '.hidden'), { recursive: true });
+      await writeFile(join(root, 'filtered', '.hidden', 'keep.md'), '# hidden\n');
+    });
+    const emptyServer = await startServer({ root: emptyTemp.root });
+    try {
+      // localStorage is origin-scoped: seed the theme on the empty-state
+      // server's own origin before switching views.
+      await page.goto(`${emptyServer.url}/`);
+      const themes = [];
+      for (const [width, height, theme] of [[1440, 900, 'light'], [390, 844, 'dark'], [360, 740, 'light'], [320, 720, 'dark']]) {
+        await page.setViewport(width, height);
+        await page.evaluate(`localStorage.setItem('mirador-theme', '${theme}')`);
+        await page.goto(`${emptyServer.url}/empty/deep/`);
+        const state = await page.evaluate(`(() => {
+          const el = document.querySelector('.empty-state');
+          const circle = el?.querySelector('.empty-icon');
+          const glyph = circle?.querySelector('.icon');
+          const card = document.querySelector('.content-card');
+          const parent = document.querySelector('[data-empty-action="parent"]');
+          const home = document.querySelector('[data-empty-action="home"]');
+          if (!el || !circle || !glyph || !card || !parent || !home) return null;
+          const c = circle.getBoundingClientRect();
+          const g = glyph.getBoundingClientRect();
+          const s = el.getBoundingClientRect();
+          const k = card.getBoundingClientRect();
+          const pr = parent.getBoundingClientRect();
+          const hr = home.getBoundingClientRect();
+          return {
+            theme: document.documentElement.dataset.theme,
+            overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+            state: el.dataset.emptyState,
+            icon: { w: c.width, h: c.height, gw: g.width, gh: g.height,
+              dx: Math.abs((c.left + c.width / 2) - (g.left + g.width / 2)),
+              dy: Math.abs((c.top + c.height / 2) - (g.top + g.height / 2)) },
+            centerDelta: Math.abs((s.top + s.height / 2) - (k.top + k.height / 2)),
+            topDelta: c.top - k.top,
+            actions: { pw: pr.width, ph: pr.height, hw: hr.width, hh: hr.height,
+              inside: pr.left >= 0 && pr.right <= window.innerWidth + 0.5 && hr.left >= 0 && hr.right <= window.innerWidth + 0.5,
+              stacked: hr.top >= pr.bottom - 0.5 },
+            colors: [getComputedStyle(el).color, getComputedStyle(circle).backgroundColor, getComputedStyle(el.querySelector('h1')).color, getComputedStyle(parent).backgroundColor, getComputedStyle(home).color].join('|'),
+          };
+        })()`);
+        themes.push([width, theme, state]);
+      }
+      check.eq('empty state layout samples stay inside the viewport', themes.every(([, , s]) => Boolean(s) && s.overflow && s.state === 'deep'), true, JSON.stringify(themes));
+      check.eq('empty icon stays geometrically centered at every width', themes.every(([width, , s]) => {
+        if (!s) return false;
+        const desktop = width > 720;
+        return s.icon.w === (desktop ? 72 : 64) && s.icon.h === (desktop ? 72 : 64) &&
+          s.icon.gw === (desktop ? 36 : 30) && s.icon.gh === (desktop ? 36 : 30) &&
+          s.icon.dx <= 0.5 && s.icon.dy <= 0.5;
+      }), true, JSON.stringify(themes.map(([w, , s]) => [w, s?.icon])));
+      check.eq('desktop empty state centers vertically; mobile top-aligns at 52px', themes.every(([width, , s]) => {
+        if (!s) return false;
+        return width > 720 ? s.centerDelta <= 2 : Math.abs(s.topDelta - 52) <= 1;
+      }), true, JSON.stringify(themes.map(([w, , s]) => [w, s?.centerDelta, s?.topDelta])));
+      check.eq('empty actions stack inside the viewport at mobile widths', themes.every(([width, , s]) => {
+        if (!s) return false;
+        return width > 720
+          ? s.actions.ph >= 42 && s.actions.hh >= 42 && Math.abs(s.actions.ph - s.actions.hh) <= 1
+          : s.actions.stacked && s.actions.ph >= 48 && s.actions.inside;
+      }), true, JSON.stringify(themes.map(([w, , s]) => [w, s?.actions])));
+      check('empty state follows light/dark tokens', themes[0][2]?.theme === 'light' && themes[1][2]?.theme === 'dark' &&
+        themes[0][2]?.colors !== themes[1][2]?.colors && themes[2][2]?.colors !== themes[3][2]?.colors,
+      JSON.stringify(themes.map(([w, t, s]) => [w, t, s?.theme, s?.colors])));
+
+      // 浅层（父目录就是首页）只给“返回上一级”，不重复“返回首页”。
+      await page.setViewport(1440, 900);
+      await page.evaluate(`localStorage.setItem('mirador-theme', 'system')`);
+      await page.goto(`${emptyServer.url}/shallow-empty/`);
+      check.eq('shallow empty state renders only the parent action', await page.evaluate(`(() => {
+        const el = document.querySelector('.empty-state');
+        return el?.dataset.emptyState === 'shallow' && document.querySelectorAll('[data-empty-action]').length === 1 &&
+          document.querySelector('[data-empty-action="parent"]')?.getAttribute('href') === '/' &&
+          document.querySelector('.empty-icon .icon')?.dataset.icon === 'folder';
+      })()`), true);
+
+      // 过滤后的空态在深色下保留徽标 token，且徽标不溢出。
+      await page.evaluate(`localStorage.setItem('mirador-theme', 'dark')`);
+      await page.goto(`${emptyServer.url}/filtered/`);
+      check.eq('filtered empty state keeps its badge inside the viewport in dark mode', await page.evaluate(`(() => {
+        const el = document.querySelector('.empty-state');
+        const chip = el?.querySelector('.empty-chip');
+        if (!el || !chip) return false;
+        const r = chip.getBoundingClientRect();
+        return el.dataset.emptyState === 'filtered' && chip.textContent.trim() === el.dataset.emptyFiltered + ' 项未显示' &&
+          r.width > 0 && r.left >= 0 && r.right <= window.innerWidth + 0.5 &&
+          document.documentElement.scrollWidth <= window.innerWidth + 1;
+      })()`), true);
+      await page.evaluate(`localStorage.setItem('mirador-theme', 'system')`);
+    } finally {
+      await emptyServer.stop();
+      await emptyTemp.cleanup();
+    }
 
     await page.close();
   } finally {

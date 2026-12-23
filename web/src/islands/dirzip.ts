@@ -44,6 +44,7 @@ export function mountDirZip(): void {
     }, ZIP_TIMEOUT);
     timer = runTimer;
     overlay = showLoading({
+      scene: 'generic',
       message: '正在压缩文件夹…',
       cancelLabel: '取消',
       onCancel: cancel,

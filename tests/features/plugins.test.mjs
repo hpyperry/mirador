@@ -72,18 +72,33 @@ timeout_ms = 5000
     check.includes('settings groups content plugins', settingsHtml, '内容与预览');
     check.includes('settings groups formatters', settingsHtml, '格式化器');
     check.eq('formatter cards do not show provider count chip', await page.evaluate(`Array.from(document.querySelectorAll('.plugin-card')).every((card) => !/个格式化器/.test(card.textContent || ''))`), true);
-    check.eq('prettier card tooltip describes handled file types', await page.evaluate(`(() => {
-      const card = document.querySelector('.plugin-card[data-plugin-id="format-prettier"]');
-      const text = card?.querySelector('.fmt-card-title .fmt-card-info')?.getAttribute('data-tip') || '';
+    check.eq('prettier help describes handled file types', await page.evaluate(`(() => {
+      const text = document.getElementById('settings-help-plugin-format-prettier')?.textContent || '';
       return text.includes('JSON') && text.includes('TypeScript') && text.includes('Markdown') && text.includes('.editorconfig') && text.includes('.env');
     })()`), true);
-    check.eq('system formatter cards describe handled languages and extensions', await page.evaluate(`(() => {
-      const desc = (id) => document.querySelector('.plugin-card[data-plugin-id="' + id + '"] .fmt-card-title .fmt-card-info')?.getAttribute('data-tip') || '';
-      return desc('format-system-biome').includes('JavaScript') && desc('format-system-biome').includes('JSON/JSONC') &&
-        desc('format-system-clang-format').includes('Java') && desc('format-system-clang-format').includes('.proto') &&
-        desc('format-system-rustfmt').includes('.rs') && desc('format-system-ruff').includes('.py');
+    check.eq('system formatter help describes handled languages and extensions', await page.evaluate(`(() => {
+      const text = (id) => document.getElementById('settings-help-' + id)?.textContent || '';
+      return text('plugin-format-system-biome').includes('JavaScript') && text('plugin-format-system-biome').includes('JSON/JSONC') &&
+        text('plugin-format-system-clang-format').includes('Java') && text('plugin-format-system-clang-format').includes('.proto') &&
+        text('plugin-format-system-rustfmt').includes('.rs') && text('plugin-format-system-ruff').includes('.py');
     })()`), true);
-    check.eq('formatter capabilities live in info tooltip not visible body', await page.evaluate(`document.querySelectorAll('.plugin-card.fmt-card .plugin-desc').length === 0 && document.querySelectorAll('.plugin-card.fmt-card .fmt-card-title .fmt-card-info[data-tip]').length > 0`), true);
+    check.eq('formatter capabilities live in the `?` panel not the visible card body', await page.evaluate(`(() => {
+      const cards = Array.from(document.querySelectorAll('.plugin-card.fmt-card'));
+      return document.querySelectorAll('.plugin-card.fmt-card .plugin-desc').length === 0 &&
+        cards.length > 0 && cards.every((card) => {
+          const trigger = card.querySelector('.fmt-card-title .field-help-trigger');
+          const panel = document.getElementById(trigger?.getAttribute('aria-controls') || '');
+          return Boolean(trigger && panel) && panel.getAttribute('role') === 'dialog' && panel.hidden;
+        });
+    })()`), true);
+    check.eq('every plugin card exposes its own `?` help', await page.evaluate(`(() => {
+      const cards = Array.from(document.querySelectorAll('#settings-plugins .plugin-card'));
+      return cards.length > 0 && cards.every((card) => {
+        const trigger = card.querySelector('.plugin-card-title .field-help-trigger, .fmt-card-title .field-help-trigger');
+        const panel = document.getElementById(trigger?.getAttribute('aria-controls') || '');
+        return Boolean(trigger && panel) && panel.getAttribute('role') === 'dialog' && (panel.textContent || '').trim().length > 20;
+      });
+    })()`), true);
     check.eq('settings renders plugin switch checked', await page.evaluate(`document.querySelector('input[name="plugin:format-prettier"]')?.checked === true`), true);
     check.eq('settings sections are collapsible details', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure').length`), 6);
     check.eq('settings sections start collapsed', await page.evaluate(`document.querySelectorAll('#settings-page details.settings-disclosure[open]').length`), 0);
@@ -120,50 +135,41 @@ timeout_ms = 5000
     })()`), true);
     await page.evaluate(`(() => { const details = document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config'); if (details) details.open = false; })()`);
     check.eq('all formatter titles match capability group title size', await page.evaluate(`(() => { const size = (el) => getComputedStyle(el).fontSize; const group = size(document.querySelector('#settings-plugins .plugin-group-title')); const title = size(document.querySelector('.plugin-card.fmt-card .fmt-card-title .plugin-name')); const pathTitle = size(document.querySelector('.plugin-card.fmt-card .plugin-config-label')); const alertTitle = size(document.querySelector('.plugin-card.fmt-card .fmt-card-alert-title')); return group === '14px' && title === group && pathTitle === group && alertTitle === group; })()`), true);
-    await page.evaluate(`document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info')?.focus()`);
+    await page.evaluate(`document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .field-help-trigger')?.focus()`);
     await sleep(180);
-    check.eq('formatter info tooltip is not clipped by card', await page.evaluate(`(() => {
-      const help = document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info');
-      const card = help?.closest('.plugin-card');
-      const bubble = help?.querySelector('.help-tip');
-      if (!help || !card || !bubble) return false;
-      const cardStyle = getComputedStyle(card);
-      const tip = getComputedStyle(bubble);
-      return cardStyle.overflow === 'visible' &&
-        tip.visibility === 'visible' && tip.opacity === '1' && tip.boxShadow === 'none' &&
-        tip.whiteSpace === 'pre-line' && parseFloat(tip.maxWidth) <= 420 &&
-        parseFloat(tip.height) > 40 && (bubble.textContent || '').includes('JavaScript');
+    check.eq('formatter help opens from keyboard focus inside its card', await page.waitFor(`document.getElementById('settings-help-plugin-format-system-biome')?.classList.contains('is-open')`, 2000), true);
+    check.eq('formatter help panel floats without being clipped by its card', await page.evaluate(`(() => {
+      const trigger = document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .field-help-trigger');
+      const panel = document.getElementById(trigger?.getAttribute('aria-controls') || '');
+      const rect = panel.getBoundingClientRect();
+      return panel.classList.contains('is-floating') && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight &&
+        (panel.textContent || '').includes('JavaScript') && panel.querySelector('.field-help__close') !== null;
     })()`), true);
-    const formatterHelp = await page.evaluate(`(async () => {
-      const help = document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info');
-      const tip = help?.querySelector('.help-tip');
-      if (!help || !tip) return null;
+    const formatterHelp = await page.evaluate(`(() => {
+      const trigger = document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .field-help-trigger');
+      const panel = document.getElementById(trigger?.getAttribute('aria-controls') || '');
+      const meaning = panel.querySelector('.field-help__meaning');
       const range = document.createRange();
-      range.selectNodeContents(tip);
+      range.selectNodeContents(meaning);
       const selection = getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
       const selected = selection.toString();
       selection.removeAllRanges();
-      help.dispatchEvent(new MouseEvent('mouseleave'));
-      tip.dispatchEvent(new MouseEvent('mouseenter'));
-      await new Promise((resolve) => setTimeout(resolve, 220));
       return {
-        textMatches: selected === (help.getAttribute('data-tip') || ''),
-        describedBy: help.getAttribute('aria-describedby') === tip.id,
-        pointerEvents: getComputedStyle(tip).pointerEvents,
-        userSelect: getComputedStyle(tip).userSelect,
-        staysOpenOnTip: help.classList.contains('is-open'),
+        textMatches: selected === meaning.textContent && selected.length > 10,
+        describedBy: trigger.getAttribute('aria-describedby') === panel.id,
+        userSelect: getComputedStyle(panel).userSelect,
       };
     })()`);
-    check.eq('formatter info tooltip text is real selectable DOM text', formatterHelp?.textMatches, true);
-    check.eq('formatter info tooltip is linked by aria-describedby', formatterHelp?.describedBy, true);
-    check.eq('visible info tooltip accepts the pointer', formatterHelp?.pointerEvents, 'auto');
-    check.eq('formatter info tooltip text is selectable', formatterHelp?.userSelect, 'text');
-    check.eq('formatter info tooltip stays open when pointer enters', formatterHelp?.staysOpenOnTip, true);
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
-    await page.evaluate(`document.activeElement?.blur?.()`);
-    check.eq('formatter info tooltip closes after focus leaves', await page.waitFor(`!document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .fmt-card-info')?.classList.contains('is-open')`, 2000), true);
+    check.eq('formatter help text is selectable DOM text', formatterHelp.textMatches, true);
+    check.eq('formatter help panel is linked by aria-describedby', formatterHelp.describedBy, true);
+    check.eq('formatter help text is not user-select disabled', formatterHelp.userSelect !== 'none', true);
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await sleep(100);
+    check.eq('formatter help closes on Escape and returns focus', await page.evaluate(`document.querySelectorAll('.field-help.is-open').length === 0 && document.activeElement === document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .field-help-trigger')`), true);
+    check.eq('formatter path config carries its own `?` help', await page.evaluate(`(() => { const input = document.querySelector('input[name="formatter_path_biome"]'); const panel = document.getElementById('settings-help-plugin-path-biome'); return Boolean(input?.closest('.settings-field')?.querySelector('.field-help-trigger')) && panel?.getAttribute('role') === 'dialog' && (panel.textContent || '').includes('biome'); })()`), true);
     check.includes('settings shows plugin dependency chips', settingsHtml, 'plugin-deps');
     check.eq('export plugin card lists markdown and html dependencies with help', await page.evaluate(`(() => {
       const card = Array.from(document.querySelectorAll('.plugin-card')).find((node) => node.querySelector('.plugin-id')?.textContent === 'ext-export');
@@ -174,6 +180,7 @@ timeout_ms = 5000
 
     await page.goto(`${server.url}/plain.txt`);
     check.eq('no format button without provider', await page.evaluate(`document.getElementById('format-toggle') === null`), true);
+    check.eq('no formatter notice without provider', await page.evaluate(`document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器') && !document.body.innerText.includes('shfmt')`), true);
 
     await page.goto(`${server.url}/demo.rs`);
     check.eq('system tool adds format button', await page.evaluate(`document.getElementById('format-toggle') !== null`), true);
@@ -232,6 +239,7 @@ timeout_ms = 5000
     check.includes('settings highlight switch persists to plugins.toml', pluginConfig, 'ext-highlight = false');
     await page.goto(`${server.url}/data.json`);
     check.eq('toggled off plugin hides format button after restart', await page.evaluate(`document.getElementById('format-toggle') === null`), true);
+    check.eq('toggled off plugin leaves no missing-formatter notice', await page.evaluate(`document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器')`), true);
     const noHl = await page.html();
     check.eq('highlight plugin off omits highlight assets and language class', noHl.includes('/_assets/highlight.js') || noHl.includes('language-json'), false);
     check.eq('highlight plugin off keeps source readable', await page.evaluate(`document.querySelector('.source-wrap code')?.textContent.includes('"name":"mirador"') || false`), true);
@@ -310,8 +318,15 @@ core-fs = false
       const disabledXhtml = await fetch(`${disabledServer.url}/note.xhtml`, {
         headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
       });
-      check.includes('disabled source plugin xhtml fallback is text/plain', disabledXhtml.headers.get('content-type') || '', 'text/plain');
+      check.includes('disabled html plugin xhtml falls back to raw download', disabledXhtml.headers.get('content-type') || '', 'application/xhtml+xml');
+      check.eq('disabled html plugin xhtml is an attachment', disabledXhtml.headers.get('content-disposition')?.startsWith('attachment') || false, true);
       await disabledXhtml.body?.cancel?.();
+      const disabledRawXhtml = await fetch(`${disabledServer.url}/note.xhtml?raw=1`, {
+        headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
+      });
+      check.includes('disabled source plugin raw xhtml is inert text/plain', disabledRawXhtml.headers.get('content-type') || '', 'text/plain');
+      check.excludes('disabled source plugin raw xhtml is not executed as html', disabledRawXhtml.headers.get('content-type') || '', 'text/html');
+      await disabledRawXhtml.body?.cancel?.();
       check.includes('settings shows core plugin cannot be disabled diagnostic', disabledHtml, '核心插件 core-fs 不可关闭');
       await page2.close();
     } finally {
@@ -422,6 +437,7 @@ core-fs = false
       check.eq('missing path and PATH fall back to builtin prettier', await page6.evaluate(`document.querySelector('.source-wrap')?.dataset.formatProvider`), 'prettier-json');
       await page6.goto(`${fallbackBuiltinServer.url}/demo.rs`);
       check.eq('no builtin fallback leaves unsupported type without formatter', await page6.evaluate(`document.getElementById('format-toggle') === null`), true);
+      check.eq('unsupported type renders no missing-formatter notice', await page6.evaluate(`document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器') && !document.body.innerText.includes('shfmt')`), true);
       await page6.goto(newSettingsLink(fallbackBuiltinServer));
       check.eq('enabled formatter with missing path remains ineffective', await page6.waitFor(`document.querySelector('input[name="formatter_path_biome"]')?.closest('.plugin-card')?.textContent.includes('未生效')`, 3000), true);
       await page6.close();
@@ -480,6 +496,7 @@ core-fs = false
       await page8.evaluate(`document.getElementById('format-toggle').click()`);
       check.eq('all formatter fallbacks failing keeps original and reports error', await page8.waitFor(`document.getElementById('mirador-toast')?.textContent.includes('格式化失败或超时，已保留原文')`, 8000), true);
       check.eq('all formatter fallbacks failing leaves original source visible', await page8.evaluate(`document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap')?.hidden !== true`), true);
+      check.eq('failed formatter keeps no missing-formatter notice', await page8.evaluate(`document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器')`), true);
       await page8.close();
     } finally {
       await allFailServer.stop();

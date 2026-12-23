@@ -48,6 +48,7 @@ use crate::settings_link;
 use crate::trust::{self, TrustState};
 use crate::util::random_hex;
 
+mod archive_unlock;
 mod asset_routes;
 mod browse;
 mod document;
@@ -55,6 +56,7 @@ mod http;
 mod nav;
 mod page;
 mod search;
+mod settings_help;
 mod settings_runtime;
 mod settings_ui;
 mod source;
@@ -300,6 +302,8 @@ pub struct AppState {
     pub settings_port: Option<u16>,
     pub tls: bool,
     pub archives: ArchiveStore,
+    /// Cookie-scoped in-memory unlock grants for encrypted archives (#215).
+    pub archive_unlocks: archive::ArchiveUnlocks,
     tokens: Arc<Mutex<HashMap<String, TokenEntry>>>,
     zip_tokens: Arc<Mutex<HashMap<String, ZipToken>>>,
     cache: Arc<Mutex<HashMap<PathBuf, CacheEntry>>>,
@@ -364,6 +368,7 @@ impl AppState {
             settings_port: None,
             tls: false,
             archives: ArchiveStore::new(),
+            archive_unlocks: archive::ArchiveUnlocks::new(),
             tokens: Arc::new(Mutex::new(HashMap::new())),
             zip_tokens: Arc::new(Mutex::new(HashMap::new())),
             cache: Arc::new(Mutex::new(HashMap::new())),
@@ -515,7 +520,8 @@ pub fn app(state: AppState) -> Router {
         Router::new()
             .route("/search", get(search))
             .route("/_format", any(format_source))
-            .route("/_nav", get(nav)),
+            .route("/_nav", get(nav))
+            .route("/_archive", any(archive_unlock::archive_unlock_route)),
     )
     .fallback(handle)
     .with_state(state.clone())
@@ -1384,6 +1390,7 @@ async fn handle_inner(
         &query,
         is_head,
         mode,
+        None,
     )
     .await;
 }
@@ -1400,6 +1407,7 @@ async fn handle_file(
     query: &HashMap<String, String>,
     is_head: bool,
     mode: ServeMode,
+    archive_access: Option<&archive_unlock::ArchiveAccess>,
 ) -> Response {
     let info = classify(path).await;
 
@@ -1523,6 +1531,15 @@ async fn handle_file(
             // iframe on this one. That is what makes storage, service workers
             // and module scripts work without giving the page mirador's origin.
             if let Some(origin) = html_origin(state, headers) {
+                // Untrusted HTML from an encrypted archive must carry the
+                // unlock through the port boundary: the second origin is a
+                // document request whose cross-origin Referer has no path, so
+                // hand it a one-shot entry pass on the shared host cookie.
+                if archive_unlock::is_document_request(headers)
+                    && let Some(access) = archive_access
+                {
+                    access.set_entry_pass();
+                }
                 return temporary_redirect(&html_redirect_location(&origin, uri));
             }
             if !source_enabled {
@@ -2387,7 +2404,16 @@ async fn html_trusted_document(
     size: u64,
     is_head: bool,
 ) -> Response {
-    stream_file(state, path, "text/html", size, false, &[], is_head).await
+    stream_file(
+        state,
+        path,
+        html_plugin::html_mime(path),
+        size,
+        false,
+        &[],
+        is_head,
+    )
+    .await
 }
 
 async fn stream_file(
@@ -2454,10 +2480,10 @@ async fn classify(path: &Path) -> FileInfo {
             mime: "text/markdown; charset=utf-8".to_string(),
         };
     }
-    if ext == "html" || ext == "htm" {
+    if html_plugin::is_html_path(path) {
         return FileInfo {
             kind: Kind::Html,
-            mime: "text/html".to_string(),
+            mime: html_plugin::html_mime(path).to_string(),
         };
     }
     if IMAGE_EXT.contains(&ext.as_str()) {
@@ -2534,8 +2560,7 @@ fn allowed_in_safe_mode(path: &Path) -> bool {
         .to_ascii_lowercase();
     ext == "md"
         || ext == "markdown"
-        || ext == "html"
-        || ext == "htm"
+        || html_plugin::is_html_path(path)
         || IMAGE_EXT.contains(&ext.as_str())
 }
 
@@ -2575,10 +2600,11 @@ fn guess_binary_mime(ext: &str) -> String {
 }
 
 fn content_type_with_charset(info: &FileInfo, charset: Option<&str>) -> String {
-    // HTML files keep their own BOM/meta encoding (ADR 0015); never force a
-    // charset on trusted raw HTML or its downloads/subresources.
-    if info.mime == "text/html" {
-        return "text/html".to_string();
+    // HTML/XHTML files keep their own BOM/meta/XML declaration encoding
+    // (ADR 0015); never force a charset on trusted raw documents or their
+    // downloads/subresources.
+    if is_html_mime(&info.mime) {
+        return info.mime.clone();
     }
     match charset {
         Some(charset) => apply_charset(&info.mime, Some(charset)),
@@ -2586,12 +2612,17 @@ fn content_type_with_charset(info: &FileInfo, charset: Option<&str>) -> String {
     }
 }
 
+fn is_html_mime(mime: &str) -> bool {
+    let base = mime.split(';').next().unwrap_or(mime).trim();
+    base.eq_ignore_ascii_case("text/html") || base.eq_ignore_ascii_case("application/xhtml+xml")
+}
+
 fn apply_charset(mime: &str, charset: Option<&str>) -> String {
     let Some(charset) = charset else {
         return mime.to_string();
     };
-    if mime.trim_start().starts_with("text/html") {
-        return "text/html".to_string();
+    if is_html_mime(mime) {
+        return mime.split(';').next().unwrap_or(mime).trim().to_string();
     }
     let base = mime.split(';').next().unwrap_or(mime).trim();
     let textual = base.starts_with("text/") || base.contains("json") || base.ends_with("xml");
@@ -2628,7 +2659,7 @@ fn raw_mime(path: &Path, info: &FileInfo) -> String {
         "json" | "map" => "application/json; charset=utf-8",
         "webmanifest" => "application/manifest+json; charset=utf-8",
         "xml" => "application/xml; charset=utf-8",
-        "html" | "htm" => "text/html",
+        "html" | "htm" | "xhtml" | "xht" => html_plugin::html_mime(path),
         "md" => "text/markdown; charset=utf-8",
         "txt" => "text/plain; charset=utf-8",
         "wasm" => "application/wasm",
@@ -2791,6 +2822,17 @@ mod tests {
             "<!doctype html><html><body><h1>Page</h1><p>HTML 预览</p><link rel=\"stylesheet\" href=\"style.css\"></body></html>\n",
         )
         .unwrap();
+        std::fs::write(
+            root.join("page.xhtml"),
+            "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>xhtmlneedle</p></body></html>\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("page.xht"),
+            "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>xhtneedle</p></body></html>\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("manifest.mf"), "Manifest-Version: 1.0\n").unwrap();
         std::fs::write(root.join("style.css"), "body { color: red; }\n").unwrap();
         std::fs::write(
             root.join("evil.svg"),
@@ -3042,6 +3084,7 @@ mod tests {
             "sample.jar",
             "sample.epub",
             "sample.cbz",
+            "xhtml.zip",
             "nested.zip",
             "nested-tar.zip",
             "nested-links.zip",
@@ -3562,26 +3605,25 @@ mod tests {
         );
         assert_eq!(body, b"hello\nworld\n");
 
-        std::fs::write(
-            dir.path().join("page.xhtml"),
-            "<?xml version=\"1.0\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>xhtmlneedle</p></body></html>\n",
-        )
-        .unwrap();
         let (status, headers, body) = call(app.clone(), Method::GET, "/page.xhtml").await;
         assert_eq!(status, StatusCode::OK);
-        assert!(
-            headers
-                .get(header::CONTENT_TYPE)
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .starts_with("text/html")
+        assert_eq!(
+            headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+            "application/xhtml+xml"
         );
+        assert!(!headers.contains_key("Content-Security-Policy"));
+        let raw = String::from_utf8(body).unwrap();
+        assert!(raw.starts_with("<?xml"), "{raw}");
+        assert!(raw.contains("xhtmlneedle"), "{raw}");
+
+        let (status, _, body) = call(app.clone(), Method::GET, "/page.xhtml?raw=1").await;
+        assert_eq!(status, StatusCode::OK);
         let html = String::from_utf8(body).unwrap();
         assert!(html.contains("<h1>page.xhtml</h1>"), "{html}");
         assert!(html.contains("id=\"L1\""), "{html}");
         assert!(html.contains("xhtmlneedle"), "{html}");
         assert!(html.contains(">XHTML<"), "{html}");
+        assert!(html.contains("href=\"/page.xhtml\""), "{html}");
 
         let (status, headers, _) = call(app, Method::GET, "/a%20b.txt").await;
         assert_eq!(status, StatusCode::OK);
@@ -4318,21 +4360,212 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn xhtml_preview_follows_html_trust_and_second_origin() {
+        let dir = fixture();
+        let trusted = app(state(dir.path(), false, 0, 0));
+        for (name, needle) in [("page.xhtml", "xhtmlneedle"), ("page.xht", "xhtneedle")] {
+            let (status, headers, body) =
+                call(trusted.clone(), Method::GET, &format!("/{name}")).await;
+            assert_eq!(status, StatusCode::OK, "{name}");
+            assert_eq!(
+                headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+                "application/xhtml+xml",
+                "{name}"
+            );
+            assert!(!headers.contains_key("Content-Security-Policy"), "{name}");
+            let raw = String::from_utf8(body).unwrap();
+            assert!(raw.starts_with("<?xml"), "{name}: {raw}");
+            assert!(raw.contains(needle), "{name}: {raw}");
+            assert!(!raw.contains("more-btn"), "{name}: {raw}");
+
+            let (status, _, body) =
+                call(trusted.clone(), Method::GET, &format!("/{name}?raw=1")).await;
+            assert_eq!(status, StatusCode::OK, "{name}");
+            let source = String::from_utf8(body).unwrap();
+            assert!(source.contains("class=\"source-wrap\""), "{name}: {source}");
+            assert!(source.contains(">XHTML<"), "{name}: {source}");
+            assert!(
+                source.contains(&format!("href=\"/{name}\"")),
+                "{name}: {source}"
+            );
+            assert!(
+                source.contains(&format!("<h1>{name}</h1>")),
+                "{name}: {source}"
+            );
+            assert!(source.contains("id=\"L1\""), "{name}: {source}");
+
+            let (status, headers, _) =
+                call(trusted.clone(), Method::GET, &format!("/{name}?download=1")).await;
+            assert_eq!(status, StatusCode::OK, "{name}");
+            assert_eq!(
+                headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+                "application/xhtml+xml",
+                "{name}"
+            );
+            assert!(
+                headers
+                    .get(header::CONTENT_DISPOSITION)
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .contains("attachment"),
+                "{name}"
+            );
+
+            let (status, headers, _) = call_with_headers(
+                trusted.clone(),
+                Method::GET,
+                &format!("/{name}"),
+                &[("Sec-Fetch-Dest", "iframe")],
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{name}");
+            assert_eq!(
+                headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+                "application/xhtml+xml",
+                "{name}"
+            );
+            assert!(!headers.contains_key("Content-Security-Policy"), "{name}");
+
+            // A file URL must not carry a trailing slash (literal or %2f).
+            for uri in [format!("/{name}/"), format!("/{name}%2f")] {
+                let (status, _, _) = call(trusted.clone(), Method::GET, &uri).await;
+                assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+            }
+        }
+
+        // `.mf` stays a text source page: no raw XHTML/HTML handoff.
+        let (status, headers, body) = call(trusted.clone(), Method::GET, "/manifest.mf").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("text/html")
+        );
+        let source = String::from_utf8(body).unwrap();
+        assert!(source.contains("class=\"source-wrap\""), "{source}");
+        assert!(!source.contains(">预览<"), "{source}");
+        assert!(source.contains("Manifest-Version"), "{source}");
+
+        // Directory rows expose the source entry for xhtml/xht, but not .mf.
+        let (_, _, body) = call(trusted, Method::GET, "/").await;
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("href=\"/page.xhtml?raw=1\""), "{html}");
+        assert!(html.contains("href=\"/page.xht?raw=1\""), "{html}");
+        assert!(html.contains("查看 page.xhtml 源码"), "{html}");
+        assert!(!html.contains("manifest.mf?raw=1"), "{html}");
+
+        // Untrusted: 302 to the HTML second origin; the static mirror keeps
+        // the XHTML media type and no mirador CSP/shell.
+        let state = state_untrusted(dir.path(), false, 0, 0).with_html_port(Some(8001));
+        let untrusted = app(state.clone());
+        let static_app = app_static(state);
+        for name in ["page.xhtml", "page.xht"] {
+            for uri in [format!("/{name}"), format!("/{name}?view=1")] {
+                let (status, headers, _) = call_with_headers(
+                    untrusted.clone(),
+                    Method::GET,
+                    &uri,
+                    &[("Host", "localhost:8000")],
+                )
+                .await;
+                assert_eq!(status, StatusCode::FOUND, "{uri}");
+                assert_eq!(
+                    headers.get(header::LOCATION).unwrap().to_str().unwrap(),
+                    format!("http://localhost:8001/{name}")
+                );
+            }
+
+            let (status, _, body) = call_with_headers(
+                untrusted.clone(),
+                Method::GET,
+                &format!("/{name}?raw=1"),
+                &[("Host", "localhost:8000")],
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{name}");
+            let source = String::from_utf8(body).unwrap();
+            assert!(source.contains("class=\"source-wrap\""), "{name}: {source}");
+            assert!(
+                source.contains(&format!("href=\"http://localhost:8001/{name}\"")),
+                "{name}: {source}"
+            );
+
+            let (status, headers, body) =
+                call(static_app.clone(), Method::GET, &format!("/{name}")).await;
+            assert_eq!(status, StatusCode::OK, "{name}");
+            assert_eq!(
+                headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+                "application/xhtml+xml",
+                "{name}"
+            );
+            assert!(!headers.contains_key("Content-Security-Policy"), "{name}");
+            let raw = String::from_utf8(body).unwrap();
+            assert!(raw.starts_with("<?xml"), "{name}: {raw}");
+            assert!(!raw.contains("more-btn"), "{name}: {raw}");
+
+            for uri in [format!("/{name}/"), format!("/{name}%2f")] {
+                let (status, _, _) = call_with_headers(
+                    untrusted.clone(),
+                    Method::GET,
+                    &uri,
+                    &[("Host", "localhost:8000")],
+                )
+                .await;
+                assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+            }
+        }
+        let (status, _, body) = call_with_headers(
+            untrusted.clone(),
+            Method::GET,
+            "/manifest.mf",
+            &[("Host", "localhost:8000")],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            String::from_utf8(body)
+                .unwrap()
+                .contains("class=\"source-wrap\"")
+        );
+
+        // No second origin: untrusted XHTML falls back to the source page.
+        let fallback = app(state_untrusted(dir.path(), false, 0, 0));
+        let (status, _, body) = call(fallback, Method::GET, "/page.xhtml").await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains("HTML 第二 origin 未启动"), "{html}");
+        assert!(html.contains("class=\"source-wrap\""), "{html}");
+    }
+
+    #[tokio::test]
     async fn html_safe_mode_is_source_only() {
         let dir = fixture();
         let app = app(state(dir.path(), true, 0, 0));
-        for uri in ["/page.html", "/page.html?view=1"] {
+        for uri in [
+            "/page.html",
+            "/page.html?view=1",
+            "/page.xhtml",
+            "/page.xht",
+            "/page.xhtml?view=1",
+        ] {
             let (status, _, body) = call(app.clone(), Method::GET, uri).await;
             assert_eq!(status, StatusCode::OK);
             let html = String::from_utf8(body).unwrap();
-            assert!(html.contains("<h1>page.html</h1>"), "{uri}: {html}");
+            assert!(html.contains("class=\"source-wrap\""), "{uri}: {html}");
             assert!(!html.contains("<iframe"), "{uri}: {html}");
             assert!(!html.contains(">预览<"), "{uri}: {html}");
         }
         let (_, _, body) = call(app, Method::GET, "/").await;
         let html = String::from_utf8(body).unwrap();
         assert!(html.contains("page.html"), "{html}");
+        assert!(html.contains("page.xhtml"), "{html}");
         assert!(!html.contains("href=\"/page.html?raw=1\""), "{html}");
+        assert!(!html.contains("href=\"/page.xhtml?raw=1\""), "{html}");
+        assert!(!html.contains("manifest.mf"), "{html}");
     }
 
     #[tokio::test]
@@ -4369,6 +4602,7 @@ mod tests {
         let html = String::from_utf8(body).unwrap();
         assert!(html.contains("href=\"/page.html?raw=1#L1\""), "{html}");
         assert!(html.contains("href=\"/page.html\""), "{html}");
+        assert!(html.contains("href=\"/page.xhtml?raw=1#L1\""), "{html}");
     }
 
     #[tokio::test]
@@ -4787,6 +5021,20 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+            "application/xhtml+xml"
+        );
+        assert!(!headers.contains_key("Content-Security-Policy"));
+        let raw = String::from_utf8(body).unwrap();
+        assert!(raw.contains("xhtmlneedle"), "{raw}");
+        let (status, headers, body) = call(
+            app.clone(),
+            Method::GET,
+            "/sample.epub/OEBPS/chapter1.xhtml?raw=1",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
         assert!(
             headers
                 .get(header::CONTENT_TYPE)
@@ -4795,10 +5043,52 @@ mod tests {
                 .unwrap()
                 .starts_with("text/html")
         );
+        let source = String::from_utf8(body).unwrap();
+        assert!(source.contains("class=\"source-wrap\""), "{source}");
+        assert!(source.contains(">XHTML<"), "{source}");
+        assert!(
+            source.contains("href=\"/sample.epub/OEBPS/chapter1.xhtml\""),
+            "{source}"
+        );
+        let (_, _, body) = call(app.clone(), Method::GET, "/sample.epub/OEBPS/").await;
         let html = String::from_utf8(body).unwrap();
-        assert!(html.contains("<h1>chapter1.xhtml</h1>"), "{html}");
-        assert!(html.contains("id=\"L1\""), "{html}");
-        assert!(html.contains("xhtmlneedle"), "{html}");
+        assert!(
+            html.contains("href=\"/sample.epub/OEBPS/chapter1.xhtml?raw=1\""),
+            "{html}"
+        );
+
+        // Archive `.xhtml` / `.xht` entries follow the same trusted raw
+        // preview, and archive `.mf` stays source-only.
+        for (name, needle) in [
+            ("page.xhtml", "xhtmlzipneedle"),
+            ("page.xht", "xhtzipneedle"),
+        ] {
+            let uri = format!("/xhtml.zip/{name}");
+            let (status, headers, body) = call(app.clone(), Method::GET, &uri).await;
+            assert_eq!(status, StatusCode::OK, "{name}");
+            assert_eq!(
+                headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+                "application/xhtml+xml",
+                "{name}"
+            );
+            assert!(!headers.contains_key("Content-Security-Policy"), "{name}");
+            let raw = String::from_utf8(body).unwrap();
+            assert!(raw.contains(needle), "{name}: {raw}");
+            let (status, _, body) = call(app.clone(), Method::GET, &format!("{uri}?raw=1")).await;
+            assert_eq!(status, StatusCode::OK, "{name}");
+            let source = String::from_utf8(body).unwrap();
+            assert!(source.contains("class=\"source-wrap\""), "{name}: {source}");
+            assert!(source.contains(">XHTML<"), "{name}: {source}");
+            assert!(
+                source.contains(&format!("href=\"{uri}\"")),
+                "{name}: {source}"
+            );
+        }
+        let (_, _, body) = call(app.clone(), Method::GET, "/xhtml.zip/manifest.mf").await;
+        let source = String::from_utf8(body).unwrap();
+        assert!(source.contains("class=\"source-wrap\""), "{source}");
+        assert!(!source.contains(">预览<"), "{source}");
+        assert!(source.contains("Manifest-Version"), "{source}");
 
         let (status, _, body) = call(app.clone(), Method::GET, "/sample.cbz/").await;
         assert_eq!(status, StatusCode::OK);
@@ -4949,7 +5239,8 @@ mod tests {
         let app = app(state.clone());
         let static_app = app_static(state);
 
-        let (status, headers, _) = call(app, Method::GET, "/sample.zip/docs/page.html").await;
+        let (status, headers, _) =
+            call(app.clone(), Method::GET, "/sample.zip/docs/page.html").await;
         assert_eq!(status, StatusCode::FOUND);
         assert_eq!(
             headers.get(header::LOCATION).unwrap().to_str().unwrap(),
@@ -4971,13 +5262,44 @@ mod tests {
         let (status, _, _) = call(static_app.clone(), Method::GET, "/sample.zip/").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
 
-        let (status, _, body) = call(static_app, Method::GET, "/sample.zip/docs/page.html").await;
+        let (status, _, body) = call(
+            static_app.clone(),
+            Method::GET,
+            "/sample.zip/docs/page.html",
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         let html = String::from_utf8(body).unwrap();
         assert!(html.starts_with("<!doctype html>"), "{html}");
         assert!(html.contains("<h1>Archive HTML</h1>"), "{html}");
         assert!(!html.contains("more-btn"), "{html}");
         assert!(!html.contains("<iframe"), "{html}");
+
+        // Archive `.xhtml` / `.xht` entries hand off to the second origin and
+        // keep `application/xhtml+xml` on the static mirror.
+        for (name, needle) in [
+            ("page.xhtml", "xhtmlzipneedle"),
+            ("page.xht", "xhtzipneedle"),
+        ] {
+            let uri = format!("/xhtml.zip/{name}");
+            let (status, headers, _) = call(app.clone(), Method::GET, &uri).await;
+            assert_eq!(status, StatusCode::FOUND, "{name}");
+            assert_eq!(
+                headers.get(header::LOCATION).unwrap().to_str().unwrap(),
+                format!("http://127.0.0.1:8001{uri}")
+            );
+            let (status, headers, body) = call(static_app.clone(), Method::GET, &uri).await;
+            assert_eq!(status, StatusCode::OK, "{name}");
+            assert_eq!(
+                headers.get(header::CONTENT_TYPE).unwrap().to_str().unwrap(),
+                "application/xhtml+xml",
+                "{name}"
+            );
+            assert!(!headers.contains_key("Content-Security-Policy"), "{name}");
+            let raw = String::from_utf8(body).unwrap();
+            assert!(raw.contains(needle), "{name}: {raw}");
+            assert!(!raw.contains("more-btn"), "{name}: {raw}");
+        }
     }
 
     #[tokio::test]
@@ -5286,8 +5608,9 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(String::from_utf8(body).unwrap().contains("inner-evil.zip"));
 
-        // Skip/symlink policy applies per layer and the notice aggregates.
-        let (status, _, body) = call(app.clone(), Method::GET, "/nested-links.zip/").await;
+        // Untrusted roots skip links per layer and aggregate the skip counts.
+        let untrusted = self::app(state_untrusted(dir.path(), false, 0, 0));
+        let (status, _, body) = call(untrusted.clone(), Method::GET, "/nested-links.zip/").await;
         assert_eq!(status, StatusCode::OK);
         let outer = String::from_utf8(body).unwrap();
         assert!(
@@ -5295,7 +5618,7 @@ mod tests {
             "{outer}"
         );
         let (status, _, body) = call(
-            app.clone(),
+            untrusted.clone(),
             Method::GET,
             "/nested-links.zip/inner-links.zip/",
         )
@@ -5311,8 +5634,58 @@ mod tests {
             "/nested-links.zip/inner-links.zip/leak",
             "/nested-links.zip/inner-links.zip/pipe",
         ] {
-            let (status, _, _) = call(app.clone(), Method::GET, uri).await;
+            let (status, _, _) = call(untrusted.clone(), Method::GET, uri).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        }
+
+        // Trusted roots materialize the symlinks; the followed counts and the
+        // still-skipped FIFO count both aggregate across nested layers.
+        #[cfg(unix)]
+        {
+            let (status, _, body) = call(app.clone(), Method::GET, "/nested-links.zip/").await;
+            assert_eq!(status, StatusCode::OK);
+            let outer = String::from_utf8(body).unwrap();
+            assert!(
+                outer.contains("Trust 模式已解压 1 个链接条目（软链接 1）"),
+                "{outer}"
+            );
+            assert_eq!(
+                call(app.clone(), Method::GET, "/nested-links.zip/outer-link")
+                    .await
+                    .0,
+                StatusCode::OK
+            );
+            let (status, _, body) = call(
+                app.clone(),
+                Method::GET,
+                "/nested-links.zip/inner-links.zip/",
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            let inner = String::from_utf8(body).unwrap();
+            assert!(
+                inner.contains("Trust 模式已解压 2 个链接条目（软链接 2）"),
+                "{inner}"
+            );
+            assert!(
+                inner.contains("已跳过 1 个无法处理的链接或设备条目（设备/FIFO 1）"),
+                "{inner}"
+            );
+            let (status, _, body) = call(
+                app.clone(),
+                Method::GET,
+                "/nested-links.zip/inner-links.zip/leak",
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(String::from_utf8(body).unwrap().contains("root:"));
+            let (status, _, _) = call(
+                app.clone(),
+                Method::GET,
+                "/nested-links.zip/inner-links.zip/pipe",
+            )
+            .await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
         }
         let (status, _, body) = call(
             app.clone(),

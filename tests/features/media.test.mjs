@@ -45,6 +45,19 @@ export default async function run(check) {
     check.includes('video mime', video.headers.get('content-type') || '', 'video/mp4');
     const audio = await fetch(`${server.url}/tone.wav`);
     check.includes('audio mime', audio.headers.get('content-type') || '', 'audio/');
+
+    // #217: `.xhtml` is an HTML document, not a media row; its relative media
+    // and inline script run like `.html` on a trusted root.
+    const xhtml = await fetch(`${server.url}/embed.xhtml`);
+    check.eq('trusted xhtml media page status', xhtml.status, 200);
+    check.eq('trusted xhtml media page mime', xhtml.headers.get('content-type'), 'application/xhtml+xml');
+    check.eq('trusted xhtml media page has no CSP', xhtml.headers.get('content-security-policy'), null);
+    await page.goto(`${server.url}/`);
+    check.eq('xhtml row is not marked as media', await page.evaluate(`document.querySelector('.dir-row[data-file="embed.xhtml"]')?.hasAttribute('data-media') === false`), true);
+    check.eq('xhtml row keeps the html source entry', await page.evaluate(`document.querySelector('.dir-row[data-file="embed.xhtml"] a.dl[href$="?raw=1"]') !== null`), true);
+    await page.goto(`${server.url}/embed.xhtml`);
+    check.eq('trusted xhtml page runs inline script', await page.waitFor(`document.getElementById('media-title')?.textContent === 'XHTML media ok'`, 3000), true);
+    check.eq('trusted xhtml page loads its relative media', await page.waitFor(`(document.getElementById('media-image')?.naturalWidth || 0) > 0`, 3000), true);
     await page.close();
   } finally {
     await browser.close();

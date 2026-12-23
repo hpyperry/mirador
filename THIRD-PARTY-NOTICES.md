@@ -85,7 +85,10 @@ mirador 的源码是自有代码；交付二进制嵌入了以下第三方资产
 | `tokio-util` | MIT |
 | `toml` | MIT OR Apache-2.0 |
 | `walkdir` | MIT OR Unlicense |
+| `zeroize` | MIT OR Apache-2.0 |
 | `zip` | MIT |
+
+压缩包加密使用成熟库实现，不手写算法：ZIP AES-256 / ZipCrypto 与 7z AES-256 的读取、PBKDF2/HMAC 校验均由 `zip`（`aes-crypto` 特性）与 `sevenz-rust2`（`aes256` 特性）提供；`zeroize` 用于在解锁会话撤销时清零进程内存中的密码副本。
 
 开发依赖：`tower`（MIT，仅测试）。TLS 传递依赖包含 `ring`（Apache-2.0 AND ISC）、
 `rustls-webpki`（ISC）与 `untrusted`（ISC）。压缩包传递依赖包含

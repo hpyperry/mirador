@@ -181,14 +181,49 @@ export default async function run(check) {
       safeServer = await startServer({ root: safeRoot, mode: 'trusted', extraArgs: ['--safe'] });
 
       await page.setViewport(1440, 900);
+      const emptyGeometry = () => page.evaluate(`(() => {
+        const state = document.querySelector('.empty-state');
+        const circle = state?.querySelector('.empty-icon');
+        const glyph = circle?.querySelector('.icon');
+        const card = document.querySelector('.content-card');
+        if (!state || !circle || !glyph || !card) return null;
+        const c = circle.getBoundingClientRect();
+        const g = glyph.getBoundingClientRect();
+        const s = state.getBoundingClientRect();
+        const k = card.getBoundingClientRect();
+        return {
+          circle: { width: c.width, height: c.height, cx: c.left + c.width / 2, cy: c.top + c.height / 2 },
+          glyph: { width: g.width, height: g.height, cx: g.left + g.width / 2, cy: g.top + g.height / 2 },
+          dx: Math.abs((c.left + c.width / 2) - (g.left + g.width / 2)),
+          dy: Math.abs((c.top + c.height / 2) - (g.top + g.height / 2)),
+          marginBottom: getComputedStyle(glyph).marginBottom,
+          circleTop: c.top, top: c.top + c.height, cardTop: k.top,
+          stateCenter: s.top + s.height / 2, cardCenter: k.top + k.height / 2,
+          overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        };
+      })()`);
       await page.goto(`${emptyServer.url}/empty/`);
       check.eq('empty directory renders redesigned empty state', await page.evaluate(`(() => {
         const el = document.querySelector('.empty-state');
         if (!el) return false;
-        return el.dataset.emptyKind === 'empty' && el.dataset.emptyFiltered === '0' &&
-          el.querySelector('h1')?.textContent === '这个目录是空的' &&
+        return el.classList.contains('empty-a') && el.dataset.emptyKind === 'empty' &&
+          el.dataset.emptyFiltered === '0' && el.dataset.emptyState === 'shallow' &&
+          el.querySelector('h1')?.textContent === '此目录为空' &&
+          el.querySelector('.empty-desc')?.textContent === '该目录中暂无文件或子目录。' &&
           el.querySelector('.empty-icon .icon')?.dataset.icon === 'folder' &&
+          !el.querySelector('.trust-icon') &&
           !document.querySelector('.dir-list') && !document.querySelector('.dir-head');
+      })()`), true);
+      const shallowGeometry = await emptyGeometry();
+      check.eq('1440 empty icon is geometrically centered in its 72px circle', Boolean(shallowGeometry) &&
+        shallowGeometry.circle.width === 72 && shallowGeometry.circle.height === 72 &&
+        shallowGeometry.glyph.width === 36 && shallowGeometry.glyph.height === 36 &&
+        shallowGeometry.dx <= 0.5 && shallowGeometry.dy <= 0.5 && shallowGeometry.marginBottom === '0px', true, JSON.stringify(shallowGeometry));
+      check.eq('1440 empty state sits in the vertical middle of the content island', Boolean(shallowGeometry) &&
+        Math.abs(shallowGeometry.stateCenter - shallowGeometry.cardCenter) <= 2 && shallowGeometry.overflow, true, JSON.stringify(shallowGeometry));
+      check.eq('empty state never leaks old colloquial copy or internal filter rules', await page.evaluate(`(() => {
+        const text = document.querySelector('.empty-state')?.textContent || '';
+        return ['这里还是空的', '看看别处', 'node_modules', '隐藏或跳过', '被过滤'].every((word) => !text.includes(word));
       })()`), true);
       check.eq('empty directory primary action returns to parent', await page.evaluate(`(() => {
         const a = document.querySelector('[data-empty-action="parent"]');
@@ -204,7 +239,19 @@ export default async function run(check) {
         const home = document.querySelector('[data-empty-action="home"]');
         const el = document.querySelector('.empty-state');
         return parent?.getAttribute('href') === '/parent/' && home?.getAttribute('href') === '/' &&
-          el?.dataset.emptyRoot === undefined;
+          el?.dataset.emptyState === 'deep' && el?.dataset.emptyRoot === undefined &&
+          el.querySelector('h1')?.textContent === '此目录为空' &&
+          el.querySelector('.empty-desc')?.textContent === '该目录中暂无文件或子目录。';
+      })()`), true);
+      check.eq('deep empty state exposes a filled primary and a text secondary action', await page.evaluate(`(() => {
+        const parent = document.querySelector('[data-empty-action="parent"]');
+        const home = document.querySelector('[data-empty-action="home"]');
+        const ps = getComputedStyle(parent);
+        const hs = getComputedStyle(home);
+        return parent.classList.contains('primary') && ps.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+          !home.classList.contains('primary') && hs.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+          hs.borderColor === 'rgba(0, 0, 0, 0)' && hs.color !== ps.color &&
+          parent.getBoundingClientRect().height >= 42 && home.getBoundingClientRect().height >= 42;
       })()`), true);
       await page.evaluate(`document.querySelector('[data-empty-action="parent"]').click()`);
       check.eq('nested empty directory parent click returns up', await page.waitFor(`location.pathname === '/parent/' && Array.from(document.querySelectorAll('.dir-row[data-kind="dir"]')).some((row) => row.querySelector('.nm')?.textContent === 'child-empty')`, 3000), true);
@@ -212,13 +259,23 @@ export default async function run(check) {
       await page.goto(`${emptyServer.url}/filtered/`);
       check.eq('filtered-only directory is not called empty', await page.evaluate(`(() => {
         const el = document.querySelector('.empty-state');
-        return el?.dataset.emptyKind === 'filtered' && Number(el.dataset.emptyFiltered) >= 1 &&
-          el.querySelector('h1')?.textContent === '没有可显示的内容' &&
-          el.textContent.includes('隐藏或跳过') && !el.textContent.includes('这个目录是空的') &&
+        const n = Number(el?.dataset.emptyFiltered);
+        const text = el?.textContent || '';
+        return el?.dataset.emptyKind === 'filtered' && el.dataset.emptyState === 'filtered' && n >= 1 &&
+          el.querySelector('h1')?.textContent === '目录内容未显示' &&
+          el.querySelector('.empty-desc')?.textContent === '该目录中暂无可显示的内容。' &&
+          el.querySelector('.empty-chip')?.textContent.trim() === n + ' 项未显示' &&
+          !text.includes('隐藏或跳过') && !text.includes('node_modules') && !text.includes('被过滤') &&
+          !text.includes('这个目录是空的') && !text.includes('这里还是空的') &&
           document.querySelector('[data-empty-action="parent"]')?.getAttribute('href') === '/';
       })()`), true);
       await page.goto(`${emptyServer.url}/skipped-only/`);
-      check.eq('SKIP_DIRS-only directory is filtered-empty', await page.evaluate(`document.querySelector('.empty-state')?.dataset.emptyKind === 'filtered' && document.querySelector('.empty-state')?.textContent.includes('隐藏或跳过')`), true);
+      check.eq('SKIP_DIRS-only directory is filtered-empty', await page.evaluate(`(() => {
+        const el = document.querySelector('.empty-state');
+        return el?.dataset.emptyKind === 'filtered' && el.dataset.emptyState === 'filtered' &&
+          el.querySelector('.empty-chip')?.textContent.trim() === el.dataset.emptyFiltered + ' 项未显示' &&
+          !el.textContent.includes('node_modules') && !el.textContent.includes('隐藏或跳过');
+      })()`), true);
 
       await page.goto(`${emptyServer.url}/${encodeURIComponent('中文 目录')}/${encodeURIComponent('空')}/`);
       check.eq('encoded empty directory returns to encoded parent', await page.evaluate(`document.querySelector('[data-empty-action="parent"]')?.getAttribute('href') === '/%E4%B8%AD%E6%96%87%20%E7%9B%AE%E5%BD%95/'`), true);
@@ -229,20 +286,78 @@ export default async function run(check) {
       await page.goto(`${rootEmptyServer.url}/`);
       check.eq('empty root shows empty state without parent actions', await page.evaluate(`(() => {
         const el = document.querySelector('.empty-state');
-        return el?.dataset.emptyKind === 'empty' && el.dataset.emptyRoot === '1' &&
+        return el?.dataset.emptyKind === 'empty' && el.dataset.emptyState === 'root' &&
+          el.dataset.emptyRoot === '1' && el.classList.contains('empty-a') &&
+          el.querySelector('h1')?.textContent === '根目录为空' &&
+          el.querySelector('.empty-desc')?.textContent === '根目录中暂无文件或子目录，添加文件或文件夹后刷新页面即可查看。' &&
           document.querySelector('[data-empty-action]') === null &&
           !document.querySelector('.dir-list') && document.querySelectorAll('.empty-state .page-actions').length === 0;
       })()`), true);
+      check.eq('empty root keeps the centered icon and formal copy', Boolean(await emptyGeometry()), true);
 
       await page.goto(`${safeServer.url}/safe-only/`);
       check.eq('safe-filtered directory is distinguished from true empty', await page.evaluate(`(() => {
         const el = document.querySelector('.empty-state');
-        return el?.dataset.emptyKind === 'filtered' && el.textContent.includes('安全模式') &&
-          el.querySelector('h1')?.textContent === '没有可显示的内容' &&
+        const text = el?.textContent || '';
+        const chip = el?.querySelector('.empty-chip');
+        return el?.dataset.emptyKind === 'filtered' && el?.dataset.emptyState === 'safe' &&
+          Number(el.dataset.emptyFiltered) >= 1 &&
+          el.querySelector('h1')?.textContent === '安全模式已隐藏部分内容' &&
+          el.querySelector('.empty-desc')?.textContent === '当前仅显示安全模式允许访问的内容。' &&
+          chip?.classList.contains('is-safe') && chip.textContent.trim() === '安全模式 · ' + el.dataset.emptyFiltered + ' 项未显示' &&
+          chip.querySelector('.icon')?.dataset.icon === 'lock' &&
+          !text.includes('node_modules') && !text.includes('隐藏或跳过') && !text.includes('Markdown') &&
           document.querySelector('[data-empty-action="parent"]')?.getAttribute('href') === '/';
       })()`), true);
+      check.eq('safe-filtered shallow directory keeps only the parent action', await page.evaluate(`document.querySelector('[data-empty-action="home"]') === null`), true);
       await page.goto(`${safeServer.url}/`);
       check.eq('safe server keeps allowed directory content', await page.evaluate(`!!document.querySelector('.dir-row[data-file="allowed.md"]') && document.querySelector('.empty-state') === null`), true);
+
+      // 390 / 320: direction A stacks a full-width primary button over a
+      // centered text secondary action, top-aligns the state and stays inside
+      // the viewport; the icon shrinks to 64px / 30px but remains centered.
+      await page.setViewport(390, 844);
+      await page.goto(`${emptyServer.url}/parent/child-empty/`);
+      const mobileGeometry = await emptyGeometry();
+      check.eq('390 empty icon stays geometrically centered in its 64px circle', Boolean(mobileGeometry) &&
+        mobileGeometry.circle.width === 64 && mobileGeometry.circle.height === 64 &&
+        mobileGeometry.glyph.width === 30 && mobileGeometry.glyph.height === 30 &&
+        mobileGeometry.dx <= 0.5 && mobileGeometry.dy <= 0.5 && mobileGeometry.marginBottom === '0px', true, JSON.stringify(mobileGeometry));
+      check.eq('390 empty state top-aligns inside the content island', Boolean(mobileGeometry) &&
+        Math.abs(mobileGeometry.circleTop - mobileGeometry.cardTop - 52) <= 1 && mobileGeometry.overflow, true, JSON.stringify(mobileGeometry));
+      check.eq('390 empty actions stack with a full-width primary', await page.evaluate(`(() => {
+        const parent = document.querySelector('[data-empty-action="parent"]');
+        const home = document.querySelector('[data-empty-action="home"]');
+        const state = document.querySelector('.empty-state');
+        const pr = parent.getBoundingClientRect();
+        const hr = home.getBoundingClientRect();
+        const sr = state.getBoundingClientRect();
+        return pr.width >= sr.width - 44 - 1 && pr.height >= 48 && hr.width < pr.width &&
+          hr.height >= 40 && hr.left >= 0 && hr.right <= window.innerWidth + 0.5 &&
+          Math.abs((hr.left + hr.width / 2) - (pr.left + pr.width / 2)) <= 1 &&
+          pr.bottom <= hr.top;
+      })()`), true);
+
+      await page.setViewport(320, 720);
+      await page.goto(`${emptyServer.url}/parent/child-empty/`);
+      check.eq('320 empty state keeps both actions visible without horizontal overflow', await page.evaluate(`(() => {
+        const state = document.querySelector('.empty-state');
+        const actions = Array.from(document.querySelectorAll('[data-empty-action]'));
+        return document.documentElement.scrollWidth <= window.innerWidth + 1 &&
+          actions.length === 2 && actions.every((a) => { const r = a.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= window.innerWidth + 0.5; }) &&
+          state.scrollWidth <= state.clientWidth + 1 && document.querySelector('.empty-icon .icon')?.dataset.icon === 'folder';
+      })()`), true);
+
+      // 无 JS：空态文案和返回链接仍由服务端直出，真实链接照常可用。
+      await page.send('Emulation.setScriptExecutionDisabled', { value: true });
+      await page.goto(`${emptyServer.url}/parent/child-empty/`);
+      check.eq('no-JS empty state keeps server-rendered copy and real links', await page.evaluate(`(() => {
+        const el = document.querySelector('.empty-state');
+        return el?.dataset.emptyState === 'deep' && el.querySelector('h1')?.textContent === '此目录为空' &&
+          document.querySelector('[data-empty-action="parent"]')?.getAttribute('href') === '/parent/' &&
+          document.querySelector('[data-empty-action="home"]')?.getAttribute('href') === '/';
+      })()`), true);
+      await page.send('Emulation.setScriptExecutionDisabled', { value: false });
     } finally {
       await emptyServer?.stop();
       await rootEmptyServer?.stop();
@@ -250,6 +365,89 @@ export default async function run(check) {
       await rm(emptyRoot, { recursive: true, force: true });
       await rm(emptyRootOnly, { recursive: true, force: true });
       await rm(safeRoot, { recursive: true, force: true });
+    }
+
+    // #219: 目录页来源行定位。既有「文件页面包屑返回目录」定位保留；目录/文件行
+    // 进入后浏览器返回也会恢复滚动并高亮原行；无 JS 时目录与面包屑链接仍可用。
+    const returnPage = await browser.openPage();
+    try {
+      await returnPage.setViewport(1440, 620);
+      await returnPage.goto(`${server.url}/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
+      check.eq('folder rows expose data-name for return matching and keep data-kind', await returnPage.evaluate(`(() => { const row = document.querySelector('.dir-row[data-name="alpha"]'); return !!row && row.dataset.kind === 'dir' && !!row.querySelector('.nm[href="/alpha/"]'); })()`), true);
+
+      // 目录行：进入子目录后浏览器返回，恢复滚动并高亮原目录行。
+      const dirBefore = await returnPage.evaluate(`(() => {
+        const row = document.querySelector('.dir-row[data-name="alpha"]');
+        row.scrollIntoView({ block: 'center' });
+        return new Promise((resolve) => requestAnimationFrame(() => resolve(Math.round(document.querySelector('.content-card').scrollTop))));
+      })()`);
+      await returnPage.evaluate(`document.querySelector('.dir-row[data-name="alpha"] a.nm').click()`);
+      check.eq('clicking a folder row opens the subdirectory', await returnPage.waitFor(`location.pathname === '/alpha/' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.evaluate(`history.back()`);
+      check.eq('browser back from a subdirectory returns to the parent directory', await returnPage.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-name="alpha"]')?.classList.contains('is-return')`, 2000);
+      check.eq('browser back from a subdirectory highlights the folder row and restores scroll', await returnPage.evaluate(`(() => { const row = document.querySelector('.dir-row[data-name="alpha"]'); const card = document.querySelector('.content-card'); return row?.classList.contains('is-return') === true && Math.abs(Math.round(card.scrollTop) - ${dirBefore}) <= 2; })()`), true);
+
+      // 编码目录：链接与 location.pathname 共用同一个编码 pathname，定位不丢。
+      await returnPage.evaluate(`sessionStorage.removeItem('mirador:dir-return')`);
+      await returnPage.goto(`${server.url}/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
+      await returnPage.evaluate(`document.querySelector('.dir-row[data-name="img dir"] a.nm').click()`);
+      check.eq('encoded folder name opens the encoded directory URL', await returnPage.waitFor(`location.pathname === '/img%20dir/' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.evaluate(`history.back()`);
+      check.eq('browser back from an encoded directory returns to the parent', await returnPage.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-name="img dir"]')?.classList.contains('is-return')`, 2000);
+      check.eq('encoded folder row is located again after browser back', await returnPage.evaluate(`document.querySelector('.dir-row[data-name="img dir"]')?.classList.contains('is-return') === true`), true);
+
+      // 文件行：浏览器返回恢复滚动并高亮来源文件。
+      await returnPage.evaluate(`sessionStorage.removeItem('mirador:dir-return')`);
+      await returnPage.goto(`${server.url}/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
+      const fileBefore = await returnPage.evaluate(`(() => {
+        const row = document.querySelector('.dir-row[data-file="sample.yaml"]');
+        row.scrollIntoView({ block: 'center' });
+        return new Promise((resolve) => requestAnimationFrame(() => {
+          const card = document.querySelector('.content-card');
+          const rect = row.getBoundingClientRect();
+          resolve({ y: Math.round(card.scrollTop), visible: rect.top >= 0 && rect.bottom <= window.innerHeight });
+        }));
+      })()`);
+      check.eq('a lower file row is scrolled into view before clicking', fileBefore.y > 100 && fileBefore.visible, true, JSON.stringify(fileBefore));
+      await returnPage.evaluate(`document.querySelector('.dir-row[data-file="sample.yaml"] a.nm').click()`);
+      check.eq('clicking a file row opens the source page', await returnPage.waitFor(`location.pathname === '/sample.yaml' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.evaluate(`history.back()`);
+      check.eq('browser back from a file returns to the directory', await returnPage.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-file="sample.yaml"]')?.classList.contains('is-return')`, 2000);
+      check.eq('browser back from a file restores scroll and highlights the source file row', await returnPage.evaluate(`(() => { const row = document.querySelector('.dir-row[data-file="sample.yaml"]'); const card = document.querySelector('.content-card'); return row?.classList.contains('is-return') === true && Math.abs(Math.round(card.scrollTop) - ${fileBefore.y}) <= 2; })()`), true);
+
+      // 既有行为：文件页面包屑返回目录仍定位并高亮来源文件。
+      await returnPage.evaluate(`sessionStorage.removeItem('mirador:dir-return')`);
+      await returnPage.goto(`${server.url}/alpha/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('filetools')`, 3000);
+      await returnPage.evaluate(`document.querySelector('.dir-row[data-file="child.md"] a.nm').click()`);
+      check.eq('subdirectory file opens', await returnPage.waitFor(`location.pathname === '/alpha/child.md' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.evaluate(`(() => { const links = Array.from(document.querySelectorAll('.gap-crumb .crumbs a')); links[links.length - 1].click(); })()`);
+      check.eq('file breadcrumb returns to its directory', await returnPage.waitFor(`location.pathname === '/alpha/' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-file="child.md"]')?.classList.contains('is-return')`, 2000);
+      check.eq('file breadcrumb return still locates and highlights the source file', await returnPage.evaluate(`document.querySelector('.dir-row[data-file="child.md"]')?.classList.contains('is-return') === true`), true);
+    } finally {
+      await returnPage.close();
+    }
+
+    // 无 JS：目录行与面包屑仍是可直接跟随的链接（滚动定位为 JS 增强）。
+    const noJsDir = await browser.openPage();
+    try {
+      await noJsDir.send('Emulation.setScriptExecutionDisabled', { value: true });
+      await noJsDir.goto(`${server.url}/`);
+      check.eq('no-JS directory rows keep real links', await noJsDir.evaluate(`!!document.querySelector('.dir-row[data-name="alpha"] a.nm[href="/alpha/"]') && document.documentElement.classList.contains('no-js')`), true);
+      await noJsDir.evaluate(`document.querySelector('.dir-row[data-name="alpha"] a.nm').click()`);
+      check.eq('no-JS folder row opens the subdirectory', await noJsDir.waitFor(`location.pathname === '/alpha/' && document.readyState === 'complete'`, 5000), true);
+      check.eq('no-JS subdirectory has a real parent breadcrumb link', await noJsDir.evaluate(`document.querySelector('.crumbs a[href="/"]') !== null`), true);
+      await noJsDir.evaluate(`document.querySelector('.crumbs a[href="/"]').click()`);
+      check.eq('no-JS breadcrumb returns to the parent directory', await noJsDir.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+    } finally {
+      await noJsDir.close();
     }
     await page.close();
   } finally {

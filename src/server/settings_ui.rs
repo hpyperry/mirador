@@ -6,6 +6,7 @@
 
 use super::asset_routes::with_settings_assets;
 use super::document::{DocumentHead, document_head};
+use super::settings_help;
 use super::settings_runtime::{
     PortField, displayed_port, displayed_port_string, editor_trust_values, preserve_auto_ports,
     runtime_status_html, saved_trust_values,
@@ -1049,6 +1050,7 @@ fn plugin_card_html(
     let path_config = system_command
         .map(|command| plugin_path_config_html(command, record, form, formatter_paths))
         .unwrap_or_default();
+    let (help_trigger, help_panel) = settings_help::plugin_help(record);
     let expandable_class = if path_config.is_empty() {
         ""
     } else {
@@ -1067,23 +1069,6 @@ fn plugin_card_html(
             "terminal"
         } else {
             "code"
-        };
-        let description = if system_command.is_some() {
-            let base = descriptor.description.trim().trim_end_matches('。');
-            if base.is_empty() {
-                format!("用于 {title} 代码格式化。")
-            } else {
-                format!("{base}，用于代码格式化和规范检查。")
-            }
-        } else if descriptor.id == "format-prettier" {
-            format!(
-                "处理前端、样式与配置文件；{}",
-                descriptor.description.trim().trim_end_matches('。')
-            )
-        } else if descriptor.description.trim().is_empty() {
-            format!("用于 {title} 代码格式化。")
-        } else {
-            descriptor.description.clone()
         };
         let raw_reason = record
             .reason
@@ -1131,12 +1116,13 @@ fn plugin_card_html(
             "<div class=\"plugin-card fmt-card{core_class}{expandable_class}\" data-plugin-id=\"{id}\"><div class=\"fmt-card-head\">\
              <div class=\"fmt-card-head-main\"><span class=\"fmt-card-icon\">{icon}</span>\
              <div class=\"fmt-card-heading\"><div class=\"fmt-card-title\"><span class=\"plugin-name\">{title}</span>\
+             {help_trigger}\
              <span class=\"plugin-config-state {state_class}\">{state_label}</span>\
-             <span class=\"fmt-card-info\" tabindex=\"0\" role=\"note\" aria-label=\"{description}\" data-tip=\"{description}\">{info_icon}</span></div>\
+             </div>\
              <span class=\"plugin-chip plugin-kind\">{subtitle}</span></div></div>\
              <div class=\"fmt-card-side\">{control}</div></div>\
              <div class=\"fmt-card-divider\"></div>{alert_body}{path_config}\
-             <code class=\"plugin-id\">{id}</code></div>",
+             <code class=\"plugin-id\">{id}</code>{help_panel}</div>",
             core_class = if core { " is-core" } else { "" },
             expandable_class = expandable_class,
             id = escape_html(&descriptor.id),
@@ -1145,20 +1131,21 @@ fn plugin_card_html(
             subtitle = escape_html(&subtitle),
             state_class = state_class,
             state_label = state_label,
-            description = escape_html(&description),
-            info_icon = icon("info"),
             control = control,
             alert_body = alert_body,
-            path_config = path_config
+            path_config = path_config,
+            help_trigger = help_trigger,
+            help_panel = help_panel
         );
     }
     format!(
         "<div class=\"plugin-card{core_class}{expandable_class}\"><div class=\"plugin-card-row\">\
          <div class=\"plugin-card-main\">\
          <div class=\"plugin-card-title\"><span class=\"plugin-name\">{name}</span>\
+         {help_trigger}\
          <span class=\"plugin-chip plugin-kind\">{kind}</span>{status_chip}</div>\
          <p class=\"plugin-desc\">{description}</p>{reason}{deps}\
-         <code class=\"plugin-id\">{id}</code></div>{control}</div>{path_config}</div>",
+         <code class=\"plugin-id\">{id}</code></div>{control}</div>{path_config}{help_panel}</div>",
         core_class = if core { " is-core" } else { "" },
         expandable_class = expandable_class,
         deps = deps,
@@ -1166,7 +1153,9 @@ fn plugin_card_html(
         kind = escape_html(descriptor.kind.label()),
         description = escape_html(&descriptor.description),
         id = escape_html(&descriptor.id),
-        path_config = path_config
+        path_config = path_config,
+        help_trigger = help_trigger,
+        help_panel = help_panel
     )
 }
 
@@ -1197,6 +1186,7 @@ fn plugin_path_config_html(
     });
     let placeholder = format!("/usr/local/bin/{command}");
     let open_attr = "";
+    let (help_trigger, help_panel) = settings_help::plugin_path_help(command);
     let summary_text = if record.active {
         if let Some(path) = effective.as_deref() {
             let source = source.unwrap_or("PATH 探测");
@@ -1224,12 +1214,12 @@ fn plugin_path_config_html(
          <span class=\"plugin-config-value\" title=\"{summary}\">{summary}</span></span>\
          <span class=\"plugin-config-chevron\">{chevron}</span></summary>\
          <div class=\"plugin-config-body\">\
-         <div class=\"settings-field\"><span>服务器上的工具路径</span>\
+         <div class=\"settings-field\"><span>服务器上的工具路径{help_trigger}</span>\
          <div class=\"path-picker\">\
          <input class=\"path-picker-input\" name=\"formatter_path_{command}\" value=\"{value}\" placeholder=\"{placeholder}\" autocomplete=\"off\" spellcheck=\"false\">\
          <label class=\"path-picker-button\" title=\"选择本机可执行文件上传\"><span class=\"path-picker-label\">选择文件</span>\
          <input class=\"path-picker-file\" type=\"file\" name=\"formatter_file_{command}\" aria-label=\"上传 {command} 可执行文件\"></label>\
-         </div></div>\
+         </div></div>{help_panel}\
          <p class=\"settings-path\">填写服务器上的工具路径，或点击“选择文件”上传；上传的文件会保存到全局 <code>tools/</code> 目录并自动填入路径，优先于手动填写。留空时会从系统 PATH 自动查找同名工具；找不到或无法使用时改用内置 Prettier。</p>\
          </div></details>",
         open_attr = open_attr,
@@ -1238,7 +1228,9 @@ fn plugin_path_config_html(
         chevron = icon("chevron"),
         command = escape_html(command),
         value = escape_html(value),
-        placeholder = escape_html(&placeholder)
+        placeholder = escape_html(&placeholder),
+        help_trigger = help_trigger,
+        help_panel = help_panel
     )
 }
 
@@ -1933,17 +1925,21 @@ fn limit_size_field_html(
     let unit = settings_field_value(form, &format!("{field}_unit"), default_unit);
     let selected = |flag: bool| if flag { " selected" } else { "" };
     let mark = limit_field_mark(displays, field);
+    let help_trigger = settings_help::field_trigger(field);
+    let help_panel = settings_help::field_panel(field);
     format!(
-        "<label class=\"settings-field\"><span>{label}{mark}</span>\
+        "<label class=\"settings-field\"><span>{label}{help_trigger}{mark}</span>\
          <input type=\"hidden\" name=\"{field}\" value=\"{raw}\" data-label=\"{label}\">\
          <div class=\"settings-size-field\"><input name=\"{field}_value\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{value}\" aria-label=\"{label}数值\" required>\
-         <select name=\"{field}_unit\" aria-label=\"{label}单位\"><option value=\"B\"{b}>字节</option><option value=\"K\"{k}>KB</option><option value=\"M\"{m}>MB</option><option value=\"G\"{g}>GB</option></select></div></label>",
+         <select name=\"{field}_unit\" aria-label=\"{label}单位\"><option value=\"B\"{b}>字节</option><option value=\"K\"{k}>KB</option><option value=\"M\"{m}>MB</option><option value=\"G\"{g}>GB</option></select></div></label>{help_panel}",
         raw = escape_html(&raw),
         value = escape_html(&value),
         b = selected(unit == "B"),
         k = selected(unit == "K"),
         m = selected(unit == "M"),
         g = selected(unit == "G"),
+        help_trigger = help_trigger,
+        help_panel = help_panel,
     )
 }
 
@@ -1956,9 +1952,13 @@ fn limit_count_field_html(
 ) -> String {
     let value = settings_field_value(form, field, fallback.to_string());
     let mark = limit_field_mark(displays, field);
+    let help_trigger = settings_help::field_trigger(field);
+    let help_panel = settings_help::field_panel(field);
     format!(
-        "<label class=\"settings-field\"><span>{label}{mark}</span><input name=\"{field}\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{value}\" required></label>",
+        "<label class=\"settings-field\"><span>{label}{help_trigger}{mark}</span><input name=\"{field}\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{value}\" required></label>{help_panel}",
         value = escape_html(&value),
+        help_trigger = help_trigger,
+        help_panel = help_panel,
     )
 }
 
@@ -2161,6 +2161,172 @@ fn insert_limit_baselines(
     );
 }
 
+/// Which dialog a failed settings save belongs to when rendered as HTML.
+#[derive(Clone, Copy)]
+enum SaveErrorDialog {
+    Confirm,
+    Profile,
+}
+
+impl SaveErrorDialog {
+    fn name(self) -> &'static str {
+        match self {
+            SaveErrorDialog::Confirm => "confirm",
+            SaveErrorDialog::Profile => "profile",
+        }
+    }
+}
+
+/// Settings saves from the confirmation flow submit asynchronously with
+/// `Accept: application/json`; the same validation branches fall back to a
+/// full settings page (with `data-open*` markers) for plain form posts.
+struct SaveFailure<'a> {
+    state: &'a AppState,
+    runtime: &'a RuntimeSettings,
+    session_ms: u64,
+    form: &'a HashMap<String, String>,
+    json: bool,
+}
+
+impl SaveFailure<'_> {
+    async fn respond(
+        &self,
+        message: &str,
+        dialog: SaveErrorDialog,
+        status: StatusCode,
+    ) -> Response {
+        if self.json {
+            return save_json_error(message, dialog, status);
+        }
+        match dialog {
+            SaveErrorDialog::Confirm => {
+                render_settings_page(
+                    self.state,
+                    self.runtime,
+                    self.session_ms,
+                    None,
+                    Some(self.form),
+                    None,
+                    None,
+                    Some(message),
+                    status,
+                )
+                .await
+            }
+            SaveErrorDialog::Profile => {
+                render_settings_page(
+                    self.state,
+                    self.runtime,
+                    self.session_ms,
+                    None,
+                    Some(self.form),
+                    None,
+                    Some(message),
+                    None,
+                    status,
+                )
+                .await
+            }
+        }
+    }
+}
+
+/// True when the settings form is submitting in place and expects a JSON
+/// outcome instead of a new HTML document.
+fn wants_json_response(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value.split(',').any(|part| {
+                part.split(';')
+                    .next()
+                    .is_some_and(|media| media.trim().eq_ignore_ascii_case("application/json"))
+            })
+        })
+}
+
+fn save_json_error(message: &str, dialog: SaveErrorDialog, status: StatusCode) -> Response {
+    json_response(
+        status,
+        serde_json::json!({
+            "ok": false,
+            "error": message,
+            "field": settings_error_field(message),
+            "dialog": dialog.name(),
+        }),
+    )
+}
+
+/// Early save failures (session/CSRF/origin/multipart) keep the generic error
+/// page for plain posts and answer the in-place flow with the same message.
+async fn settings_save_early_error(
+    state: &AppState,
+    wants_json: bool,
+    status: StatusCode,
+    message: &str,
+) -> Response {
+    if wants_json {
+        return save_json_error(message, SaveErrorDialog::Confirm, status);
+    }
+    error_page(state, status, message, false).await
+}
+
+/// Map a server-side settings error back to the form field that caused it, so
+/// the page can mark, reveal and focus that field from inside the open dialog.
+/// The form owns validation for most values; these mappings cover the checks
+/// that only the server can perform (ports, root, TLS, profile, plugin
+/// revision) and the server-side echoes of client checks.
+fn settings_error_field(message: &str) -> Option<&'static str> {
+    const FIELDS: &[(&str, &str)] = &[
+        ("TLS 证书路径", "tls_cert_path"),
+        ("TLS 私钥路径", "tls_key_path"),
+        ("不要同时选择 TLS", "tls_cert_path"),
+        ("启用 TLS", "tls_cert_path"),
+        ("TLS 配置无效", "tls_cert_path"),
+        ("无法创建 TLS", "tls_cert_path"),
+        ("无法保存 TLS 证书", "tls_cert_path"),
+        ("无法保存 TLS 私钥", "tls_key_path"),
+        ("请填写 profile 名称", "profile_name"),
+        ("profile 名称无效", "profile_name"),
+        ("profile 已存在", "profile_name"),
+        ("安全级别", "security_level"),
+        ("监听地址", "host"),
+        ("端口回退次数", "port_tries"),
+        ("HTML 第二 origin 端口", "html_port"),
+        ("设置页端口", "settings_port"),
+        ("端口必须", "port"),
+        ("无法监听", "port"),
+        ("根目录", "root"),
+        ("--max-preview", "max_preview_value"),
+        ("--export-max-bytes", "export_max_bytes_value"),
+        ("--archive-max-bytes", "archive_max_bytes_value"),
+        (
+            "--archive-max-extracted-bytes",
+            "archive_max_extracted_bytes_value",
+        ),
+        ("--archive-max-entry-bytes", "archive_max_entry_bytes_value"),
+        ("--archive-cache-bytes", "archive_cache_bytes_value"),
+        ("--folder-zip-max-bytes", "folder_zip_max_bytes_value"),
+        ("--format-max-upload-bytes", "format_max_upload_bytes_value"),
+        ("--format-max-output-bytes", "format_max_output_bytes_value"),
+        ("压缩包最多条目数", "archive_max_entries"),
+        ("搜索单批最多扫描文件数", "search_scan_files"),
+        ("搜索单批扫描时间上限", "search_scan_time_ms"),
+        ("搜索结果最多组数", "search_max_groups"),
+        ("搜索结果最多条数", "search_max_hits"),
+        ("搜索单文件最多条数", "search_hits_per_file"),
+        ("格式化并发数", "format_max_concurrency"),
+        ("导出最大页数", "export_max_pages"),
+        ("导出最大深度", "export_max_depth"),
+        ("压缩包最大嵌套深度", "archive_max_depth"),
+    ];
+    FIELDS
+        .iter()
+        .find(|(needle, _)| message.contains(needle))
+        .map(|(_, field)| *field)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn render_settings_page(
     state: &AppState,
@@ -2297,8 +2463,10 @@ async fn render_settings_page(
         (_, _, false) => "当前监听：HTTP。未配置 TLS。".to_string(),
     };
     let tls_clear_label = if tls_configured {
+        let trigger = settings_help::field_trigger("tls_clear");
+        let panel = settings_help::field_panel("tls_clear");
         format!(
-            "<label class=\"settings-check\"><input type=\"checkbox\" name=\"tls_clear\"{}><span>移除 TLS 配置（改回 HTTP）</span></label>",
+            "<label class=\"settings-check\"><input type=\"checkbox\" name=\"tls_clear\"{}><span>移除 TLS 配置（改回 HTTP）{trigger}</span></label>{panel}",
             if tls_clear { " checked" } else { "" }
         )
     } else {
@@ -2374,24 +2542,48 @@ async fn render_settings_page(
             })
             .unwrap_or_default()
     };
-    let mark_host = mark_for("host");
-    let mark_port = mark_for("port");
-    let mark_port_tries = mark_for("port_tries");
-    let mark_html_port = mark_for("html_port");
-    let mark_settings_port = mark_for("settings_port");
-    let mark_root = mark_for("root");
-    let mark_safe = mark_for("safe");
-    let mark_max_preview = mark_for("max_preview");
-    let mark_no_search = mark_for("no_search");
-    let mark_trusted = mark_for("trusted");
-    let mark_security_level = mark_for("security_level");
-    let mark_export_max_bytes = mark_for("export_max_bytes");
-    let mark_export_max_pages = mark_for("export_max_pages");
-    let mark_export_max_depth = mark_for("export_max_depth");
-    let mark_archive_max_depth = mark_for("archive_max_depth");
-    let mark_tls_cert = mark_for("tls_cert");
-    let mark_tls_key = mark_for("tls_key");
-    let mark_verbose = mark_for("verbose");
+    // Each field title carries its `?` trigger right after the text; the
+    // explanation panel follows the control so no-JS inline fallback and the
+    // mobile inline expansion both land directly under the field.
+    let with_help = |key: &str, mark: String| -> String {
+        format!("{}{}", settings_help::field_trigger(key), mark)
+    };
+    let mark_host = with_help("host", mark_for("host"));
+    let mark_port = with_help("port", mark_for("port"));
+    let mark_port_tries = with_help("port_tries", mark_for("port_tries"));
+    let mark_html_port = with_help("html_port", mark_for("html_port"));
+    let mark_settings_port = with_help("settings_port", mark_for("settings_port"));
+    let mark_root = with_help("root", mark_for("root"));
+    let mark_safe = with_help("safe", mark_for("safe"));
+    let mark_max_preview = with_help("max_preview", mark_for("max_preview"));
+    let mark_no_search = with_help("no_search", mark_for("no_search"));
+    let mark_trusted = with_help("trusted", mark_for("trusted"));
+    let mark_security_level = with_help("security_level", mark_for("security_level"));
+    let mark_export_max_bytes = with_help("export_max_bytes", mark_for("export_max_bytes"));
+    let mark_export_max_pages = with_help("export_max_pages", mark_for("export_max_pages"));
+    let mark_export_max_depth = with_help("export_max_depth", mark_for("export_max_depth"));
+    let mark_archive_max_depth = with_help("archive_max_depth", mark_for("archive_max_depth"));
+    let mark_tls_cert = with_help("tls_cert_path", mark_for("tls_cert"));
+    let mark_tls_key = with_help("tls_key_path", mark_for("tls_key"));
+    let mark_verbose = with_help("verbose", mark_for("verbose"));
+    let panel_host = settings_help::field_panel("host");
+    let panel_port = settings_help::field_panel("port");
+    let panel_port_tries = settings_help::field_panel("port_tries");
+    let panel_html_port = settings_help::field_panel("html_port");
+    let panel_settings_port = settings_help::field_panel("settings_port");
+    let panel_root = settings_help::field_panel("root");
+    let panel_safe = settings_help::field_panel("safe");
+    let panel_max_preview = settings_help::field_panel("max_preview");
+    let panel_archive_max_depth = settings_help::field_panel("archive_max_depth");
+    let panel_no_search = settings_help::field_panel("no_search");
+    let panel_trusted = settings_help::field_panel("trusted");
+    let panel_security_level = settings_help::field_panel("security_level");
+    let panel_export_max_bytes = settings_help::field_panel("export_max_bytes");
+    let panel_export_max_pages = settings_help::field_panel("export_max_pages");
+    let panel_export_max_depth = settings_help::field_panel("export_max_depth");
+    let panel_tls_cert = settings_help::field_panel("tls_cert_path");
+    let panel_tls_key = settings_help::field_panel("tls_key_path");
+    let panel_verbose = settings_help::field_panel("verbose");
     let resource_limits_fields = resource_limits_fields_html(form, effective, &override_displays);
     let override_notice = if override_displays.is_empty() {
         String::new()
@@ -2554,8 +2746,14 @@ async fn render_settings_page(
         Some("restart") => "restart",
         _ => "save",
     };
+    let confirm_field_attr = confirm_error
+        .and_then(settings_error_field)
+        .map(|field| format!(" data-confirm-field=\"{field}\""))
+        .unwrap_or_default();
     let confirm_open_attr = if confirm_error.is_some() {
-        format!(" data-open-confirm=\"1\" data-confirm-action=\"{confirm_action}\"")
+        format!(
+            " data-open-confirm=\"1\" data-confirm-action=\"{confirm_action}\"{confirm_field_attr}"
+        )
     } else {
         String::new()
     };
@@ -2572,7 +2770,9 @@ async fn render_settings_page(
          <div class=\"settings-profile-heading\"><h2 class=\"settings-profile-title\" id=\"settings-confirm-title\">确认保存设置</h2>\
          <p class=\"settings-profile-desc\" id=\"settings-confirm-desc\">确认后立即写入 Profile。</p></div></div>\
          <div class=\"settings-confirm-groups\" id=\"settings-confirm-changes-list\"></div>\
+         <div class=\"settings-dialog-error-area\" id=\"settings-confirm-error-area\"{confirm_error_hidden}>\
          <p class=\"settings-profile-error\" id=\"settings-confirm-error\" role=\"alert\"{confirm_error_hidden}>{confirm_error_text}</p>\
+         <button class=\"action settings-dialog-goto\" type=\"button\" id=\"settings-confirm-goto\" hidden>定位到问题字段</button></div>\
          <div class=\"settings-profile-actions\"><button class=\"action\" type=\"button\" id=\"settings-confirm-cancel\">取消</button>\
          <button class=\"action primary\" type=\"button\" id=\"settings-confirm-confirm\">确认保存</button></div>\
          </form></dialog>",
@@ -2592,8 +2792,12 @@ async fn render_settings_page(
             Some("restart") => "restart",
             _ => "save",
         };
+        let dialog_field_attr = dialog_error
+            .and_then(settings_error_field)
+            .map(|field| format!(" data-dialog-field=\"{field}\""))
+            .unwrap_or_default();
         let dialog_open_attr = if dialog_error.is_some() {
-            format!(" data-open=\"1\" data-pending-action=\"{pending_action}\"")
+            format!(" data-open=\"1\" data-pending-action=\"{pending_action}\"{dialog_field_attr}")
         } else {
             String::new()
         };
@@ -2610,7 +2814,9 @@ async fn render_settings_page(
              <p class=\"settings-profile-desc\">当前实例为临时模式，配置仅保存在内存中。设置名称后将创建共享 Profile，用于后续启动与保存。</p></div></div>\
              <label class=\"settings-field settings-profile-field\"><span>profile 名称</span>\
              <input id=\"settings-profile-input\" value=\"{value}\" maxlength=\"64\" placeholder=\"例如 team-a\" autocomplete=\"off\" spellcheck=\"false\"></label>\
+             <div class=\"settings-dialog-error-area\" id=\"settings-profile-error-area\"{dialog_error_hidden}>\
              <p class=\"settings-profile-error\" id=\"settings-profile-error\" role=\"alert\"{dialog_error_hidden}>{dialog_error_text}</p>\
+             <button class=\"action settings-dialog-goto\" type=\"button\" id=\"settings-profile-goto\" hidden>定位到问题字段</button></div>\
              <p class=\"settings-profile-hint\">名称仅支持字母、数字、-、_、.，长度不超过 64；不能以 . 结尾或使用系统保留名，且不得与已有 Profile 重名。</p>\
              <div class=\"settings-profile-actions\"><button class=\"action\" type=\"button\" id=\"settings-profile-cancel\">取消</button>\
              <button class=\"action primary\" type=\"button\" id=\"settings-profile-confirm\">{confirm_label}</button></div>\
@@ -2636,13 +2842,13 @@ async fn render_settings_page(
          <select name=\"host\" required>\
          <option value=\"127.0.0.1\"{host_local}>仅本机（127.0.0.1）</option>\
          <option value=\"0.0.0.0\"{host_all}>对外开放（0.0.0.0，局域网可访问）</option>\
-         {host_custom_option}</select></label>\
-         <label class=\"settings-field\"><span>监听端口{mark_port}</span><input name=\"port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port}\" required></label>\
-         <label class=\"settings-field\"><span>端口回退次数{mark_port_tries}</span><input name=\"port_tries\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port_tries}\" required></label>\
-         <label class=\"settings-field\"><span>HTML 第二 origin 端口{mark_html_port}</span><input name=\"html_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{html_port}\" placeholder=\"留空自动\"></label>\
-         <label class=\"settings-field\"><span>设置页端口{mark_settings_port}</span><input name=\"settings_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{settings_port}\" placeholder=\"留空自动\"></label>\
+         {host_custom_option}</select></label>{panel_host}\
+         <label class=\"settings-field\"><span>监听端口{mark_port}</span><input name=\"port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port}\" required></label>{panel_port}\
+         <label class=\"settings-field\"><span>端口回退次数{mark_port_tries}</span><input name=\"port_tries\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port_tries}\" required></label>{panel_port_tries}\
+         <label class=\"settings-field\"><span>HTML 第二 origin 端口{mark_html_port}</span><input name=\"html_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{html_port}\" placeholder=\"留空自动\"></label>{panel_html_port}\
+         <label class=\"settings-field\"><span>设置页端口{mark_settings_port}</span><input name=\"settings_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{settings_port}\" placeholder=\"留空自动\"></label>{panel_settings_port}\
          <p class=\"settings-path\">端口显示当前实例启动时的实际绑定值（含自动回退/自动分配）；只保存不会改变当前运行，重启后按保存值生效。留空自动的端口保存后仍保持自动。</p>\
-         <label class=\"settings-field\"><span>根目录{mark_root}</span><input name=\"root\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" value=\"{root}\" required></label>\
+         <label class=\"settings-field\"><span>根目录{mark_root}</span><input name=\"root\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" value=\"{root}\" required></label>{panel_root}\
          <p class=\"settings-path\">根目录保存到 Profile，只保存不会切换当前运行根目录，重启后生效。更改根目录后，Trust 与安全级别按新根目录在 trust.toml 中的既有配置解析。</p>\
          </div></details>\
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
@@ -2650,18 +2856,18 @@ async fn render_settings_page(
          <span class=\"settings-summary-desc\">安全模式、预览上限、搜索、Trust 与安全级别</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
-         <label class=\"settings-check\"><input type=\"checkbox\" name=\"safe\"{safe}><span>安全模式（只预览 Markdown、图片与 HTML 源码）{mark_safe}</span></label>\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"safe\"{safe}><span>安全模式（只预览 Markdown、图片与 HTML 源码）{mark_safe}</span></label>{panel_safe}\
          <label class=\"settings-field\"><span>预览上限（max-preview）{mark_max_preview}</span>\
          <input type=\"hidden\" name=\"max_preview\" value=\"{max_preview}\" data-label=\"预览上限（max-preview）\">\
          <div class=\"settings-size-field\"><input name=\"max_preview_value\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{max_preview_value}\" aria-label=\"预览上限数值\" required>\
-         <select name=\"max_preview_unit\" aria-label=\"预览上限单位\"><option value=\"B\"{max_unit_b}>字节</option><option value=\"K\"{max_unit_k}>KB</option><option value=\"M\"{max_unit_m}>MB</option><option value=\"G\"{max_unit_g}>GB</option></select></div></label>\
-         <label class=\"settings-field\"><span>压缩包最大嵌套深度（1–5）{mark_archive_max_depth}</span><input name=\"archive_max_depth\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{archive_max_depth}\" required></label>\
+         <select name=\"max_preview_unit\" aria-label=\"预览上限单位\"><option value=\"B\"{max_unit_b}>字节</option><option value=\"K\"{max_unit_k}>KB</option><option value=\"M\"{max_unit_m}>MB</option><option value=\"G\"{max_unit_g}>GB</option></select></div></label>{panel_max_preview}\
+         <label class=\"settings-field\"><span>压缩包最大嵌套深度（1–5）{mark_archive_max_depth}</span><input name=\"archive_max_depth\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{archive_max_depth}\" required></label>{panel_archive_max_depth}\
          <p class=\"settings-path\">最外层压缩包算第 1 层；默认 2 支持一层嵌套，可按需进入更深层（最多 5 层）。超过上限的压缩包按普通文件提供下载；内层压缩包只在打开时才解压。</p>\
-         <label class=\"settings-check\"><input type=\"checkbox\" name=\"no_search\"{no_search}><span>关闭搜索{mark_no_search}</span></label>\
-         <label class=\"settings-check\"><input type=\"checkbox\" name=\"trusted\"{trusted}><span>信任当前根目录{mark_trusted}</span></label>\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"no_search\"{no_search}><span>关闭搜索{mark_no_search}</span></label>{panel_no_search}\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"trusted\"{trusted}><span>信任当前根目录{mark_trusted}</span></label>{panel_trusted}\
          <label class=\"settings-field\"><span>安全级别（0–3）{mark_security_level}</span><select name=\"security_level\">\
          <option value=\"0\"{sel0}>0 · Strict</option><option value=\"1\"{sel1}>1 · HTTP</option>\
-         <option value=\"2\"{sel2}>2 · Disable</option><option value=\"3\"{sel3}>3 · localhost HTTP</option></select></label>\
+         <option value=\"2\"{sel2}>2 · Disable</option><option value=\"3\"{sel3}>3 · localhost HTTP</option></select></label>{panel_security_level}\
          </div></details>\
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">导出</span>\
@@ -2671,9 +2877,9 @@ async fn render_settings_page(
          <label class=\"settings-field\"><span>导出资源上限{mark_export_max_bytes}</span>\
          <input type=\"hidden\" name=\"export_max_bytes\" value=\"{export_max_bytes}\" data-label=\"导出资源上限\">\
          <div class=\"settings-size-field\"><input name=\"export_max_bytes_value\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{export_max_bytes_value}\" aria-label=\"导出资源上限数值\" required>\
-         <select name=\"export_max_bytes_unit\" aria-label=\"导出资源上限单位\"><option value=\"B\"{export_unit_b}>字节</option><option value=\"K\"{export_unit_k}>KB</option><option value=\"M\"{export_unit_m}>MB</option><option value=\"G\"{export_unit_g}>GB</option></select></div></label>\
-         <label class=\"settings-field\"><span>导出最大页数{mark_export_max_pages}</span><input name=\"export_max_pages\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{export_max_pages}\" required></label>\
-         <label class=\"settings-field\"><span>导出最大深度{mark_export_max_depth}</span><input name=\"export_max_depth\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{export_max_depth}\" required></label>\
+         <select name=\"export_max_bytes_unit\" aria-label=\"导出资源上限单位\"><option value=\"B\"{export_unit_b}>字节</option><option value=\"K\"{export_unit_k}>KB</option><option value=\"M\"{export_unit_m}>MB</option><option value=\"G\"{export_unit_g}>GB</option></select></div></label>{panel_export_max_bytes}\
+         <label class=\"settings-field\"><span>导出最大页数{mark_export_max_pages}</span><input name=\"export_max_pages\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{export_max_pages}\" required></label>{panel_export_max_pages}\
+         <label class=\"settings-field\"><span>导出最大深度{mark_export_max_depth}</span><input name=\"export_max_depth\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{export_max_depth}\" required></label>{panel_export_max_depth}\
          </div></details>\
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">资源限制</span>\
@@ -2690,15 +2896,15 @@ async fn render_settings_page(
          <input class=\"path-picker-input\" name=\"tls_cert_path\" value=\"{tls_cert_path}\" placeholder=\"/path/to/cert.crt\" autocomplete=\"off\" spellcheck=\"false\">\
          <label class=\"path-picker-button\" title=\"选择本机证书文件上传\"><span class=\"path-picker-label\">选择文件</span>\
          <input class=\"path-picker-file\" type=\"file\" name=\"tls_cert_file\" accept=\".crt,.pem,.cer,application/x-pem-file\" aria-label=\"上传 TLS 证书\"></label>\
-         </div></div>\
+         </div></div>{panel_tls_cert}\
          <div class=\"settings-field\"><span>TLS 私钥服务器路径{mark_tls_key}</span><div class=\"path-picker\">\
          <input class=\"path-picker-input\" name=\"tls_key_path\" value=\"{tls_key_path}\" placeholder=\"/path/to/key.key\" autocomplete=\"off\" spellcheck=\"false\">\
          <label class=\"path-picker-button\" title=\"选择本机私钥文件上传\"><span class=\"path-picker-label\">选择文件</span>\
          <input class=\"path-picker-file\" type=\"file\" name=\"tls_key_file\" accept=\".key,.pem,application/x-pem-file\" aria-label=\"上传 TLS 私钥\"></label>\
-         </div></div>\
+         </div></div>{panel_tls_key}\
          <p class=\"settings-path\">可手动填写服务器绝对路径，或点击“选择文件”上传到当前实例配置目录的 <code>tls/</code>；同时提供时上传文件优先。</p>\
          {tls_clear_label}\
-         <label class=\"settings-check\"><input type=\"checkbox\" name=\"verbose\"{verbose}><span>输出请求日志{mark_verbose}</span></label>\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"verbose\"{verbose}><span>输出请求日志{mark_verbose}</span></label>{panel_verbose}\
          </div></details>\
          {plugin_section}\
          <div class=\"settings-actions\">\
@@ -2760,6 +2966,24 @@ async fn render_settings_page(
         mark_tls_cert = mark_tls_cert,
         mark_tls_key = mark_tls_key,
         mark_verbose = mark_verbose,
+        panel_host = panel_host,
+        panel_port = panel_port,
+        panel_port_tries = panel_port_tries,
+        panel_html_port = panel_html_port,
+        panel_settings_port = panel_settings_port,
+        panel_root = panel_root,
+        panel_safe = panel_safe,
+        panel_max_preview = panel_max_preview,
+        panel_archive_max_depth = panel_archive_max_depth,
+        panel_no_search = panel_no_search,
+        panel_trusted = panel_trusted,
+        panel_security_level = panel_security_level,
+        panel_export_max_bytes = panel_export_max_bytes,
+        panel_export_max_pages = panel_export_max_pages,
+        panel_export_max_depth = panel_export_max_depth,
+        panel_tls_cert = panel_tls_cert,
+        panel_tls_key = panel_tls_key,
+        panel_verbose = panel_verbose,
         resource_limits_fields = resource_limits_fields
     );
     let copy_icon = icon("copy");
@@ -3094,18 +3318,19 @@ async fn settings_save(
     if method != Method::POST {
         return settings_method_not_allowed();
     }
+    let wants_json = wants_json_response(&headers);
     let Some(runtime) = state.runtime.clone() else {
         return settings_not_found_response(false);
     };
     let Some((session_token, session_ms)) = settings_session_state(&runtime, &headers) else {
-        return settings_session_ended_page(
-            &state,
-            &format!(
-                "设置会话已过期，本次保存未执行；请重新运行 mirador settings-link {} 生成新链接。",
-                runtime.instance.code
-            ),
-        )
-        .await;
+        let message = format!(
+            "设置会话已过期，本次保存未执行；请重新运行 mirador settings-link {} 生成新链接。",
+            runtime.instance.code
+        );
+        if wants_json {
+            return save_json_error(&message, SaveErrorDialog::Confirm, StatusCode::NOT_FOUND);
+        }
+        return settings_session_ended_page(&state, &message).await;
     };
     let original_link_path = runtime.instance.link_path();
     let _save_guard = runtime.save_lock.lock().await;
@@ -3118,7 +3343,13 @@ async fn settings_save(
             Ok(Some(field)) => field,
             Ok(None) => break,
             Err(_) => {
-                return error_page(&state, StatusCode::BAD_REQUEST, "表单格式不正确", false).await;
+                return settings_save_early_error(
+                    &state,
+                    wants_json,
+                    StatusCode::BAD_REQUEST,
+                    "表单格式不正确",
+                )
+                .await;
             }
         };
         let Some(name) = field.name().map(str::to_string) else {
@@ -3129,17 +3360,22 @@ async fn settings_save(
             let bytes = match field.bytes().await {
                 Ok(bytes) => bytes,
                 Err(_) => {
-                    return error_page(&state, StatusCode::BAD_REQUEST, "无法读取上传文件", false)
-                        .await;
+                    return settings_save_early_error(
+                        &state,
+                        wants_json,
+                        StatusCode::BAD_REQUEST,
+                        "无法读取上传文件",
+                    )
+                    .await;
                 }
             };
             if filename.as_deref().is_some_and(|value| !value.is_empty()) && !bytes.is_empty() {
                 if bytes.len() > 1024 * 1024 {
-                    return error_page(
+                    return settings_save_early_error(
                         &state,
+                        wants_json,
                         StatusCode::PAYLOAD_TOO_LARGE,
                         "TLS 文件不能超过 1 MB",
-                        false,
                     )
                     .await;
                 }
@@ -3151,11 +3387,11 @@ async fn settings_save(
             }
         } else if let Some(command) = name.strip_prefix("formatter_file_") {
             if command.is_empty() || !crate::plugin::is_supported_system_tool(command) {
-                return error_page(
+                return settings_save_early_error(
                     &state,
+                    wants_json,
                     StatusCode::BAD_REQUEST,
                     "不支持的格式化工具上传",
-                    false,
                 )
                 .await;
             }
@@ -3163,21 +3399,27 @@ async fn settings_save(
             let bytes = match field.bytes().await {
                 Ok(bytes) => bytes,
                 Err(_) => {
-                    return error_page(&state, StatusCode::BAD_REQUEST, "无法读取上传文件", false)
-                        .await;
+                    return settings_save_early_error(
+                        &state,
+                        wants_json,
+                        StatusCode::BAD_REQUEST,
+                        "无法读取上传文件",
+                    )
+                    .await;
                 }
             };
             if filename.as_deref().is_some_and(|value| !value.is_empty()) && !bytes.is_empty() {
                 let upload_limit = state.limits.format.max_upload_bytes;
                 if bytes.len() as u64 > upload_limit {
-                    return error_page(
+                    let message = format!(
+                        "可执行文件超过上传上限（{}）",
+                        crate::limits::size_label(upload_limit)
+                    );
+                    return settings_save_early_error(
                         &state,
+                        wants_json,
                         StatusCode::PAYLOAD_TOO_LARGE,
-                        &format!(
-                            "可执行文件超过上传上限（{}）",
-                            crate::limits::size_label(upload_limit)
-                        ),
-                        false,
+                        &message,
                     )
                     .await;
                 }
@@ -3189,19 +3431,24 @@ async fn settings_save(
                     form.insert(name, text);
                 }
                 Err(_) => {
-                    return error_page(&state, StatusCode::BAD_REQUEST, "表单格式不正确", false)
-                        .await;
+                    return settings_save_early_error(
+                        &state,
+                        wants_json,
+                        StatusCode::BAD_REQUEST,
+                        "表单格式不正确",
+                    )
+                    .await;
                 }
             }
         }
     }
     let token = form.get("csrf").map(String::as_str).unwrap_or("");
     if token != runtime.csrf {
-        return error_page(
+        return settings_save_early_error(
             &state,
+            wants_json,
             StatusCode::FORBIDDEN,
             "设置请求已失效，请刷新设置页后重试",
-            false,
         )
         .await;
     }
@@ -3214,9 +3461,22 @@ async fn settings_save(
             .and_then(|value| value.to_str().ok())
             .unwrap_or("");
         if !origin_matches_host(origin, host) {
-            return error_page(&state, StatusCode::FORBIDDEN, "不允许的跨站提交", false).await;
+            return settings_save_early_error(
+                &state,
+                wants_json,
+                StatusCode::FORBIDDEN,
+                "不允许的跨站提交",
+            )
+            .await;
         }
     }
+    let failure = SaveFailure {
+        state: &state,
+        runtime: &runtime,
+        session_ms,
+        form: &form,
+        json: wants_json,
+    };
     let profile_before = runtime.instance.profile_location();
     let has_profile = profile_before.is_some();
     let stored_before = profile_before
@@ -3234,18 +3494,9 @@ async fn settings_save(
     let mut stored = match settings_from_form(&form) {
         Ok(stored) => stored,
         Err(message) => {
-            return render_settings_page(
-                &state,
-                &runtime,
-                session_ms,
-                None,
-                Some(&form),
-                None,
-                None,
-                Some(&message),
-                StatusCode::BAD_REQUEST,
-            )
-            .await;
+            return failure
+                .respond(&message, SaveErrorDialog::Confirm, StatusCode::BAD_REQUEST)
+                .await;
         }
     };
     // An untouched auto port keeps its "auto" meaning even though the form
@@ -3258,18 +3509,9 @@ async fn settings_save(
         has_profile,
     );
     if let Err(message) = validate_listen_preflight(&state, &stored).await {
-        return render_settings_page(
-            &state,
-            &runtime,
-            session_ms,
-            None,
-            Some(&form),
-            None,
-            None,
-            Some(&message),
-            StatusCode::BAD_REQUEST,
-        )
-        .await;
+        return failure
+            .respond(&message, SaveErrorDialog::Confirm, StatusCode::BAD_REQUEST)
+            .await;
     }
     let mut staging_guard = ProfileStagingGuard { path: None };
     let mut new_profile: Option<(instance::InstanceLocation, PathBuf)> = None;
@@ -3281,53 +3523,32 @@ async fn settings_save(
                 .map(|value| value.trim())
                 .unwrap_or("");
             if raw_name.is_empty() {
-                return render_settings_page(
-                    &state,
-                    &runtime,
-                    session_ms,
-                    None,
-                    Some(&form),
-                    None,
-                    Some("请填写 profile 名称"),
-                    None,
-                    StatusCode::BAD_REQUEST,
-                )
-                .await;
+                return failure
+                    .respond(
+                        "请填写 profile 名称",
+                        SaveErrorDialog::Profile,
+                        StatusCode::BAD_REQUEST,
+                    )
+                    .await;
             }
             let final_location =
                 match instance::location_for_new_profile(&runtime.instance.base_dir, raw_name) {
                     Ok(location) => location,
                     Err(error) => {
-                        return render_settings_page(
-                            &state,
-                            &runtime,
-                            session_ms,
-                            None,
-                            Some(&form),
-                            None,
-                            Some(&format!("profile 名称无效：{error}")),
-                            None,
-                            StatusCode::BAD_REQUEST,
-                        )
-                        .await;
+                        let message = format!("profile 名称无效：{error}");
+                        return failure
+                            .respond(&message, SaveErrorDialog::Profile, StatusCode::BAD_REQUEST)
+                            .await;
                     }
                 };
             if final_location.config_dir.exists() {
-                return render_settings_page(
-                    &state,
-                    &runtime,
-                    session_ms,
-                    None,
-                    Some(&form),
-                    None,
-                    Some(&format!(
-                        "profile 已存在：{}，请换一个名称",
-                        final_location.display_name()
-                    )),
-                    None,
-                    StatusCode::CONFLICT,
-                )
-                .await;
+                let message = format!(
+                    "profile 已存在：{}，请换一个名称",
+                    final_location.display_name()
+                );
+                return failure
+                    .respond(&message, SaveErrorDialog::Profile, StatusCode::CONFLICT)
+                    .await;
             }
             let staging = match instance::create_profile_staging(
                 &runtime.instance.base_dir,
@@ -3335,18 +3556,14 @@ async fn settings_save(
             ) {
                 Ok(path) => path,
                 Err(error) => {
-                    return render_settings_page(
-                        &state,
-                        &runtime,
-                        session_ms,
-                        None,
-                        Some(&form),
-                        None,
-                        None,
-                        Some(&format!("创建 profile 暂存目录失败：{error}")),
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                    )
-                    .await;
+                    let message = format!("创建 profile 暂存目录失败：{error}");
+                    return failure
+                        .respond(
+                            &message,
+                            SaveErrorDialog::Confirm,
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                        )
+                        .await;
                 }
             };
             staging_guard.path = Some(staging.clone());
@@ -3362,18 +3579,13 @@ async fn settings_save(
         Some(value) => match value.parse::<u8>() {
             Ok(level) if level <= 3 => level,
             _ => {
-                return render_settings_page(
-                    &state,
-                    &runtime,
-                    session_ms,
-                    None,
-                    Some(&form),
-                    None,
-                    None,
-                    Some("安全级别必须是 0–3 的整数"),
-                    StatusCode::BAD_REQUEST,
-                )
-                .await;
+                return failure
+                    .respond(
+                        "安全级别必须是 0–3 的整数",
+                        SaveErrorDialog::Confirm,
+                        StatusCode::BAD_REQUEST,
+                    )
+                    .await;
             }
         },
         None => runtime.snapshot.lock().unwrap().security_level,
@@ -3386,18 +3598,9 @@ async fn settings_save(
         match formatter_paths_from_form(&form) {
             Ok(paths) => Some(paths),
             Err(message) => {
-                return render_settings_page(
-                    &state,
-                    &runtime,
-                    session_ms,
-                    None,
-                    Some(&form),
-                    None,
-                    None,
-                    Some(&message),
-                    StatusCode::BAD_REQUEST,
-                )
-                .await;
+                return failure
+                    .respond(&message, SaveErrorDialog::Confirm, StatusCode::BAD_REQUEST)
+                    .await;
             }
         }
     } else {
@@ -3448,18 +3651,10 @@ async fn settings_save(
                     } else {
                         StatusCode::INTERNAL_SERVER_ERROR
                     };
-                    return render_settings_page(
-                        &state,
-                        &runtime,
-                        session_ms,
-                        None,
-                        Some(&form),
-                        None,
-                        None,
-                        Some(&format!("保存插件配置失败：{error}")),
-                        status,
-                    )
-                    .await;
+                    let message = format!("保存插件配置失败：{error}");
+                    return failure
+                        .respond(&message, SaveErrorDialog::Confirm, status)
+                        .await;
                 }
             }
         } else {
@@ -3488,18 +3683,9 @@ async fn settings_save(
         }
         Err(message) => {
             drop(prepared_plugins.take());
-            return render_settings_page(
-                &state,
-                &runtime,
-                session_ms,
-                None,
-                Some(&form),
-                None,
-                None,
-                Some(&message),
-                StatusCode::BAD_REQUEST,
-            )
-            .await;
+            return failure
+                .respond(&message, SaveErrorDialog::Confirm, StatusCode::BAD_REQUEST)
+                .await;
         }
     }
     if let Some((final_location, staging)) = &new_profile {
@@ -3519,18 +3705,14 @@ async fn settings_save(
     }
     if let Err(error) = settings::save_stored_to(&save_location.settings_path(), &stored) {
         drop(prepared_plugins.take());
-        return render_settings_page(
-            &state,
-            &runtime,
-            session_ms,
-            None,
-            Some(&form),
-            None,
-            None,
-            Some(&format!("保存设置失败：{error}")),
-            StatusCode::INTERNAL_SERVER_ERROR,
-        )
-        .await;
+        let message = format!("保存设置失败：{error}");
+        return failure
+            .respond(
+                &message,
+                SaveErrorDialog::Confirm,
+                StatusCode::INTERNAL_SERVER_ERROR,
+            )
+            .await;
     }
     if let Err(error) = crate::trust::persist_values(&new_root, trusted, security_level) {
         eprintln!("warning: could not persist trust values: {error}");
@@ -3543,18 +3725,10 @@ async fn settings_save(
         } else {
             StatusCode::INTERNAL_SERVER_ERROR
         };
-        return render_settings_page(
-            &state,
-            &runtime,
-            session_ms,
-            None,
-            Some(&form),
-            None,
-            None,
-            Some(&format!("保存插件配置失败：{error}")),
-            status,
-        )
-        .await;
+        let message = format!("保存插件配置失败：{error}");
+        return failure
+            .respond(&message, SaveErrorDialog::Confirm, status)
+            .await;
     }
     if let Some((final_location, staging)) = new_profile.take() {
         if let Err(error) =
@@ -3562,31 +3736,18 @@ async fn settings_save(
         {
             let message = error.to_string();
             if message.contains("profile 已存在") {
-                return render_settings_page(
-                    &state,
-                    &runtime,
-                    session_ms,
-                    None,
-                    Some(&form),
-                    None,
-                    Some(&message),
-                    None,
-                    StatusCode::CONFLICT,
+                return failure
+                    .respond(&message, SaveErrorDialog::Profile, StatusCode::CONFLICT)
+                    .await;
+            }
+            let message = format!("保存 profile 失败：{message}");
+            return failure
+                .respond(
+                    &message,
+                    SaveErrorDialog::Confirm,
+                    StatusCode::INTERNAL_SERVER_ERROR,
                 )
                 .await;
-            }
-            return render_settings_page(
-                &state,
-                &runtime,
-                session_ms,
-                None,
-                Some(&form),
-                None,
-                None,
-                Some(&format!("保存 profile 失败：{message}")),
-                StatusCode::INTERNAL_SERVER_ERROR,
-            )
-            .await;
         }
         staging_guard.path = None;
         runtime.instance.set_profile_location(final_location);
@@ -3698,6 +3859,16 @@ async fn settings_save(
         {
             session.flash = Some(SettingsFlash::Saved);
         }
+        if wants_json {
+            return json_response(
+                StatusCode::OK,
+                serde_json::json!({
+                    "ok": true,
+                    "action": "save",
+                    "redirect": "/settings?__mirador=settings",
+                }),
+            );
+        }
         return see_other("/settings?__mirador=settings");
     }
     if let Err(error) = instance::request_restart(
@@ -3705,18 +3876,14 @@ async fn settings_save(
         &runtime.instance.code,
         runtime.instance.profile_name().as_deref(),
     ) {
-        return render_settings_page(
-            &state,
-            &runtime,
-            session_ms,
-            None,
-            Some(&form),
-            None,
-            None,
-            Some(&format!("请求重启服务失败：{error}")),
-            StatusCode::INTERNAL_SERVER_ERROR,
-        )
-        .await;
+        let message = format!("请求重启服务失败：{error}");
+        return failure
+            .respond(
+                &message,
+                SaveErrorDialog::Confirm,
+                StatusCode::INTERNAL_SERVER_ERROR,
+            )
+            .await;
     }
     let current_link_path = runtime.instance.link_path();
     if let Err(error) = settings_link::revoke(&original_link_path) {
@@ -3733,5 +3900,15 @@ async fn settings_save(
         std::thread::sleep(Duration::from_millis(250));
         restart.notify_one();
     });
+    if wants_json {
+        return json_response(
+            StatusCode::OK,
+            serde_json::json!({
+                "ok": true,
+                "action": "restart",
+                "redirect": "/settings?__mirador=settings",
+            }),
+        );
+    }
     see_other("/settings?__mirador=settings")
 }

@@ -7,6 +7,7 @@
 import { copyWithFeedback } from '../copy-feedback';
 import { showToast } from '../utils';
 import { enableHelpTips } from '../help-tip';
+import { mountSettingsHelp } from './settings-help';
 
 const SIZE_FIELD_LABELS: Record<string, string> = {
   max_preview: '预览上限',
@@ -29,6 +30,16 @@ const POSITIVE_INTEGER_FIELDS: Record<string, { label: string; max?: number }> =
   search_max_hits: { label: '搜索结果最多条数' },
   search_hits_per_file: { label: '搜索单文件最多条数' },
   format_max_concurrency: { label: '格式化并发数', max: 16 },
+};
+
+type SettingsFieldElement = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+type SaveErrorPayload = {
+  ok?: boolean;
+  error?: string;
+  field?: string | null;
+  dialog?: string;
+  action?: string;
+  redirect?: string;
 };
 
 type NavigationLike = {
@@ -60,6 +71,7 @@ export function mountSettings(): void {
   const page = document.getElementById('settings-page');
   if (!page) return;
   enableHelpTips(page);
+  mountSettingsHelp(page);
   const lockUrl = '/settings/lock?__mirador=settings';
   let keepUnlocked = false;
   let skipLockOnUnload = false;
@@ -102,9 +114,15 @@ export function mountSettings(): void {
   const confirmCancel = document.getElementById('settings-confirm-cancel');
   const confirmConfirm = document.getElementById('settings-confirm-confirm') as HTMLButtonElement | null;
   const confirmError = document.getElementById('settings-confirm-error');
+  const confirmErrorArea = document.getElementById('settings-confirm-error-area');
+  const confirmGoto = document.getElementById('settings-confirm-goto') as HTMLButtonElement | null;
+  const profileErrorArea = document.getElementById('settings-profile-error-area');
+  const profileGoto = document.getElementById('settings-profile-goto') as HTMLButtonElement | null;
   let pendingSubmitter: HTMLButtonElement | null = null;
   let profileConfirmed = false;
-  let changesConfirmed = false;
+  let saving = false;
+  let confirmFieldTarget: SettingsFieldElement | null = null;
+  let profileFieldTarget: SettingsFieldElement | null = null;
 
   type FieldState = { value: string; checked?: boolean };
   const ignoredFieldNames = new Set([
@@ -185,7 +203,9 @@ export function mountSettings(): void {
     const span = label?.querySelector<HTMLElement>('span');
     if (span) {
       const clone = span.cloneNode(true) as HTMLElement;
-      clone.querySelectorAll('.settings-override-mark').forEach((node) => node.remove());
+      clone
+        .querySelectorAll('.settings-override-mark, .field-help-trigger')
+        .forEach((node) => node.remove());
       const text = clone.textContent?.trim();
       if (text) return text;
     }
@@ -536,10 +556,123 @@ export function mountSettings(): void {
     setFieldError(element, sizeBase ? validateSizeField(sizeBase) : validateFieldElement(target));
   });
 
-  function showConfirmError(message: string): void {
+  function fieldElementForName(name: string): SettingsFieldElement | null {
+    if (!name) return null;
+    if (name === 'profile_name') return profileInput;
+    if (!form) return null;
+    const base = name.endsWith('_value') ? name.slice(0, -'_value'.length) : '';
+    let fallback: SettingsFieldElement | null = null;
+    for (const element of Array.from(form.elements)) {
+      if (
+        !(
+          element instanceof HTMLInputElement ||
+          element instanceof HTMLSelectElement ||
+          element instanceof HTMLTextAreaElement
+        )
+      ) {
+        continue;
+      }
+      if (element.name === name) return element;
+      if (base && element.name === base) fallback = element;
+    }
+    return fallback;
+  }
+  function revealFieldGroup(field: SettingsFieldElement): void {
+    let details = field.closest<HTMLDetailsElement>('details');
+    while (details) {
+      details.open = true;
+      details = details.parentElement?.closest<HTMLDetailsElement>('details') ?? null;
+    }
+  }
+  function applyServerFieldError(fieldName: string, message: string): SettingsFieldElement | null {
+    const field = fieldElementForName(fieldName);
+    if (!field || field === profileInput) return field;
+    setFieldError(field, message);
+    revealFieldGroup(field);
+    return field;
+  }
+  function setGotoButton(
+    button: HTMLButtonElement | null,
+    target: SettingsFieldElement | null,
+    message: string,
+  ): void {
+    if (!button) return;
+    const usable = Boolean(message && target && target !== profileInput);
+    button.hidden = !usable;
+    if (!usable || !target) {
+      button.textContent = '';
+      return;
+    }
+    button.textContent = `定位到「${fieldLabel(target)}」`;
+  }
+  function showConfirmError(message: string, field: SettingsFieldElement | null = null): void {
     if (!confirmError) return;
     confirmError.textContent = message;
     confirmError.hidden = !message;
+    confirmFieldTarget = message ? field : null;
+    if (confirmErrorArea) confirmErrorArea.hidden = !message;
+    setGotoButton(confirmGoto, confirmFieldTarget, message);
+  }
+  function showPageError(message: string): void {
+    if (!form || !message) return;
+    let banner = document.getElementById('settings-inline-error');
+    if (!banner) {
+      banner = document.createElement('p');
+      banner.id = 'settings-inline-error';
+      banner.className = 'source-note source-notice settings-error';
+      banner.setAttribute('role', 'alert');
+      form.prepend(banner);
+    }
+    banner.textContent = message;
+    banner.hidden = false;
+    banner.scrollIntoView({ block: 'center' });
+  }
+  function clearPageError(): void {
+    const banner = document.getElementById('settings-inline-error');
+    if (!banner) return;
+    banner.textContent = '';
+    banner.hidden = true;
+  }
+  function handleServerError(payload: SaveErrorPayload): void {
+    const message = (payload.error || '').trim() || '保存设置失败，请检查设置后重试';
+    const field = applyServerFieldError(payload.field || '', message);
+    const fieldForDialog = field === profileInput ? null : field;
+    if (payload.dialog === 'profile' && profileDialog) {
+      if (confirmDialog?.open) confirmDialog.close();
+      showConfirmError('');
+      profileConfirmed = false;
+      if (profileConfirm) {
+        profileConfirm.textContent =
+          pendingSubmitter?.value === 'restart' ? '创建并重启' : '创建并保存';
+      }
+      showProfileError(message, fieldForDialog);
+      if (typeof profileDialog.showModal === 'function') {
+        if (!profileDialog.open) profileDialog.showModal();
+      } else {
+        profileDialog.setAttribute('open', '');
+      }
+      window.setTimeout(() => {
+        profileInput?.focus();
+        if (field === profileInput) profileInput?.select();
+      }, 0);
+      return;
+    }
+    if (profileDialog?.open) {
+      showProfileError(message, fieldForDialog);
+      if (!field || field === profileInput) {
+        profileInput?.focus();
+        if (field === profileInput) profileInput?.select();
+      } else {
+        profileConfirm?.focus();
+      }
+      return;
+    }
+    if (confirmDialog?.open) {
+      showConfirmError(message, fieldForDialog);
+      confirmConfirm?.focus();
+      return;
+    }
+    showPageError(message);
   }
   function appendDisplayValue(container: HTMLElement, value: string): void {
     if (!/[\\/]/.test(value) || value.length < 24) {
@@ -605,6 +738,7 @@ export function mountSettings(): void {
   function openConfirmDialog(submitter: HTMLButtonElement | null, changes: FinalChange[]): void {
     if (!confirmDialog) return;
     pendingSubmitter = submitter;
+    clearPageError();
     showConfirmError('');
     if (confirmConfirm) {
       confirmConfirm.textContent = submitter?.value === 'restart' ? '确认保存并重启' : '确认保存';
@@ -617,23 +751,102 @@ export function mountSettings(): void {
     }
   }
   function closeConfirmDialog(): void {
+    if (saving) return;
     pendingSubmitter = null;
     showConfirmError('');
     if (confirmDialog?.open) confirmDialog.close();
   }
+  function firstInvalidField(): SettingsFieldElement | null {
+    return (
+      validationElements().find((element) => element.getAttribute('aria-invalid') === 'true') ??
+      null
+    );
+  }
   function confirmChanges(): void {
-    if (!form) return;
+    if (!form || saving) return;
     const validationMessage = validateAll();
     if (validationMessage) {
-      if (confirmDialog?.open) showConfirmError(validationMessage);
+      const invalid = firstInvalidField();
+      if (confirmDialog?.open) {
+        showConfirmError(validationMessage, invalid);
+        confirmConfirm?.focus();
+      }
       return;
     }
-    changesConfirmed = true;
-    const submitter = pendingSubmitter;
-    pendingSubmitter = null;
-    if (confirmDialog?.open) confirmDialog.close();
-    if (submitter && form.contains(submitter)) form.requestSubmit(submitter);
-    else form.requestSubmit();
+    void submitSettings('confirm');
+  }
+
+  type SaveOutcome =
+    | { ok: true; redirect: string }
+    | { ok: false; payload: SaveErrorPayload };
+  async function submitSettings(origin: 'confirm' | 'profile'): Promise<void> {
+    if (!form || saving) return;
+    const action = pendingSubmitter?.value === 'restart' ? 'restart' : 'save';
+    const data = new FormData(form);
+    data.set('action', action);
+    saving = true;
+    keepUnlocked = true;
+    clearPageError();
+    const dialog = origin === 'confirm' ? confirmDialog : profileDialog;
+    const button = origin === 'confirm' ? confirmConfirm : profileConfirm;
+    const cancelButton = origin === 'confirm' ? confirmCancel : profileCancel;
+    const gotoButton = origin === 'confirm' ? confirmGoto : profileGoto;
+    dialog?.setAttribute('aria-busy', 'true');
+    if (button) button.disabled = true;
+    if (cancelButton instanceof HTMLButtonElement) cancelButton.disabled = true;
+    if (gotoButton) gotoButton.disabled = true;
+    let outcome: SaveOutcome | null = null;
+    try {
+      const response = await fetch('/settings?__mirador=settings', {
+        method: 'POST',
+        body: data,
+        headers: { accept: 'application/json' },
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      let payload: SaveErrorPayload | null = null;
+      try {
+        payload = (await response.json()) as SaveErrorPayload;
+      } catch {
+        payload = null;
+      }
+      if (response.ok && payload?.ok === true) {
+        const redirect =
+          typeof payload.redirect === 'string' && payload.redirect.startsWith('/')
+            ? payload.redirect
+            : '/settings?__mirador=settings';
+        outcome = { ok: true, redirect };
+      } else if (payload && typeof payload.error === 'string' && payload.error) {
+        outcome = { ok: false, payload };
+      } else {
+        const fallback =
+          response.status === 404
+            ? '设置会话已失效或服务已重启，请重新运行 mirador settings-link 生成新链接后重试。'
+            : `保存设置失败（HTTP ${response.status}），请重试。`;
+        outcome = { ok: false, payload: { ok: false, error: fallback, dialog: 'confirm' } };
+      }
+    } catch {
+      outcome = {
+        ok: false,
+        payload: {
+          ok: false,
+          error: '无法连接设置服务，请检查服务是否仍在运行后重试。',
+          dialog: 'confirm',
+        },
+      };
+    } finally {
+      saving = false;
+      dialog?.removeAttribute('aria-busy');
+      if (button) button.disabled = false;
+      if (cancelButton instanceof HTMLButtonElement) cancelButton.disabled = false;
+      if (gotoButton) gotoButton.disabled = false;
+    }
+    if (!outcome) return;
+    if (outcome.ok) {
+      window.location.assign(outcome.redirect);
+      return;
+    }
+    handleServerError(outcome.payload);
   }
 
   function profileNameError(raw: string): string {
@@ -653,20 +866,25 @@ export function mountSettings(): void {
     return '';
   }
 
-  function showProfileError(message: string): void {
+  function showProfileError(message: string, field: SettingsFieldElement | null = null): void {
     if (!profileError) return;
     profileError.textContent = message;
     profileError.hidden = !message;
+    profileFieldTarget = message ? field : null;
+    if (profileErrorArea) profileErrorArea.hidden = !message;
+    setGotoButton(profileGoto, profileFieldTarget, message);
   }
 
   function closeProfileDialog(): void {
+    if (saving) return;
     pendingSubmitter = null;
+    profileConfirmed = false;
     showProfileError('');
     if (profileDialog?.open) profileDialog.close();
   }
 
   async function confirmProfileDialog(): Promise<void> {
-    if (!profileInput || !form) return;
+    if (!profileInput || !form || saving) return;
     const name = profileInput.value.trim();
     const error = profileNameError(name);
     if (error) {
@@ -676,7 +894,14 @@ export function mountSettings(): void {
     }
     profileInput.value = name;
     showProfileError('');
+    const validationMessage = validateAll();
+    if (validationMessage) {
+      showProfileError(validationMessage, firstInvalidField());
+      profileConfirm?.focus();
+      return;
+    }
     if (profileConfirm) profileConfirm.disabled = true;
+    let available = true;
     try {
       try {
         const response = await fetch(
@@ -693,43 +918,48 @@ export function mountSettings(): void {
             showProfileError(result.error || 'profile 已存在，请换一个名称');
             profileInput.focus();
             profileInput.select();
-            return;
+            available = false;
           }
         }
       } catch {
         // Fall back to the POST validation response when the precheck fails.
       }
-      let hidden = form.querySelector<HTMLInputElement>('input[name="profile_name"]');
-      if (!hidden) {
-        hidden = document.createElement('input');
-        hidden.type = 'hidden';
-        hidden.name = 'profile_name';
-        form.appendChild(hidden);
-      }
-      hidden.value = name;
-      profileConfirmed = true;
-      const submitter = pendingSubmitter;
-      pendingSubmitter = null;
-      if (profileDialog?.open) profileDialog.close();
-      if (submitter && form.contains(submitter)) form.requestSubmit(submitter);
-      else form.requestSubmit();
     } finally {
       if (profileConfirm) profileConfirm.disabled = false;
     }
+    if (!available) return;
+    let hidden = form.querySelector<HTMLInputElement>('input[name="profile_name"]');
+    if (!hidden) {
+      hidden = document.createElement('input');
+      hidden.type = 'hidden';
+      hidden.name = 'profile_name';
+      form.appendChild(hidden);
+    }
+    hidden.value = name;
+    profileConfirmed = true;
+    clearPageError();
+    const submitter = pendingSubmitter;
+    const changes = collectFinalChanges();
+    if (confirmDialog && confirmDialogForm && changes.length > 0) {
+      if (profileDialog?.open) profileDialog.close();
+      openConfirmDialog(submitter, changes);
+      return;
+    }
+    pendingSubmitter = submitter;
+    await submitSettings('profile');
   }
 
   form?.addEventListener('submit', (event) => {
+    event.preventDefault();
     keepUnlocked = true;
+    if (!form || saving) return;
     syncSizeInputs();
-    if (form && validateAll()) {
-      event.preventDefault();
-      return;
-    }
+    if (validateAll()) return;
     const submitter = (event as SubmitEvent).submitter;
     const buttonSubmitter = submitter instanceof HTMLButtonElement ? submitter : null;
     if (profileDialog && profileInput && !profileConfirmed) {
-      event.preventDefault();
       pendingSubmitter = buttonSubmitter;
+      clearPageError();
       const restarting = pendingSubmitter?.value === 'restart';
       if (profileConfirm) profileConfirm.textContent = restarting ? '创建并重启' : '创建并保存';
       showProfileError('');
@@ -744,13 +974,15 @@ export function mountSettings(): void {
       }, 0);
       return;
     }
-    if (confirmDialog && confirmDialogForm && !changesConfirmed) {
+    if (confirmDialog && confirmDialogForm) {
       const changes = collectFinalChanges();
       if (changes.length > 0) {
-        event.preventDefault();
         openConfirmDialog(buttonSubmitter, changes);
+        return;
       }
     }
+    pendingSubmitter = buttonSubmitter;
+    void submitSettings('confirm');
   });
   confirmDialogForm?.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -758,8 +990,21 @@ export function mountSettings(): void {
   });
   confirmCancel?.addEventListener('click', closeConfirmDialog);
   confirmConfirm?.addEventListener('click', confirmChanges);
-  confirmDialog?.addEventListener('cancel', () => {
+  confirmDialog?.addEventListener('cancel', (event) => {
+    if (saving) {
+      event.preventDefault();
+      return;
+    }
     pendingSubmitter = null;
+    showConfirmError('');
+  });
+  confirmGoto?.addEventListener('click', () => {
+    const target = confirmFieldTarget;
+    if (!target) return;
+    showConfirmError('');
+    if (confirmDialog?.open) confirmDialog.close();
+    revealField(target);
+    target.focus();
   });
   profileDialogForm?.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -767,9 +1012,23 @@ export function mountSettings(): void {
   });
   profileCancel?.addEventListener('click', closeProfileDialog);
   profileConfirm?.addEventListener('click', confirmProfileDialog);
-  profileDialog?.addEventListener('cancel', () => {
+  profileDialog?.addEventListener('cancel', (event) => {
+    if (saving) {
+      event.preventDefault();
+      return;
+    }
     pendingSubmitter = null;
+    profileConfirmed = false;
     showProfileError('');
+  });
+  profileGoto?.addEventListener('click', () => {
+    const target = profileFieldTarget;
+    if (!target) return;
+    showProfileError('');
+    profileConfirmed = false;
+    if (profileDialog?.open) profileDialog.close();
+    revealField(target);
+    target.focus();
   });
   profileInput?.addEventListener('input', () => showProfileError(''));
   if (profileDialog?.dataset.open === '1') {
@@ -777,6 +1036,12 @@ export function mountSettings(): void {
     pendingSubmitter =
       form?.querySelector<HTMLButtonElement>(`button[type="submit"][value="${action}"]`) ?? null;
     if (profileConfirm) profileConfirm.textContent = action === 'restart' ? '创建并重启' : '创建并保存';
+    const initialField = profileDialog.dataset.dialogField || '';
+    const initialMessage = profileError && !profileError.hidden ? profileError.textContent || '' : '';
+    if (initialMessage) {
+      const field = applyServerFieldError(initialField, initialMessage);
+      showProfileError(initialMessage, field === profileInput ? null : field);
+    }
     if (typeof profileDialog.showModal === 'function') {
       if (!profileDialog.open) profileDialog.showModal();
     } else {
@@ -792,6 +1057,12 @@ export function mountSettings(): void {
     pendingSubmitter =
       form?.querySelector<HTMLButtonElement>(`button[type="submit"][value="${action}"]`) ?? null;
     if (confirmConfirm) confirmConfirm.textContent = action === 'restart' ? '确认保存并重启' : '确认保存';
+    const initialField = confirmDialog.dataset.confirmField || '';
+    const initialMessage = confirmError && !confirmError.hidden ? confirmError.textContent || '' : '';
+    if (initialMessage) {
+      const field = applyServerFieldError(initialField, initialMessage);
+      showConfirmError(initialMessage, field === profileInput ? null : field);
+    }
     renderConfirmChanges(collectFinalChanges());
     if (typeof confirmDialog.showModal === 'function') {
       if (!confirmDialog.open) confirmDialog.showModal();

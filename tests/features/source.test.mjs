@@ -1,7 +1,25 @@
 import { FIXTURES, startServer, launchBrowser, withTempRoot, fetchText } from './harness.mjs';
 import { join } from 'node:path';
-import { readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { preservesContent } from '../../web/src/format/content.ts';
+
+/** Delay the format worker's reply so the 180ms anti-flash overlay is visible. */
+async function delayFormatWorker(page, delayMs = 600) {
+  await page.evaluate(`(() => {
+    const RealWorker = window.Worker;
+    window.__realWorker = RealWorker;
+    window.Worker = class {
+      constructor(url, options) {
+        this.inner = new RealWorker(url, options);
+        this.inner.onmessage = (event) => window.setTimeout(() => { if (this.onmessage) this.onmessage(event); }, ${delayMs});
+        this.inner.onerror = (event) => { if (this.onerror) this.onerror(event); };
+      }
+      postMessage(message) { this.inner.postMessage(message); }
+      terminate() { this.inner.terminate(); }
+    };
+  })()`);
+}
 
 // 测试侧独立的 token 视图：注释/字面量原文逐字保留，其余非空白字符序列一致。
 // 它与实现共用同一套断言口径，但自行扫描，避免只依赖生产校验自证。
@@ -120,6 +138,9 @@ export default async function run(check) {
   const browser = await launchBrowser();
   try {
     const page = await browser.openPage();
+    // 显式声明无减弱动效：部分 macOS runner 的系统设置会让 headless Chrome 默认报告 reduce，
+    // 导致场景动画名断言失败（产品应正确显示静态代表帧）。
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await page.goto(`${server.url}/demo.rs`);
     check.eq('source title in topbar', await page.evaluate(`document.querySelector('.topbar-title h1')?.textContent`), 'demo.rs');
     check.eq('line anchor present', await page.evaluate(`document.getElementById('L3') !== null`), true);
@@ -161,19 +182,8 @@ export default async function run(check) {
     check.eq('format toggle restores original line anchors', await page.evaluate(`document.getElementById('L1')?.closest('.source-format-view') === null && document.querySelectorAll('.source-wrap[hidden]').length === 0`), true);
 
     await page.goto(`${server.url}/format.json`);
-    await page.evaluate(`(() => {
-      const RealWorker = window.Worker;
-      window.__realWorker = RealWorker;
-      window.Worker = class {
-        constructor(url, options) {
-          this.inner = new RealWorker(url, options);
-          this.inner.onmessage = (event) => window.setTimeout(() => { if (this.onmessage) this.onmessage(event); }, 600);
-          this.inner.onerror = (event) => { if (this.onerror) this.onerror(event); };
-        }
-        postMessage(message) { this.inner.postMessage(message); }
-        terminate() { this.inner.terminate(); }
-      };
-    })()`);
+    await page.setViewport(1440, 900);
+    await delayFormatWorker(page, 600);
     await page.evaluate(`document.getElementById('format-toggle').click()`);
     check.eq('slow format hides overlay before threshold', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
     check.eq('slow format shows unified loading card after delay', await page.waitFor(`(() => {
@@ -181,8 +191,16 @@ export default async function run(check) {
       const card = overlay?.querySelector('.loading-card');
       return !!overlay && !!card && card.getAttribute('role') === 'status' &&
         card.getAttribute('aria-live') === 'polite' &&
-        card.textContent.includes('正在格式化') && !!card.querySelector('.loading-spinner');
+        card.textContent.includes('正在格式化') &&
+        card.querySelector('.loading-stage[data-scene="format"] .scene') !== null;
     })()`, 1500), true);
+    check.eq('slow format uses the format scene animation', await page.evaluate(`(() => {
+      const scene = document.querySelector('.loading-stage[data-scene="format"] .scene');
+      if (!scene) return false;
+      const names = Array.from(scene.querySelectorAll('*')).map((el) => getComputedStyle(el).animationName);
+      return names.includes('fm-l2') && names.includes('fm-check');
+    })()`), true);
+    check.eq('format loading card shows no explanatory detail line', await page.evaluate(`document.querySelector('.loading-detail')?.hidden === true`), true);
     await new Promise((r) => setTimeout(r, 60));
     const overlayMetrics = await page.evaluate(`(() => {
       const overlayEl = document.querySelector('.loading-overlay');
@@ -220,6 +238,24 @@ export default async function run(check) {
     );
     check.eq('format loading overlay has no opaque block over the code area', await page.evaluate(`document.querySelector('.source-skeleton, .source-loading-overlay') === null`), true);
     check.eq('slow format completes and removes overlay', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('\\n  "name"') && document.querySelector('.loading-overlay') === null`, 5000), true);
+    // prefers-reduced-motion drops the keyframes but keeps the static
+    // representative frame (aligned lines + visible check mark).
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await page.goto(`${server.url}/format.json`);
+    await delayFormatWorker(page, 600);
+    await page.evaluate(`document.getElementById('format-toggle').click()`);
+    check.eq('reduced-motion format keeps the static format scene frame', await page.waitFor(`(() => {
+      const scene = document.querySelector('.loading-stage[data-scene="format"] .scene');
+      if (!scene) return false;
+      const parts = Array.from(scene.querySelectorAll('*'));
+      const animations = parts.map((el) => getComputedStyle(el).animationName).filter((name) => name !== 'none');
+      const check = scene.querySelector('.fm-check');
+      const line = scene.querySelector('.fm-2 rect');
+      return animations.length === 0 && !!check && getComputedStyle(check).opacity === '1' &&
+        !!line && getComputedStyle(line).opacity === '0.82';
+    })()`, 1500), true);
+    check.eq('reduced-motion format completes and removes overlay', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('\\n  "name"') && document.querySelector('.loading-overlay') === null`, 5000), true);
+    await page.send('Emulation.setEmulatedMedia', { features: [] });
     const expectedLines = {
       'data.json': 10,
       'script.js': 8,
@@ -276,8 +312,8 @@ export default async function run(check) {
       ['/format/styles.less', 'styles.less'],
       ['/format/page.html?raw=1', 'page.html'],
       ['/format/legacy.htm?raw=1', 'legacy.htm'],
-      ['/format/page.xhtml', 'page.xhtml'],
-      ['/format/page.xht', 'page.xht'],
+      ['/format/page.xhtml?raw=1', 'page.xhtml'],
+      ['/format/page.xht?raw=1', 'page.xht'],
       ['/format/notes.md?raw=1', 'notes.md'],
       ['/format/guide.markdown?raw=1', 'guide.markdown'],
       ['/format/config.yaml', 'config.yaml'],
@@ -420,10 +456,12 @@ export default async function run(check) {
         })()`), true);
       }
     }
-    for (const [fixturePath, label, expectedClass, noteNeedle] of [
-      ['/format/legacy.dtd', 'DTD', 'language-xml', 'DTD 无内置格式化器'],
-      ['/format/script.bat', 'BAT', 'language-dos', 'BAT/CMD 无内置格式化器'],
-      ['/format/helper.cmd', 'BAT', 'language-dos', 'BAT/CMD 无内置格式化器'],
+    // #221: no available formatter => neither the format action nor any
+    // "missing formatter / install shfmt" notice. The feature area stays clean.
+    for (const [fixturePath, label, expectedClass] of [
+      ['/format/legacy.dtd', 'DTD', 'language-xml'],
+      ['/format/script.bat', 'BAT', 'language-dos'],
+      ['/format/helper.cmd', 'BAT', 'language-dos'],
     ]) {
       await page.goto(`${server.url}${fixturePath}`);
       await page.waitFor(`document.querySelectorAll('code.hljs span').length > 0`, 4000);
@@ -431,17 +469,20 @@ export default async function run(check) {
         label: document.querySelector('.source-kind')?.textContent || '',
         highlight: document.querySelector('.source-wrap code')?.className || '',
         hasFormatButton: document.getElementById('format-toggle') !== null,
-        note: document.querySelector('.source-format-note')?.textContent || '',
-        noteMarked: document.querySelector('.source-format-note')?.dataset.formatUnsupported === '1',
+        hasFormatAttrs: document.querySelector('.source-wrap')?.hasAttribute('data-format-provider') || false,
+        noteCount: document.querySelectorAll('.source-format-note, [data-format-unsupported], .source-note').length,
+        pageText: document.body.innerText,
         highlighted: document.querySelectorAll('code.hljs span').length > 0,
       }))()`);
       check.eq(`${label} label for ${fixturePath}`, unsupported.label, label);
       check.includes(`${label} highlight class for ${fixturePath}`, unsupported.highlight, expectedClass);
       check.eq(`${label} source highlights for ${fixturePath}`, unsupported.highlighted, true);
       check.eq(`${label} hides format button for ${fixturePath}`, unsupported.hasFormatButton, false);
-      check.includes(`${label} explains missing formatter for ${fixturePath}`, unsupported.note, noteNeedle);
-      check.eq(`${label} marks formatter note for ${fixturePath}`, unsupported.noteMarked, true);
-      check.includes(`${label} points at plugin directory for ${fixturePath}`, unsupported.note, '插件目录清单');
+      check.eq(`${label} exposes no format provider attrs for ${fixturePath}`, unsupported.hasFormatAttrs, false);
+      check.eq(`${label} renders no formatter notice for ${fixturePath}`, unsupported.noteCount, 0);
+      check.excludes(`${label} page copy does not mention a missing builtin formatter for ${fixturePath}`, unsupported.pageText, '无内置格式化器');
+      check.excludes(`${label} page copy does not tell users to install shfmt for ${fixturePath}`, unsupported.pageText, 'shfmt');
+      check.excludes(`${label} page copy does not point at the plugin directory for ${fixturePath}`, unsupported.pageText, '插件目录清单');
     }
     await page.goto(`${server.url}/minimap-long.rs`);
     const codeLeftBefore = await page.evaluate(`document.querySelector('.source-wrap .code code')?.getBoundingClientRect().left || 0`);
@@ -527,14 +568,74 @@ export default async function run(check) {
   }
   const noTools = await startServer({ root: join(FIXTURES, 'source/root'), env: { PATH: '' }, noSettings: true });
   try {
-    const shellPage = await fetchText(`${noTools.url}/format/deploy.sh`);
-    check.includes('shell source label', shellPage.text, '>Shell<');
-    check.includes('shell source explains missing formatter', shellPage.text, 'Shell 无内置格式化器');
-    check.includes('shell source points at shfmt', shellPage.text, 'shfmt');
-    check.includes('shell source points at settings path', shellPage.text, '插件与能力');
-    check.excludes('shell source hides format button without shfmt', shellPage.text, 'format-toggle');
+    // #221: shell/DTD/BAT/CMD without any tool: button hidden, no page notice,
+    // while the regular source actions remain intact.
+    for (const [fixturePath, label] of [
+      ['/format/deploy.sh', 'Shell'],
+      ['/format/legacy.dtd', 'DTD'],
+      ['/format/script.bat', 'BAT'],
+      ['/format/helper.cmd', 'BAT'],
+    ]) {
+      const sourcePage = await fetchText(`${noTools.url}${fixturePath}`);
+      check.includes(`${label} source label without tools (${fixturePath})`, sourcePage.text, `>${label}<`);
+      check.excludes(`${label} hides format button without a formatter (${fixturePath})`, sourcePage.text, 'format-toggle');
+      check.excludes(`${label} exposes no format provider attrs without a formatter (${fixturePath})`, sourcePage.text, 'data-format-provider');
+      check.excludes(`${label} renders no formatter note without a formatter (${fixturePath})`, sourcePage.text, 'source-format-note');
+      check.excludes(`${label} renders no formatter marker without a formatter (${fixturePath})`, sourcePage.text, 'data-format-unsupported');
+      check.excludes(`${label} never tells users to install shfmt (${fixturePath})`, sourcePage.text, 'shfmt');
+      check.excludes(`${label} never says a builtin formatter is missing (${fixturePath})`, sourcePage.text, '无内置格式化器');
+      check.excludes(`${label} never points at the plugin directory (${fixturePath})`, sourcePage.text, '插件目录清单');
+      check.includes(`${label} keeps the copy action without a formatter (${fixturePath})`, sourcePage.text, 'copy-file');
+      check.includes(`${label} keeps the find action without a formatter (${fixturePath})`, sourcePage.text, 'find-open');
+    }
   } finally {
     await noTools.stop();
+  }
+  // #221: a matched tool still exposes the format action; `--safe` excludes
+  // system providers (falling back to builtin Prettier) and never shows a note.
+  const toolBin = await mkdtemp(join(tmpdir(), 'mirador-source-tools-'));
+  await writeFile(join(toolBin, 'shfmt'), '#!/bin/sh\n/bin/cat\n');
+  await chmod(join(toolBin, 'shfmt'), 0o755);
+  await writeFile(join(toolBin, 'biome'), "#!/bin/sh\nprintf '    '\n/bin/cat\n");
+  await chmod(join(toolBin, 'biome'), 0o755);
+  const toolServer = await startServer({ root: join(FIXTURES, 'source/root'), env: { PATH: toolBin }, noSettings: true });
+  try {
+    const shellPage = await fetchText(`${toolServer.url}/format/deploy.sh`);
+    check.includes('shfmt presence exposes the shell formatter provider', shellPage.text, 'data-format-provider="system-shfmt"');
+    check.includes('shfmt presence shows the format action', shellPage.text, 'format-toggle');
+    check.excludes('shfmt presence adds no missing-formatter note', shellPage.text, 'source-format-note');
+    const jsonPage = await fetchText(`${toolServer.url}/format/data.json`);
+    check.includes('system tool outranks builtin prettier when present', jsonPage.text, 'data-format-provider="system-biome-json"');
+    const notesPage = await fetchText(`${toolServer.url}/format/notes.md?raw=1`);
+    check.includes('system tool outranks builtin prettier for markdown', notesPage.text, 'data-format-provider="system-biome"');
+  } finally {
+    await toolServer.stop();
+  }
+  const safeServer = await startServer({ root: join(FIXTURES, 'source/root'), env: { PATH: toolBin }, extraArgs: ['--safe'], noSettings: true });
+  try {
+    // `--safe` 只放行 md/markdown/html/htm/图片；Shell/JSON 等文本在入口即 404。
+    const safeShell = await fetchText(`${safeServer.url}/format/deploy.sh`);
+    check.eq('safe mode keeps non-whitelisted shell text hidden', safeShell.status, 404);
+    check.excludes('safe mode 404 page shows no missing-formatter note', safeShell.text, '无内置格式化器');
+    check.excludes('safe mode 404 page shows no formatter install hint', safeShell.text, 'shfmt');
+    const safeNotes = await fetchText(`${safeServer.url}/format/notes.md?raw=1`);
+    check.includes('safe markdown source stays a rendered source page', safeNotes.text, 'source-wrap');
+    check.includes('safe mode falls back from system tool to builtin prettier', safeNotes.text, 'data-format-provider="prettier-markdown"');
+    check.includes('safe mode keeps the builtin prettier button', safeNotes.text, 'format-toggle');
+    check.excludes('safe mode shows no missing-formatter note for markdown', safeNotes.text, 'source-format-note');
+    check.excludes('safe mode shows no missing-formatter copy for markdown', safeNotes.text, '无内置格式化器');
+    const safeHtml = await fetchText(`${safeServer.url}/format/page.html?raw=1`);
+    check.includes('safe html source keeps its builtin prettier provider', safeHtml.text, 'data-format-provider="prettier-html"');
+    const safeFormat = await fetch(`${safeServer.url}/_format?__mirador=format`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: 'system-shfmt', filename: 'deploy.sh', content: 'echo hi' }),
+    });
+    check.eq('safe mode rejects server-side formatter execution', safeFormat.status, 403);
+    await safeFormat.body?.cancel?.();
+  } finally {
+    await safeServer.stop();
+    await rm(toolBin, { recursive: true, force: true });
   }
   const temp = await withTempRoot('source', async (root) => {
     const lines = Array.from({ length: 8000 }, (_, i) => `line ${i + 1} the quick brown fox jumps over the lazy dog`);

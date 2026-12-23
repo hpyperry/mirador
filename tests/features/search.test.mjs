@@ -7,6 +7,9 @@ export default async function run(check) {
   const browser = await launchBrowser();
   try {
     const page = await browser.openPage();
+    // 显式声明无减弱动效：部分 macOS runner 的系统设置会让 headless Chrome 默认报告 reduce，
+    // 导致场景动画名断言失败（产品应正确显示静态代表帧）。
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await page.goto(`${server.url}/search?__mirador=search&q=needle`);
     const html = await page.html();
     check.includes('results grouped by file', html, 'class="result-group"');
@@ -144,7 +147,7 @@ export default async function run(check) {
     const searchShow = shows[0] || null;
     const searchSettled = (searchShow && searchShow.settled) || searchShow;
     const searchDelay = searchShow && searchLog.clickAt ? searchShow.t - searchLog.clickAt : 0;
-    check.eq('search submit shows the unified loading card with 正在搜索', Boolean(searchShow && searchShow.text.includes('正在搜索') && searchShow.role === 'status' && searchShow.live === 'polite' && searchShow.spinner), true);
+    check.eq('search submit shows the unified loading card with 正在搜索 and the search scene', Boolean(searchShow && searchShow.text.includes('正在搜索') && searchShow.role === 'status' && searchShow.live === 'polite' && searchShow.stage && searchShow.scene === 'search' && searchShow.sceneAnimations.includes('se-lens')), true, JSON.stringify(searchShow && { scene: searchShow.scene, animations: searchShow.sceneAnimations }));
     check('search submit loading card appears after the anti-flash delay', searchDelay >= 150 && searchDelay <= 700, `delay=${searchDelay}ms`);
     check.eq('search submit loading card is compact and centered', Boolean(searchSettled && searchSettled.position === 'fixed' && searchSettled.full && searchSettled.overlayOpacity === '1' && searchSettled.card && searchSettled.card.width < Math.min(searchSettled.viewport.width * 0.45, 420) && searchSettled.card.height < 140 && Math.abs((searchSettled.card.left + searchSettled.card.width / 2) - searchSettled.viewport.width / 2) <= 2 && Math.abs((searchSettled.card.top + searchSettled.card.height / 2) - searchSettled.viewport.height / 2) <= 2), true, JSON.stringify(searchSettled));
     check.eq('search result page has no leftover loading overlay', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
@@ -162,7 +165,7 @@ export default async function run(check) {
     await setNetworkLatency(page, 0);
     searchLog = await readLoadingEvents(page);
     shows = searchLog.events.filter((event) => event.type === 'show');
-    check.eq('search page form submit shows the 正在搜索 loading card', Boolean(shows[0] && shows[0].text.includes('正在搜索')), true);
+    check.eq('search page form submit shows the 正在搜索 loading card', Boolean(shows[0] && shows[0].text.includes('正在搜索') && shows[0].scene === 'search'), true);
     check.eq('search page form submit removes the loading card', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
     await page.close();
   } finally {
@@ -305,6 +308,32 @@ export default async function run(check) {
     })`);
     check.eq('no-js cursor page reports only shown counts', noJsNext.more === false && noJsNext.exact === '0' && noJsNext.meta.join('|') === '已显示 5 个文件|已显示 10 条结果', true);
     await noJs.close();
+
+    // #218: 搜索关闭时的统一 404 错误页同样保留首页入口与「返回上一页」，
+    // 且「返回上一页」优先 history.back() 回到之前的页面。
+    const noSearch = await startServer({ root: join(FIXTURES, 'search/root'), extraArgs: ['--no-search'] });
+    try {
+      const blocked = await fetchText(`${noSearch.url}/search?__mirador=search&q=needle`);
+      check.eq('no-search route returns the shared 404 error page', blocked.status === 404 && blocked.text.includes('data-error-page="1"'), true);
+      const errPage = await batchBrowser.openPage();
+      try {
+        await errPage.goto(`${noSearch.url}/needle-folder/`);
+        check.eq('no-search directory still opens before hitting the blocked route', await errPage.waitFor(`location.pathname === '/needle-folder/' && document.readyState === 'complete'`, 5000), true);
+        await errPage.evaluate(`location.assign('/search?__mirador=search&q=needle')`);
+        await errPage.waitFor(`location.pathname === '/search' && document.readyState === 'complete'`, 5000);
+        const state = await errPage.evaluate(`(() => {
+          const actions = Array.from(document.querySelectorAll('.empty-state[data-error-page="1"] .action'));
+          return { title: document.querySelector('.empty-state[data-error-page="1"] h1')?.textContent, labels: actions.map((a) => a.textContent.trim()), hrefs: actions.map((a) => a.getAttribute('href')), back: actions[0]?.hasAttribute('data-history-back') || false, noSearchForm: document.querySelector('.search-page-form') === null };
+        })()`);
+        check.eq('no-search error page offers 返回上一页 and keeps 返回首页', state.title === '页面不存在' && state.labels.join('|') === '返回上一页|返回首页' && state.hrefs.join('|') === '/|/' && state.back && state.noSearchForm, true, JSON.stringify(state));
+        await errPage.evaluate(`document.querySelector('[data-history-back]').click()`);
+        check.eq('no-search error page 返回上一页 returns to the previous directory', await errPage.waitFor(`location.pathname === '/needle-folder/' && document.readyState === 'complete'`, 5000), true);
+      } finally {
+        await errPage.close();
+      }
+    } finally {
+      await noSearch.stop();
+    }
   } finally {
     await batchBrowser.close();
     await batchServer.stop();

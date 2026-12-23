@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>空目录空态 · mirador 4.2.0 原型</title>
+  <link rel="stylesheet" href="assets/tokens.css">
+  <link rel="stylesheet" href="assets/base.css">
+  <link rel="stylesheet" href="assets/empty.css">
+  <script src="assets/proto.js"></script>
+</head>
+<body>
+  <div class="app empty-app">
+    <header class="topbar">
+      <div class="topbar-start">
+        <a class="icon-btn" href="index.html" aria-label="mirador 首页"><span class="icon" data-icon="home" aria-hidden="true"></span></a>
+        <button class="icon-btn" type="button" aria-label="打开导航"><span class="icon" data-icon="menu" aria-hidden="true"></span></button>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" type="button" aria-label="搜索"><span class="icon" data-icon="search" aria-hidden="true"></span></button>
+        <button class="icon-btn" type="button" aria-label="外观"><span class="icon" data-icon="palette" aria-hidden="true"></span></button>
+        <button class="icon-btn" type="button" aria-label="实例信息"><span class="icon" data-icon="info" aria-hidden="true"></span></button>
+      </div>
+    </header>
+
+    <nav class="gap-crumb" aria-label="面包屑">
+      <ol class="crumbs" id="crumbs"></ol>
+    </nav>
+
+    <main class="content-card" id="emptyCard">
+      <div class="empty-state" id="emptyState" aria-live="polite"></div>
+    </main>
+  </div>
+
+  <div class="review-bar" role="group" aria-label="原型审阅控制">
+    <a class="review-link" href="index.html">← 总览</a>
+    <span class="review-sep" aria-hidden="true"></span>
+    <span class="review-label">方向</span>
+    <button type="button" data-dir="A" aria-pressed="true">A 安静留白 · 推荐</button>
+    <button type="button" data-dir="B" aria-pressed="false">B 目录名片</button>
+    <span class="review-sep" aria-hidden="true"></span>
+    <span class="review-label">状态</span>
+    <select id="stateSelect" aria-label="切换空目录场景"></select>
+    <span class="review-sep" aria-hidden="true"></span>
+    <button type="button" id="themeToggle">深色</button>
+  </div>
+
+  <div class="proto-toast" id="protoToast" role="status" aria-live="polite" hidden></div>
+  <noscript>
+    <p style="padding:16px">这个原型页需要 JavaScript 来切换空态方向与状态；设计说明见 README.md。</p>
+  </noscript>
+
+  <script>
+  (function () {
+    'use strict';
+    var STATES = {
+      deep: {
+        label: '深层空文件夹（真实空）',
+        crumbs: [['资料库', '/'], ['项目', '/项目/'], ['2025 旧稿', null]],
+        kind: 'empty', root: false, filtered: 0,
+        badge: null,
+        title: '这里还是空的',
+        desc: '文件夹里还没有文件或子目录。返回上一级，或回到首页看看别处。',
+        actions: ['parent', 'home'],
+        note: null,
+        facts: [
+          ['状态', '空文件夹'],
+          ['位置', '资料库 / 项目 / 2025 旧稿'],
+          ['下一步', '返回上一级，或回到首页']
+        ]
+      },
+      shallow: {
+        label: '浅层空文件夹（只有返回上一级）',
+        crumbs: [['资料库', '/'], ['草稿', null]],
+        kind: 'empty', root: false, filtered: 0,
+        badge: null,
+        title: '这里还是空的',
+        desc: '文件夹里还没有文件或子目录。回到上一级，换一个文件夹看看。',
+        actions: ['parent'],
+        note: null,
+        facts: [
+          ['状态', '空文件夹'],
+          ['位置', '资料库 / 草稿'],
+          ['下一步', '返回上一级']
+        ]
+      },
+      root: {
+        label: '根目录为空（不渲染自链）',
+        crumbs: [['资料库', null]],
+        kind: 'empty', root: true, filtered: 0,
+        badge: null,
+        title: '根目录还是空的',
+        desc: '把文件或文件夹放进根目录后刷新页面，就能在这里看到它们。',
+        actions: [],
+        note: null,
+        facts: [
+          ['状态', '空文件夹'],
+          ['位置', '资料库（根目录）'],
+          ['下一步', '放好文件后刷新页面']
+        ]
+      },
+      filtered: {
+        label: '过滤后为空（隐藏/跳过目录）',
+        crumbs: [['资料库', '/'], ['素材', '/素材/'], ['隐藏内容', null]],
+        kind: 'filtered', root: false, filtered: 3,
+        badge: { icon: 'info', text: '已隐藏 3 项', safe: false },
+        title: '这里的内容没有显示',
+        desc: '目录里有 3 项被过滤掉了：以 . 开头的隐藏目录，以及 node_modules 这类被跳过的目录不会出现在列表里。',
+        actions: ['parent', 'home'],
+        note: null,
+        facts: [
+          ['已隐藏', '3 项'],
+          ['位置', '资料库 / 素材 / 隐藏内容'],
+          ['过滤规则', '隐藏目录（. 开头）与跳过目录']
+        ]
+      },
+      safe: {
+        label: '安全模式过滤后为空',
+        crumbs: [['资料库', '/'], ['运维', '/运维/'], ['部署包', null]],
+        kind: 'filtered', root: false, filtered: 2,
+        badge: { icon: 'lock', text: '安全模式 · 已隐藏 2 项', safe: true },
+        title: '安全模式隐藏了这里的内容',
+        desc: '当前只显示 Markdown、图片和 HTML 源码。这个目录里的 2 个文件不在可显示范围内。',
+        actions: ['parent', 'home'],
+        note: '需要查看全部文件时，请用非安全模式重新启动 mirador。',
+        facts: [
+          ['已隐藏', '2 个文件'],
+          ['位置', '资料库 / 运维 / 部署包'],
+          ['显示范围', 'Markdown、图片、HTML 源码']
+        ]
+      }
+    };
+    var ORDER = ['deep', 'shallow', 'root', 'filtered', 'safe'];
+    var dir = Proto.get('dir', 'A') === 'B' ? 'B' : 'A';
+    var state = STATES[Proto.get('state', 'deep')] ? Proto.get('state', 'deep') : 'deep';
+
+    var crumbsEl = document.getElementById('crumbs');
+    var stateEl = document.getElementById('emptyState');
+    var stateSelect = document.getElementById('stateSelect');
+
+    ORDER.forEach(function (key) {
+      var opt = document.createElement('option');
+      opt.value = key;
+      opt.textContent = STATES[key].label;
+      stateSelect.appendChild(opt);
+    });
+
+    function renderCrumbs(s) {
+      crumbsEl.innerHTML = '';
+      var first = document.createElement('li');
+      first.innerHTML = '<span class="icon" data-icon="folder" aria-hidden="true"></span>';
+      crumbsEl.appendChild(first);
+      s.crumbs.forEach(function (item, index) {
+        var li = document.createElement('li');
+        if (index === s.crumbs.length - 1) {
+          var current = document.createElement('span');
+          current.className = 'current';
+          current.setAttribute('aria-current', 'page');
+          current.textContent = item[0];
+          li.appendChild(current);
+        } else {
+          var a = document.createElement('a');
+          a.href = item[1] || '#';
+          a.textContent = item[0];
+          li.appendChild(a);
+          var sep = document.createElement('span');
+          sep.className = 'icon sep';
+          sep.dataset.icon = 'chevron_right';
+          sep.setAttribute('aria-hidden', 'true');
+          li.appendChild(sep);
+        }
+        crumbsEl.appendChild(li);
+      });
+    }
+
+    function actionHtml(kind) {
+      if (kind === 'parent') {
+        return '<a class="btn btn--filled" href="#" data-empty-action="parent">' +
+          '<span class="icon" data-icon="arrow_back" aria-hidden="true"></span>返回上一级</a>';
+      }
+      return '<a class="btn btn--text" href="/" data-empty-action="home">' +
+        '<span class="icon" data-icon="home" aria-hidden="true"></span>回到首页</a>';
+    }
+
+    function chipHtml(badge) {
+      if (!badge) return '';
+      return '<div class="empty-chip-row"><span class="empty-chip' + (badge.safe ? ' is-safe' : '') + '">' +
+        '<span class="icon" data-icon="' + badge.icon + '" aria-hidden="true"></span>' + badge.text + '</span></div>';
+    }
+
+    function noteHtml(note, cls) {
+      if (!note) return '';
+      return '<p class="empty-note"><span class="icon" data-icon="info" aria-hidden="true"></span><span>' + note + '</span></p>';
+    }
+
+    function render() {
+      var s = STATES[state];
+      renderCrumbs(s);
+      var actions = s.actions.length
+        ? '<div class="empty-actions">' + s.actions.map(actionHtml).join('') + '</div>'
+        : '';
+      var attrs = 'data-empty-kind="' + s.kind + '" data-empty-filtered="' + s.filtered + '"' +
+        (s.root ? ' data-empty-root="1"' : '') + ' data-empty-state="' + state + '"';
+
+      if (dir === 'A') {
+        stateEl.className = 'empty-state empty-a' + (s.root ? ' is-root' : '');
+        stateEl.innerHTML =
+          '<div class="empty-icon" aria-hidden="true"><span class="icon" data-icon="folder" aria-hidden="true"></span></div>' +
+          (s.badge ? chipHtml(s.badge) : '') +
+          '<h1 id="empty-title" ' + attrs + '>' + s.title + '</h1>' +
+          '<p class="empty-desc">' + s.desc + '</p>' +
+          noteHtml(s.note) +
+          actions;
+      } else {
+        stateEl.className = 'empty-state empty-b' + (s.root ? ' is-root' : '');
+        stateEl.innerHTML =
+          '<div class="empty-b__card">' +
+            '<div class="empty-b__head">' +
+              '<div class="empty-icon" aria-hidden="true"><span class="icon" data-icon="folder" aria-hidden="true"></span></div>' +
+              '<div class="empty-b__heading">' +
+                '<h1 id="empty-title">' + s.title + '</h1>' +
+              '</div>' +
+            '</div>' +
+            '<p class="empty-desc">' + s.desc + '</p>' +
+            (s.badge ? chipHtml(s.badge) : '') +
+            noteHtml(s.note) +
+            '<dl class="empty-facts">' +
+              s.facts.map(function (f) {
+                return '<div><dt>' + f[0] + '</dt><dd>' + f[1] + '</dd></div>';
+              }).join('') +
+            '</dl>' +
+            actions +
+          '</div>';
+      }
+      // 供实现映射用的属性放到实际渲染的 section 上（A 在 h1，B 也补到 section 便于选择）。
+      stateEl.setAttribute('data-empty-kind', s.kind);
+      stateEl.setAttribute('data-empty-filtered', String(s.filtered));
+      if (s.root) stateEl.setAttribute('data-empty-root', '1'); else stateEl.removeAttribute('data-empty-root');
+      stateEl.setAttribute('data-empty-state', state);
+
+      Array.prototype.forEach.call(document.querySelectorAll('[data-dir]'), function (btn) {
+        var active = btn.getAttribute('data-dir') === dir;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+      stateSelect.value = state;
+    }
+
+    function apply(nextDir, nextState, replace) {
+      dir = nextDir === 'B' ? 'B' : 'A';
+      state = STATES[nextState] ? nextState : 'deep';
+      if (replace !== false) {
+        Proto.setParam('dir', dir === 'A' ? null : 'B');
+        Proto.setParam('state', state);
+      }
+      render();
+    }
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dir]'), function (btn) {
+      btn.addEventListener('click', function () { apply(btn.getAttribute('data-dir'), state); });
+    });
+    stateSelect.addEventListener('change', function () { apply(dir, stateSelect.value); });
+
+    // 原型内动作链接不真的跳转：给一个轻提示，说明真实 href 会去哪。
+    stateEl.addEventListener('click', function (event) {
+      var link = event.target.closest('a[data-empty-action]');
+      if (!link) return;
+      event.preventDefault();
+      var kind = link.getAttribute('data-empty-action');
+      var toast = document.getElementById('protoToast');
+      var s = STATES[state];
+      var parent = s.crumbs.length > 1 ? s.crumbs.slice(0, -1).map(function (c) { return c[0]; }).join(' / ') + '/' : '（根目录没有上一级）';
+      toast.textContent = kind === 'parent'
+        ? '原型：将前往上一级目录 ' + parent
+        : '原型：将回到首页 /';
+      toast.hidden = false;
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(function () { toast.hidden = true; }, 2200);
+    });
+
+    Proto.wireTheme(document.getElementById('themeToggle'));
+    apply(dir, state, false);
+    Proto.whenReady(function () { document.documentElement.classList.add('ready'); });
+  })();
+  </script>
+</body>
+</html>

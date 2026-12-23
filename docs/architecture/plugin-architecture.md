@@ -163,8 +163,8 @@ bundle 是插件分组；profile 是 bundle 的命名组合。组合只选择插
   `nosniff`、`--safe` 放行规则、裸 HTML 信任边界、SVG sandbox CSP、协议白名单
   与相对目标重写管线（`rewrite_target` 是唯一 URL 管线）。
 - **资产与岛屿宿主**：按页面组装 `data-islands`、内嵌资产版本 `?__mirador=asset&v=`、
-  响应压缩、按需加载、内嵌字体/图标；`app.js` 中 18 个岛的加载框架与
-  18 个岛的公共运行时契约。
+  响应压缩、按需加载、内嵌字体/图标；`app.js` 中 19 个岛的加载框架与
+  19 个岛的公共运行时契约。
 
 ### 3.2 内置扩展插件（编译进二进制）
 
@@ -265,7 +265,7 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 
 ### 5.2 岛屿归属（目标）与当前清单
 
-当前 `web/src/islands.ts` 注册 18 个岛；迁移后按目标插件归属组织，全部仍由
+当前 `web/src/islands.ts` 注册 19 个岛；迁移后按目标插件归属组织，全部仍由
 内核岛宿主统一水合：
 
 | 归属 | 岛 | 加载策略 |

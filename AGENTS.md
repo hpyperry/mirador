@@ -107,7 +107,8 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
    布局）、`0038`（资源按需加载）、`0041`（媒体预览）、`0043`/`0045`（home 入口与
    Material 3 视觉系统）、`0044`（超大文件轻量源码）、`0046`（Chromium 111 基线）、
    `0047`（设置页与重启）、`0048`（临时源码格式化）、`0049`（插件能力模型）、
-   `0050`（实例与运行码）、`0051`（临时实例与共享 profile）。
+   `0050`（实例与运行码）、`0051`（临时实例与共享 profile）、`0052`（`.xhtml`/`.xht`
+   纳入 HTML 预览）。
 3. `docs/research/comrak-vs-markdown-it.md`：P0 差分证据；历史重写计划与旧实现归档在
    `docs/archive/`。
 
@@ -196,7 +197,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
    里（长属性 95/98 才支持，86–97 要回退全量渲染）；`replaceChildren` 要有
    `textContent` + `appendChild` 回退。不要恢复服务端截断、`?text=1`
    文本通道、`connect-src` 或 highlightAuto；无 JS 必须仍能读全文。
-9. **岛屿边界**：18 个岛（appearance/nav/search/islandhead/filetools/dirzip/dirrows/more/totop/toc/linetarget/code/media/source/minimap/scrollbar/settings/export，以 `web/src/islands.ts` 为准）
+9. **岛屿边界**：19 个岛（appearance/nav/search/islandhead/filetools/dirzip/dirrows/more/totop/toc/linetarget/code/media/source/minimap/scrollbar/archive/settings/export，以 `web/src/islands.ts` 为准；`archive` 只挂在加密压缩包密码弹窗页，由正文 `data-archive-unlock` 触发）
    由 `body[data-islands]` 清单控制；岛只接管自己的控制区，服务端 HTML 是权威。
    新增交互先判断是否能归入现有岛，不要回到一个全局 DOMContentLoaded 初始化器。
 10. **全站导航（分层预载）**：`/_nav?__mirador=nav` 只预载根 + 三层目录；第 3 层目录是
@@ -208,14 +209,14 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     恢复整树递归或全量预取。目录行只展开、文件行才导航；每次加载默认收起，展开状态
     才存 localStorage。导航不挤压正文。读不了的目录/条目跳过并返回 `partial: true`，
     只有根目录本身不可读才 500。不要恢复“当前目录侧栏”或“目录/文件”分组文字。
-11. **HTML 文件（Trust 门控）**：`trusted` 根下 `/x.html` 直接以原字节
-    `text/html` 顶层返回，无 mirador 外壳、无 sandbox、无 CSP——这是 Python 版/
-    静态服务器的行为，脚本、localStorage、同源 fetch、下载与顶层链接都正常。
-    `untrusted` 根下 `/x.html` **302 到 HTML 第二 origin**（见 12），不再套沙箱
-    外壳。`?raw=1` 始终是主 origin 的源码页；`?view=1` 不再有独立语义，按普通
-    HTML 请求交接；`--safe` 只给源码。Trusted raw 是顶层同源，脚本能读站点数据；
-    不要让未信任根在主 origin 直出原文，也不要把 Markdown 的一次性令牌扩展成
-    HTML raw。
+11. **HTML 文件（Trust 门控，含 `.xhtml`/`.xht`）**：`trusted` 根下 `/x.html` 直接以
+    原字节 `text/html` 顶层返回，`.xhtml`/`.xht` 以 `application/xhtml+xml` 顶层返回；
+    无 mirador 外壳、无 sandbox、无 CSP——这是 Python 版/静态服务器的行为，脚本、
+    localStorage、同源 fetch、下载与顶层链接都正常。`untrusted` 根下 `/x.html` 与
+    `.xhtml`/`.xht` **302 到 HTML 第二 origin**（见 12），不再套沙箱外壳。`?raw=1`
+    始终是主 origin 的源码页；`?view=1` 不再有独立语义，按普通 HTML 请求交接；
+    `--safe` 只给源码。Trusted raw 是顶层同源，脚本能读站点数据；不要让未信任根在
+    主 origin 直出原文，也不要把 Markdown 的一次性令牌扩展成 HTML/XHTML raw。
 12. **HTML 第二 origin**：未信任根的独立 HTML 由第二个监听端口承载，主 origin
     只做 302。第二 origin 是**只读静态镜像**：整个 root 按真实 MIME 返回，只
     允许 GET/HEAD；不挂 mirador 外壳、导航、搜索、`__mirador` 内部路由与内嵌资产；
@@ -231,8 +232,8 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     `Accept`）返回原字节与真实 MIME；无 `Sec-Fetch-*` 时，`Accept: */*` + 子资源
     扩展名（`js/mjs/cjs/css/json/map/webmanifest/xml`）也判为子资源；直接导航仍是
     源码页。`--max-preview` 只用于轻量源码阈值，不强制下载，也不限制子资源。第二 origin 是纯静态镜像，
-    所有文件都按扩展名返回真实 MIME。HTML 内容命中在搜索里必须链到
-    `?raw=1#L<n>`。
+    所有文件都按扩展名返回真实 MIME（`.xhtml`/`.xht` 为 `application/xhtml+xml`）。
+    HTML/XHTML 内容命中在搜索里必须链到 `?raw=1#L<n>`。
 14. **SVG 直开**：`image/svg+xml` 响应必须带
     `Content-Security-Policy: sandbox allow-top-navigation-by-user-activation`；
     `<img>` 内嵌不受影响。
@@ -249,19 +250,33 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     `trusted && !safe`），从已解压缓存子树打包；嵌套目录同理。
 16. **压缩包解压缓存**：进程私有 0700 临时根；按 (路径, mtime, size) 复用；
     默认上限 200 MB / 解压 1 GB / 2 万条 / 单条 100 MB / 缓存 4 GB（F-132：可用
-    `--archive-*` / 设置页「资源限制」调整，必须 >0，0 不表示不限制）；拒绝加密、多卷、绝对路径、
-    `..`、重复路径；软链接、硬链接、字符/块设备、FIFO 等不支持的条目安全跳过并统计
-    提示，不拒整包、绝不写出/跟随（7z 按 Unix `st_mode` 属性识别后跳过）。**每层独立套用
+    `--archive-*` / 设置页「资源限制」调整，必须 >0，0 不表示不限制）；拒绝多卷、绝对路径、
+    `..`、重复路径；链接条目按 `LinkPolicy` 处理（F-136，ADR 0053）：非 Trust 下软链接、
+    硬链接、字符/块设备、FIFO、socket 等不支持的条目安全跳过并统计提示，不拒整包、
+    绝不写出/跟随；`Trusted && !safe` 下按 Linux unzip/tar 语义解压软链接（相对/绝对/
+    宿主目标均可，访问时跟随）与 tar 包内已有普通文件的硬链接，设备/FIFO/socket 与
+    无法解析的链接仍跳过计数（7z 按 Unix `st_mode` 属性识别）。解压缓存键包含链接策略与密码指纹，
+    不同策略/密码作用域不共享解压树；Trust 目录页必须提示软链接可指向宿主路径的代价。**每层独立套用
     同一预算与安全规则**，层级缓存键是解压后的真实路径 + mtime + size，并与外层共用
     LRU/总量限额；祖先解压树的 `Arc<Extracted>` 在整次请求期间保持存活，避免驱逐删掉正在
     读取的父目录。嵌套目录页的跳过提示合并已进入各层的计数。新增格式沿用同一上限；`.tar.xz` 必须用
     `XzReader::new_mem_limit` 限制 128 MiB 解码器内存，不要为 `.tar.zst` 引入第二套
     zstd 解码器。`--safe` 下压缩包不可见（嵌套链路同样 404）。不要恢复“把临时目录直接暴露成站点路径”
     或“每次请求重新解压”。
+    **加密 ZIP/7z（F-137）**：进入加密包先弹出密码框（服务端 `<dialog open>` + `archive` 岛升级为模态），
+    密码只经 POST 体提交到 `/_archive?__mirador=archive`，绝不进入 URL、日志、profile、设置或 Cookie；
+    Cookie `mirador_archive_unlock` 只保存不透明会话 id（HttpOnly/SameSite=Lax），密码只存在
+    `ArchiveUnlocks` 进程内存会话（`Zeroizing`，撤销/过期即释放）与 SHA-256 指纹缓存键中。每次进入/刷新
+    （`Cache-Control: max-age=0`/`no-cache`、`Pragma: no-cache` 或没有同包 Referer）都撤销会话并从最外层重问；
+    同包站内链接、图片/样式等子资源、下载/文件夹打包和解锁后的首个请求（一次性 entry pass，含原生表单 303
+    与第二 origin 交接）沿用会话。嵌套加密层逐层分别询问；错误密码只在弹窗内明确提示并保持弹窗打开，
+    不显示任何条目名/正文；部分加密 ZIP 解锁前连明文条目也不可见；多卷/损坏包报格式或损坏错误，不误报
+    密码错误；`--safe` 下压缩包与 `/_archive` 均 404。ZIP AES 用 `zip` 的 `aes-crypto` 特性、7z 用
+    `sevenz-rust2` 的 AES-256，不要手写加密/解密算法或换库重实现。
 17. 文档与提交信息用中文，提交前缀 `feat:` / `fix:` / `docs:` / `refactor:` /
     `style:` / `test:`。
 18. **内部 URL 必须带标记**：`/search?__mirador=search`、`/settings?__mirador=settings`、
-    `/_format?__mirador=format`、`/_nav?__mirador=nav`、`/_assets/<name>?__mirador=asset`。不带标记的同路径是普通文件路径：真实文件/
+    `/_format?__mirador=format`、`/_nav?__mirador=nav`、`/_archive?__mirador=archive`、`/_assets/<name>?__mirador=asset`。不带标记的同路径是普通文件路径：真实文件/
     目录优先，缺失即 404；不要给这些路径加回内部回退或“保留命名空间”。搜索表单
     用隐藏字段 `__mirador=search`，因为 GET 表单会替换 action 的查询串。
 19. **Markdown 文档只含 `.md`/`.markdown`**：两者渲染并进入 Doc 内容搜索；
@@ -269,11 +284,15 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 20. **目录始终列目录**：不自动寻找 `index.html`/`index.htm`；文件路径带尾斜杠
     （字面或 `%2f`）返回 404，目录缺尾斜杠仍是 301。
 21. **文件编码检测**：BOM → UTF-8 校验 → UTF-16 启发式 → chardetng；只作用于
-    mirador 生成的预览/搜索。HTML 原文不转码、不强制 charset；非 HTML
+    mirador 生成的预览/搜索。HTML/XHTML 原文不转码、不强制 charset；非 HTML
     文本的 raw/下载 charset 用检测值，UTF-32 按二进制下载；不做手动编码覆盖。
     无 BOM 中文 UTF-16 可能识别失败，检测标签必须如实写“检测编码”。
-22. **`.xhtml`/`.xht`/`.mf` 是文本源码页**：包内 EPUB 章节与 JAR 清单只进源码页，
-    不扩展 HTML 的 Trust/MIME 路径；不要把 `.epub` 做成阅读器，也不执行 `.jar`/`.apk`。
+22. **`.xhtml`/`.xht` 与 HTML 同规则，`.mf` 仍是文本源码页**：`.xhtml`/`.xht` 与
+    `.html`/`.htm` 共用 Trust 门控、第二 origin、源码预览入口、`?raw=1` 与搜索行
+    链接（trusted 主 origin 原字节 `application/xhtml+xml`；untrusted 302 到 HTML
+    第二 origin 静态镜像；`--safe` 只给源码；压缩包内同样适用）。`.mf`（JAR 清单）
+    只进源码页，不要加进 `is_html_path`；不要把 `.epub` 做成阅读器，也不执行
+    `.jar`/`.apk`。
 23. **CSS 基线是 Chromium 111 + Material 3 单一风格**：`web/src/styles/` 与
     `assets/*.css` 允许 111 以内语法（`color-mix()`、`@container`、`:has()`、`dvh`、
     `overflow: clip` 等）；不得裸用高于 111 的 `light-dark()`、`text-wrap`、`subgrid`、
@@ -357,8 +376,9 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 | HTML 页面样式 | `web/src/styles/app.css` 的 `.html-toolbar` / `.segmented` |
 | SVG 直开安全 | `serve_file` 的 `SVG_SANDBOX_CSP` |
 | 压缩包虚拟路径/解压 | `src/archive.rs` + `handle`/`handle_archive`/`handle_file` |
+| 加密 ZIP/7z 密码预览 | `src/archive.rs` 的 `ArchiveUnlocks`/`get_with_password`/`extract_zip`/`extract_7z`、`src/server/archive_unlock.rs`、`web/src/islands/archive.ts`、`app.css` 的 `archive-lock-*` |
 | 新压缩格式/扩展名 | `src/archive.rs` 的 `ArchiveKind`/`ZIP_CONTAINER_EXT`/`extract_*`；先补夹具与 xz 内存上限 |
-| .xhtml/.mf 源码页 | `src/server.rs` 的 `TEXT_EXT`/`source_language_label`/`highlight_language` |
+| .xhtml/.xht HTML 预览、`.mf` 源码页 | `src/plugins/html.rs` 的 `is_html_path`/`html_mime`；`src/server.rs` 的 `classify`/`html_trusted_document`/`raw_mime`/`TEXT_EXT` |
 | 压缩包页面 | `ArchiveView` + `list_dir_with` 的包根页头 |
 | CSP/安全级别 | `csp_header` + `csp_levels` 测试 |
 | Trust 配置 | `src/trust.rs` + 配置往返测试（全局 `trust.toml` 按根目录加锁合并） |
@@ -401,7 +421,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
   文件名来自磁盘，必须继续防 CR/LF/引号注入。
 - **客户端代码在 `web/src/`**：不要再改/恢复 `assets/mirador.js`；改完先
   `npm --prefix web run typecheck`，`cargo build` 会自动重跑 esbuild。
-- **岛清单**：`body[data-islands]` 与页面实际控制区必须一致；源码页不要挂 `toc`，
+- **岛清单**：`body[data-islands]` 与页面实际控制区必须一致；`archive` 只随加密压缩包密码弹窗（`data-archive-unlock="1"`）出现，普通压缩包页不要挂；源码页不要挂 `toc`，
   非文档页不要挂 `toc`/`linetarget`/`code`，否则会出现空岛或错误初始化；目录页挂 `media` 仅供媒体行弹层。
   `minimap` 只挂源码页，`<900px` 自动隐藏。
 - **主岛与滚动**：文档页主岛的左边缘贴外壳左侧，右边缘 = 外壳右侧 -（TOC 宽度 +
@@ -420,7 +440,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
   `data-zip` / `?download=zip` / `prepare` / token / `dirzip` 遮罩流程。压缩包虚拟目录从已解压
   缓存子树打包（前缀/下载名取虚拟目录名，token 绑定虚拟路径、不能跨目录或真实目录使用），
   真实目录从磁盘打包。临时 zip 放系统临时目录，下载结束/中断后删除，token 单次、10 分钟
-  过期、总限额 256 MB；跳过软链接（解压阶段已不产生链接条目）。
+  过期、总限额 256 MB；打包时继续跳过缓存里的软链接（`WalkDir` 不跟随）。
 - **目录页**：列表限宽 1100px 居中，目录行操作常驻、固定两槽位，超出收进「更多」；
   不要再渲染「目录」「项目数」文字。文件页铺满且首帧直接显示，不做整卡淡入。文件行带
   `data-file`；文件页面包屑保持普通目录 URL，点面包屑时用 `sessionStorage` 记录
@@ -477,10 +497,15 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 - **目录行固定列**：桌面是 `图标 / 名称 / 大小 / 修改时间 / 操作` 五列；HTML 的源码图标不能挤动大小/时间列。`list_dir` 的行模板必须保持五个 grid 子项（目录行用 `row-kind` 跨 3–4 列），≤720px 才隐藏大小/时间。
 - **压缩包路径**：URL 里的条目路径也要过 `safe_entry_path`；不要只依赖解压时的
   canonicalize，否则 `..` 会变成同一包内的别名 URL。
-- **压缩包链接/设备条目**：软链接、硬链接、字符/块设备、FIFO 安全跳过并计数提示
-  （`archive-notice`），不能恢复整包拒绝，也绝不能写进解压缓存或跟随；加密、穿越、重复仍
-  整包拒绝。7z 默认把特殊条目当普通文件写，所以必须按 `windows_attributes` 的 `0x8000`
-  标志 + Unix `st_mode` 类型位识别后跳过。
+- **压缩包链接/设备条目**：非 Trust（`LinkPolicy::Skip`）下软链接、硬链接、字符/块设备、
+  FIFO、socket 安全跳过并计数提示（`archive-notice`），不能恢复整包拒绝，也绝不能写出或
+  跟随；`Trusted && !safe`（`LinkPolicy::Trusted`）下软链接按 Linux unzip/tar 语义在缓存
+  里真实创建并允许相对/绝对/宿主目标，tar 硬链接只能指向包内已解压的普通文件（目标必须
+  canonicalize 后仍在解压根内），设备/FIFO/socket 仍跳过，`walk_archive` 仅在 Trusted 时
+  放开解压根包含检查；Trust 目录页用 `archive-link-notice` 明示宿主路径代价，缓存键必须
+  带链接策略。后续条目不能穿过已物化的软链接父路径写入（普通文件/目录整包拒绝，链接条目
+  跳过计数），最终路径若是既有软链接也拒绝，绝不把宿主目录当解压根写。加密、穿越、重复仍整包拒绝。7z 默认把特殊条目当普通文件写，所以必须按
+  `windows_attributes` 的 `0x8000` 标志 + Unix `st_mode` 类型位识别后跳过。
 - **空目录空态**：真正空与过滤后为空要区分（隐藏目录、`SKIP_DIRS`、safe 过滤、读取失败计数）；
   非根提供“返回上一级”父目录链接，更深层另给“返回首页”，根目录不渲染自链；空态标题/说明/
   操作不要复用错误页的红色 `.trust-icon`，用 `.empty-icon`。`.DS_Store` 不计入过滤计数。
@@ -490,6 +515,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
   显示轻量源码，HTML 正常渲染而源码页轻量，源码/文本超限关闭语法高亮、minimap、
   页内查找与 `#L` 行锚点（仍输出全文、保留分块/复制/下载与显式 `?download=1`）。
   压缩包检测在预览处理之前，包内条目同规则。检测顺序不要反过来。
+- **加密压缩包**：密码只在 POST 体（`/_archive?__mirador=archive` 或原生表单）提交，不要放进 URL 查询、Cookie、localStorage、日志或 profile；解压缓存键是 `(路径, mtime, size, sha256(域分隔+密码))`，明文不进 `CacheKey`/Debug。`apply_entry_gate` 只在“同包 Referer 的站内文档导航或一次性 entry pass”时复用会话，刷新、新标签/直接输入、外部链接必须撤销并从最外层重问；静态第二 origin 只接受 entry pass，否则 403 不渲染内容。错误密码必须留在 `archive-lock-dialog` 内（`role=alert`），不关闭弹窗、不显示任何条目；空密码在客户端校验（输入不要加原生 `required`，否则提交事件被浏览器挡住、无法显示弹窗内错误）。部分加密 ZIP 必须先检查加密标记再写任何条目；7z 仅数据加密的错误在 `extract_fn` 回写阶段触发，要映射为 `BadPassword` 而不是通用解压失败。
 - **嵌套压缩包**：第一个真实压缩包段是最外层；`/outer.zip/inner.zip/...` 按路径段逐层
   进入，最多 `archive_max_depth`（默认 2，1–5）。到上限的压缩包按普通文件内联/下载
   （目录页有“最深嵌套层”提示），不要再往深处解析；预算与安全逐层独立，不自动递归
@@ -499,8 +525,10 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
   标签：tar 别名归一为 `tar.bz2`/`tar.xz`，ZIP 容器显示扩展名（`JAR`/`EPUB`/`CBZ`）。
 - **xz 解码内存**：`.tar.xz` 必须用 `XzReader::new_mem_limit`（128 MiB），不要退回
   无上限的 `XzReader::new`；高字典包应整包拒绝。
-- **`.xhtml`/`.mf`**：只加入 `TEXT_EXT` 走源码页，不要加进 `is_html_path`；`.epub`
-  不是阅读器，`.jar`/`.apk` 不执行。
+- **`.xhtml`/`.xht`/`.mf`**：`.xhtml`/`.xht` 走 `src/plugins/html.rs` 的
+  `is_html_path`/`html_mime`，与 HTML 共用 Trust/第二 origin/源码预览路径（不强制
+  charset、不加 CSP）；`.mf` 仍在 `TEXT_EXT` 只走源码页，不要加进 `is_html_path`；
+  `.epub` 不是阅读器，`.jar`/`.apk` 不执行。
 - **文件大小**统一走 `format_size`：1024 进制、KB 起步、1 位小数去尾零；
   不要直接输出 B/KiB。
 - **`target/` 体积**：Cargo 不回收陈旧指纹，长期工作副本能到数 GB（干净基线约
