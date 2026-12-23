@@ -2242,7 +2242,10 @@ mod tests {
         let right = CacheKey::new(&request, LinkPolicy::Skip, Some("secret"));
         let wrong = CacheKey::new(&request, LinkPolicy::Skip, Some("other"));
         assert_ne!(right, wrong);
-        assert_eq!(right, CacheKey::new(&request, LinkPolicy::Skip, Some("secret")));
+        assert_eq!(
+            right,
+            CacheKey::new(&request, LinkPolicy::Skip, Some("secret"))
+        );
         let debug = format!("{right:?}");
         assert!(!debug.contains("secret"), "{debug}");
         assert!(debug.contains("password: Some("), "{debug}");
