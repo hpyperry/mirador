@@ -1,8 +1,34 @@
-import { FIXTURES, startServer, launchBrowser, fetchText, openSettingsSession, installLoadingRecorder, readLoadingEvents, setNetworkLatency } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, fetchText, openSettingsSession, installLoadingRecorder, readLoadingEvents, setNetworkLatency, sleep } from './harness.mjs';
 import { settingsField, settingsFormValues, postSettings, readSettingsPage } from './settings-helpers.mjs';
 import { join } from 'node:path';
 import http from 'node:http';
 import { spawnSync } from 'node:child_process';
+
+// #215: post a password to the internal unlock endpoint (never in the URL).
+async function unlockArchive(base, target, password, cookie) {
+  const headers = {
+    'content-type': 'application/x-www-form-urlencoded',
+    accept: 'application/json',
+  };
+  if (cookie) headers.cookie = cookie;
+  const res = await fetch(`${base}/_archive?__mirador=archive`, {
+    method: 'POST',
+    headers,
+    body: new URLSearchParams({ path: target, query: '', password }),
+  });
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* non-JSON error page */ }
+  const setCookie = res.headers.get('set-cookie') || '';
+  return {
+    status: res.status,
+    json,
+    text,
+    res,
+    setCookie,
+    cookie: setCookie ? setCookie.split(';')[0] : cookie || '',
+  };
+}
 
 // WHATWG URL normalizes literal `..` segments before fetch sends them, so use
 // a raw HTTP request to exercise the server's own archive path validation.
@@ -41,8 +67,257 @@ export default async function run(check) {
     const dl = await fetch(`${server.url}/sample.zip?download=1`);
     check.eq('archive download status', dl.status, 200);
     check.includes('archive download attachment', dl.headers.get('content-disposition') || '', 'attachment');
-    const encrypted = await fetchText(`${server.url}/encrypted.zip/`);
-    check.includes('encrypted archive rejected', encrypted.text, '无法预览');
+    // #215 encrypted archives: prompt before content, POST-only password and
+    // per-session unlock grants that never appear in URLs, cookies or logs.
+    const encPrompt = await fetchText(`${server.url}/encrypted-aes.zip/`);
+    check.eq('encrypted archive prompts with the page shell', encPrompt.status, 200);
+    check.includes('encrypted prompt renders dialog', encPrompt.text, 'id="archive-unlock-dialog"');
+    check.includes('encrypted prompt mounts archive island', encPrompt.text, 'data-islands="appearance nav search archive totop scrollbar"');
+    check.includes('encrypted prompt posts only to the internal unlock endpoint', encPrompt.text, 'action="/_archive?__mirador=archive"');
+    check.includes('encrypted prompt names the archive layer', encPrompt.text, 'id="archive-unlock-layer">encrypted-aes.zip<');
+    check.excludes('encrypted prompt lists no entries', encPrompt.text, 'secret.md');
+    check.excludes('encrypted prompt leaks no content', encPrompt.text, 'AES ZIP 秘密');
+    check.excludes('encrypted prompt contains no password', encPrompt.text, 'aes-pass');
+    check.includes('encrypted prompt is no-store', encPrompt.headers.get('cache-control') || '', 'no-store');
+    check.includes('encrypted prompt uses a password field', encPrompt.text, 'type="password"');
+    check.includes('encrypted prompt keeps password out of autofill', encPrompt.text, 'autocomplete="off"');
+
+    const wrongZip = await unlockArchive(server.url, 'encrypted.zip/', 'not-the-password');
+    check.eq('wrong zip password is rejected', wrongZip.status, 401);
+    check.eq('wrong zip password uses the error envelope', wrongZip.json?.status, 'error');
+    check.includes('wrong zip password is explicit', wrongZip.json?.message || '', '密码不正确');
+    check.eq('wrong password sets no session cookie', wrongZip.setCookie, '');
+    check.excludes('wrong password response leaks no entry name', wrongZip.text, 'secret.txt');
+    check.excludes('wrong password response leaks no content', wrongZip.text, 'secret payload');
+
+    // ZipCrypto fixture: wrong -> 401, right -> ready + one-shot entry pass.
+    const okZip = await unlockArchive(server.url, 'encrypted.zip/', 'secret');
+    check.eq('zipcrypto password accepted', okZip.status, 200);
+    check.eq('zipcrypto unlock returns ready', okZip.json?.status, 'ready');
+    check.eq('zipcrypto unlock redirect stays on target', okZip.json?.redirect, '/encrypted.zip/');
+    check.includes('unlock cookie is httponly', okZip.setCookie, 'HttpOnly');
+    check.includes('unlock cookie is same-site lax', okZip.setCookie, 'SameSite=Lax');
+    check.excludes('unlock cookie carries no password', okZip.setCookie, 'secret');
+    check.excludes('unlock response carries no password', okZip.text, 'secret');
+    const zipCookie = okZip.cookie;
+    const zipLanding = await fetchText(`${server.url}/encrypted.zip/`, { headers: { cookie: zipCookie } });
+    check.excludes('unlocked landing has no prompt', zipLanding.text, 'archive-unlock-dialog');
+    check.includes('zipcrypto unlocked listing shows entry', zipLanding.text, 'secret.txt');
+    const zipEntry = await fetchText(`${server.url}/encrypted.zip/secret.txt`, {
+      headers: { cookie: zipCookie, referer: `${server.url}/encrypted.zip/` },
+    });
+    check.eq('zipcrypto entry readable via internal navigation', zipEntry.status, 200);
+    check.includes('zipcrypto entry content', zipEntry.text, 'secret payload');
+    const zipDirect = await fetchText(`${server.url}/encrypted.zip/`, { headers: { cookie: zipCookie } });
+    check.includes('direct re-entry asks for the password again', zipDirect.text, 'archive-unlock-dialog');
+    check.excludes('direct re-entry hides entries', zipDirect.text, 'secret.txt');
+    check.includes('direct re-entry clears the saved unlock cookie', zipDirect.headers.get('set-cookie') || '', 'Max-Age=0');
+    const zipStale = await fetchText(`${server.url}/encrypted.zip/secret.txt`, {
+      headers: { cookie: zipCookie, referer: `${server.url}/encrypted.zip/` },
+    });
+    check.includes('revoked session prompt hides stale entry', zipStale.text, 'archive-unlock-dialog');
+    check.excludes('revoked session does not leak entry content', zipStale.text, 'secret payload');
+
+    // AES-256 ZIP: listing, markdown, image subresource and refresh.
+    const aesOk = await unlockArchive(server.url, 'encrypted-aes.zip/', 'aes-pass');
+    check.eq('aes zip password accepted', aesOk.status, 200);
+    const aesCookie = aesOk.cookie;
+    const aesLanding = await fetchText(`${server.url}/encrypted-aes.zip/`, { headers: { cookie: aesCookie } });
+    check.includes('aes zip lists markdown entry', aesLanding.text, 'secret.md');
+    check.includes('aes zip lists nested docs directory', aesLanding.text, 'href="/encrypted-aes.zip/docs/"');
+    const aesDoc = await fetchText(`${server.url}/encrypted-aes.zip/secret.md`, {
+      headers: { cookie: aesCookie, referer: `${server.url}/encrypted-aes.zip/` },
+    });
+    check.eq('aes zip markdown status', aesDoc.status, 200);
+    check.includes('aes zip markdown rendered', aesDoc.text, 'AES ZIP 秘密');
+    check.includes('aes zip markdown rewrites image', aesDoc.text, 'src="/encrypted-aes.zip/pic.png"');
+    const aesImg = await fetch(`${server.url}/encrypted-aes.zip/pic.png`, {
+      headers: { cookie: aesCookie, 'sec-fetch-dest': 'image' },
+    });
+    check.eq('aes zip image via session status', aesImg.status, 200);
+    check.eq('aes zip image via session type', aesImg.headers.get('content-type') || '', 'image/png');
+    const noCookieImg = await fetch(`${server.url}/encrypted-aes.zip/pic.png`, {
+      headers: { 'sec-fetch-dest': 'image' },
+    });
+    check.includes('encrypted image without session is a prompt, not the image', noCookieImg.headers.get('content-type') || '', 'text/html');
+    const aesHtml = await fetchText(`${server.url}/encrypted-aes.zip/docs/page.html`, {
+      headers: { cookie: aesCookie, referer: `${server.url}/encrypted-aes.zip/` },
+    });
+    check.eq('trusted html inside an encrypted archive renders raw', aesHtml.status, 200);
+    check.includes('trusted html inside an encrypted archive content', aesHtml.text, '<h1>Archive HTML</h1>');
+    const aesFolderZip = await fetch(`${server.url}/encrypted-aes.zip/docs/?download=zip`, {
+      headers: { cookie: aesCookie, referer: `${server.url}/encrypted-aes.zip/` },
+    });
+    check.eq('encrypted archive folder zip works with the session', aesFolderZip.status, 200);
+    check.eq(
+      'encrypted archive folder zip contains docs entry',
+      Buffer.from(await aesFolderZip.arrayBuffer()).includes(Buffer.from('docs/note.txt')),
+      true,
+    );
+    const aesDownload = await fetch(`${server.url}/encrypted-aes.zip?download=1`);
+    check.eq('encrypted container still downloads without password', aesDownload.status, 200);
+    check.includes('encrypted container download stays an attachment', aesDownload.headers.get('content-disposition') || '', 'attachment');
+    check.eq('encrypted container download returns still-encrypted bytes', Buffer.from(await aesDownload.arrayBuffer()).subarray(0, 2).toString('latin1'), 'PK');
+    const aesRefresh = await fetchText(`${server.url}/encrypted-aes.zip/`, {
+      headers: {
+        cookie: aesCookie,
+        referer: `${server.url}/encrypted-aes.zip/`,
+        'cache-control': 'max-age=0',
+      },
+    });
+    check.includes('refresh asks for the password again', aesRefresh.text, 'archive-unlock-dialog');
+    check.excludes('refresh does not leak entries', aesRefresh.text, 'secret.md');
+    check.includes('refresh clears the saved unlock cookie', aesRefresh.headers.get('set-cookie') || '', 'Max-Age=0');
+
+    // 7z: header-encrypted and data-only (plain header) both prompt.
+    const wrong7z = await unlockArchive(server.url, 'encrypted.7z/', 'wrong');
+    check.eq('wrong 7z password rejected', wrong7z.status, 401);
+    check.includes('wrong 7z password explicit', wrong7z.json?.message || '', '密码不正确');
+    const ok7z = await unlockArchive(server.url, 'encrypted.7z/', '7z-pass');
+    check.eq('7z password accepted', ok7z.status, 200);
+    const z7Landing = await fetchText(`${server.url}/encrypted.7z/`, { headers: { cookie: ok7z.cookie } });
+    check.includes('7z lists markdown entry', z7Landing.text, 'secret.md');
+    const z7Doc = await fetchText(`${server.url}/encrypted.7z/secret.md`, {
+      headers: { cookie: ok7z.cookie, referer: `${server.url}/encrypted.7z/` },
+    });
+    check.includes('7z markdown rendered', z7Doc.text, '7z 加密 Markdown');
+    const data7zPrompt = await fetchText(`${server.url}/encrypted-data.7z/`);
+    check.includes('data-only encrypted 7z still prompts', data7zPrompt.text, 'archive-unlock-dialog');
+    check.excludes('data-only encrypted 7z leaks entries before unlock', data7zPrompt.text, 'secret.txt');
+    const wrongData7z = await unlockArchive(server.url, 'encrypted-data.7z/', 'wrong');
+    check.eq('wrong data-only 7z password rejected', wrongData7z.status, 401);
+    const data7z = await unlockArchive(server.url, 'encrypted-data.7z/', '7z-data-pass');
+    check.eq('data-only 7z password accepted', data7z.status, 200);
+    const data7zLanding = await fetchText(`${server.url}/encrypted-data.7z/`, { headers: { cookie: data7z.cookie } });
+    check.includes('data-only 7z lists entries', data7zLanding.text, 'secret.txt');
+
+    // Partially encrypted ZIP: any encrypted entry gates the whole archive,
+    // plain entries are not exposed before the password verifies, and one
+    // password opens both encrypted and plain entries afterwards.
+    const partialPrompt = await fetchText(`${server.url}/partial-encrypted.zip/`);
+    check.includes('partially encrypted zip prompts', partialPrompt.text, 'archive-unlock-dialog');
+    check.excludes('partially encrypted zip hides plain entry before unlock', partialPrompt.text, '公开说明');
+    const partialPlain = await fetchText(`${server.url}/partial-encrypted.zip/plain.txt`);
+    check.includes('plain entry of a partial archive also prompts', partialPlain.text, 'archive-unlock-dialog');
+    check.excludes('plain entry of a partial archive is not leaked', partialPlain.text, '公开说明');
+    const partialWrong = await unlockArchive(server.url, 'partial-encrypted.zip/', 'wrong');
+    check.eq('partial zip wrong password rejected', partialWrong.status, 401);
+    check.excludes('partial zip wrong password leaks plain entry', partialWrong.text, '公开说明');
+    const partialOk = await unlockArchive(server.url, 'partial-encrypted.zip/', 'partial-pass');
+    check.eq('partial zip password accepted', partialOk.status, 200);
+    const partialLanding = await fetchText(`${server.url}/partial-encrypted.zip/`, { headers: { cookie: partialOk.cookie } });
+    check.includes('partial zip lists its plain entry', partialLanding.text, 'plain.txt');
+    check.includes('partial zip lists its encrypted entry', partialLanding.text, 'locked.txt');
+    const partialLocked = await fetchText(`${server.url}/partial-encrypted.zip/locked.txt`, {
+      headers: { cookie: partialOk.cookie, referer: `${server.url}/partial-encrypted.zip/` },
+    });
+    check.includes('partial zip encrypted entry readable after unlock', partialLocked.text, '部分加密机密文本');
+
+    // A plain outer archive with an encrypted inner archive: the outer root
+    // lists normally, only the inner layer asks, and cancel returns to the
+    // outer root instead of the real parent directory.
+    const plainOuter = await fetchText(`${server.url}/plain-outer-encrypted.zip/`);
+    check.eq('plain outer with encrypted inner lists without a prompt', plainOuter.status, 200);
+    check.includes('plain outer lists its inner archive', plainOuter.text, 'inner.zip');
+    check.excludes('plain outer does not prompt at its root', plainOuter.text, 'archive-unlock-dialog');
+    const plainOuterInner = await fetchText(`${server.url}/plain-outer-encrypted.zip/inner.zip/`);
+    check.includes('encrypted inner of a plain outer prompts', plainOuterInner.text, 'id="archive-unlock-layer">inner.zip<');
+    check.includes('encrypted inner of a plain outer cancels to the outer root', plainOuterInner.text, 'data-archive-cancel="/plain-outer-encrypted.zip/"');
+    check.excludes('encrypted inner of a plain outer leaks no entries', plainOuterInner.text, 'inner.md');
+    const plainOuterOk = await unlockArchive(server.url, 'plain-outer-encrypted.zip/inner.zip/', 'aes-pass');
+    check.eq('encrypted inner of a plain outer accepts its password', plainOuterOk.status, 200);
+    const plainOuterLanding = await fetchText(`${server.url}/plain-outer-encrypted.zip/inner.zip/`, {
+      headers: { cookie: plainOuterOk.cookie },
+    });
+    check.includes('encrypted inner of a plain outer lists entries after unlock', plainOuterLanding.text, 'secret.md');
+
+    // Nested encrypted layers ask separately: outer ZIP -> inner AES ZIP ->
+    // inner header-encrypted 7z, each with its own password.
+    const outerOk = await unlockArchive(server.url, 'double-encrypted.zip/', 'outer-pass');
+    check.eq('outer encrypted zip password accepted', outerOk.status, 200);
+    let nestedCookie = outerOk.cookie;
+    const outerLanding = await fetchText(`${server.url}/double-encrypted.zip/`, { headers: { cookie: nestedCookie } });
+    check.includes('outer encrypted listing shows inner zip', outerLanding.text, 'inner.zip');
+    check.includes('outer encrypted listing shows inner 7z', outerLanding.text, 'inner.7z');
+    const innerPrompt = await fetchText(`${server.url}/double-encrypted.zip/inner.zip/`, {
+      headers: { cookie: nestedCookie, referer: `${server.url}/double-encrypted.zip/` },
+    });
+    check.includes('nested encrypted zip prompts separately', innerPrompt.text, 'archive-unlock-dialog');
+    check.includes('nested prompt names the inner layer', innerPrompt.text, 'id="archive-unlock-layer">inner.zip<');
+    check.includes('nested prompt cancel returns to the outer layer', innerPrompt.text, 'data-archive-cancel="/double-encrypted.zip/"');
+    check.excludes('nested prompt leaks inner entries', innerPrompt.text, 'inner.md');
+    const innerWrong = await unlockArchive(server.url, 'double-encrypted.zip/inner.zip/', 'wrong', nestedCookie);
+    check.eq('nested wrong inner password rejected', innerWrong.status, 401);
+    check.eq('nested wrong inner password reports its layer', innerWrong.json?.layer, 'inner.zip');
+    check.excludes('nested wrong inner password leaks nothing', innerWrong.text, '内层 ZIP 中的秘密');
+    const innerOk = await unlockArchive(server.url, 'double-encrypted.zip/inner.zip/', 'inner-pass', nestedCookie);
+    check.eq('nested inner password accepted', innerOk.status, 200);
+    nestedCookie = innerOk.cookie || nestedCookie;
+    const innerLanding = await fetchText(`${server.url}/double-encrypted.zip/inner.zip/`, { headers: { cookie: nestedCookie } });
+    check.includes('nested inner landing lists entries', innerLanding.text, 'inner.md');
+    const innerDoc = await fetchText(`${server.url}/double-encrypted.zip/inner.zip/inner.md`, {
+      headers: { cookie: nestedCookie, referer: `${server.url}/double-encrypted.zip/inner.zip/` },
+    });
+    check.includes('nested inner markdown rendered', innerDoc.text, '内层 ZIP 中的秘密');
+    check.includes('nested inner markdown rewrites image', innerDoc.text, 'src="/double-encrypted.zip/inner.zip/pic.png"');
+    const inner7zPrompt = await fetchText(`${server.url}/double-encrypted.zip/inner.7z/`, {
+      headers: { cookie: nestedCookie, referer: `${server.url}/double-encrypted.zip/inner.zip/` },
+    });
+    check.includes('third encrypted layer prompts separately', inner7zPrompt.text, 'id="archive-unlock-layer">inner.7z<');
+    check.excludes('third encrypted layer prompt leaks entries', inner7zPrompt.text, 'inner7z.md');
+    const inner7zWrong = await unlockArchive(server.url, 'double-encrypted.zip/inner.7z/', 'inner-pass', nestedCookie);
+    check.eq('inner 7z rejects another layer password', inner7zWrong.status, 401);
+    const inner7zOk = await unlockArchive(server.url, 'double-encrypted.zip/inner.7z/', 'inner-7z-pass', nestedCookie);
+    check.eq('inner 7z password accepted', inner7zOk.status, 200);
+    const inner7zLanding = await fetchText(`${server.url}/double-encrypted.zip/inner.7z/`, { headers: { cookie: nestedCookie } });
+    check.includes('inner 7z landing lists entries', inner7zLanding.text, 'inner7z.md');
+    const nestedRefresh = await fetchText(`${server.url}/double-encrypted.zip/inner.7z/`, {
+      headers: {
+        cookie: nestedCookie,
+        referer: `${server.url}/double-encrypted.zip/inner.7z/`,
+        'cache-control': 'max-age=0',
+      },
+    });
+    check.includes('nested refresh asks the outermost layer again', nestedRefresh.text, 'id="archive-unlock-layer">double-encrypted.zip<');
+    check.excludes('nested refresh leaks inner entries', nestedRefresh.text, 'inner7z.md');
+    check.includes('nested refresh clears the session', nestedRefresh.headers.get('set-cookie') || '', 'Max-Age=0');
+
+    // Multi-disk and corrupt encrypted archives are reported as archive
+    // errors, never as a wrong password or a password prompt.
+    const multiDisk = await fetchText(`${server.url}/encrypted-multidisk.zip/`);
+    check.eq('multi-disk zip is rejected as an archive error', multiDisk.status, 400);
+    check.includes('multi-disk error names the limitation', multiDisk.text, 'Multi-disk ZIP files are not supported');
+    check.excludes('multi-disk error is not reported as wrong password', multiDisk.text, '密码不正确');
+    check.excludes('multi-disk error shows no password prompt', multiDisk.text, 'archive-unlock-dialog');
+    const multiUnlock = await unlockArchive(server.url, 'encrypted-multidisk.zip/', 'aes-pass');
+    check.eq('multi-disk unlock reports a format error', multiUnlock.status, 400);
+    check.eq('multi-disk unlock uses the error envelope', multiUnlock.json?.status, 'error');
+    check.includes('multi-disk unlock message names the limitation', multiUnlock.json?.message || '', 'Multi-disk');
+    const corruptEnc = await fetchText(`${server.url}/encrypted-corrupt.zip/`);
+    check.eq('corrupt encrypted zip is rejected', corruptEnc.status, 400);
+    check.includes('corrupt encrypted zip reports a ZIP format error', corruptEnc.text, 'ZIP 格式错误');
+    check.excludes('corrupt encrypted zip is not reported as wrong password', corruptEnc.text, '密码不正确');
+    check.excludes('corrupt encrypted zip leaks no content', corruptEnc.text, 'AES ZIP 秘密');
+
+    // The unlock endpoint validates its target and stays an internal route.
+    const traversal = await fetch(`${server.url}/_archive?__mirador=archive`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body: new URLSearchParams({ path: 'encrypted-aes.zip/../sample.zip/', query: '', password: 'aes-pass' }),
+    });
+    check.eq('unlock endpoint rejects traversal targets', traversal.status, 400);
+    const nonArchive = await fetch(`${server.url}/_archive?__mirador=archive`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body: new URLSearchParams({ path: 'docs/a.md', query: '', password: 'aes-pass' }),
+    });
+    check.eq('unlock endpoint rejects non-archive targets', nonArchive.status, 404);
+    const noMarkerGet = await fetch(`${server.url}/_archive`);
+    check.eq('unlock path without marker is an ordinary missing file', noMarkerGet.status, 404);
+    const noMarkerPost = await fetch(`${server.url}/_archive`, { method: 'POST' });
+    check.eq('unlock endpoint requires the internal marker', noMarkerPost.status, 405);
+    const unlockGet = await fetch(`${server.url}/_archive?__mirador=archive`);
+    check.eq('unlock endpoint only accepts POST', unlockGet.status, 405);
     const highDict = await fetchText(`${server.url}/high-dict.tar.xz/`);
     check.includes('high-dict xz rejected', highDict.text, '无法预览');
     // #208: nested archives are enterable virtual directories. The bare URL
@@ -458,6 +733,125 @@ export default async function run(check) {
       await navPage.close();
     }
 
+    // #215 browser: the server-rendered dialog becomes a modal; wrong passwords
+    // stay inside it; in-archive links/subresources reuse the session; refresh,
+    // direct entry and every nested encrypted layer ask again.
+    const encPage = await browser.openPage();
+    await encPage.setViewport(1440, 900);
+    try {
+      await encPage.goto(`${server.url}/encrypted-aes.zip/`);
+      check.eq('browser encrypted prompt is a modal dialog', await encPage.waitFor(`(() => {
+        const d = document.getElementById('archive-unlock-dialog');
+        return !!d && d.open && d.matches(':modal');
+      })()`, 3000), true);
+      check.eq('browser encrypted prompt mounts archive island', await encPage.evaluate(`window.__miradorIslands?.mounted.includes('archive') === true`), true);
+      check.eq('browser encrypted prompt focuses the password field', await encPage.evaluate(`document.activeElement?.id === 'archive-unlock-password'`), true);
+      check.eq('browser encrypted prompt leaks no content', await encPage.evaluate(`!document.body.textContent.includes('secret.md') && !document.body.textContent.includes('AES ZIP 秘密')`), true);
+
+      // client-side validation stays inside the open dialog
+      await encPage.evaluate(`document.getElementById('archive-unlock-form').requestSubmit()`);
+      check.eq('browser empty password shows an inline dialog error', await encPage.waitFor(`(() => {
+        const d = document.getElementById('archive-unlock-dialog');
+        const e = document.getElementById('archive-unlock-error');
+        return !!d && d.open && d.matches(':modal') && e && !e.hidden && e.textContent.includes('请输入密码');
+      })()`, 2000), true);
+      check.eq('browser empty password keeps the prompt open', await encPage.evaluate(`location.pathname === '/encrypted-aes.zip/'`), true);
+
+      // wrong password: explicit inline error, dialog stays open, no content
+      await encPage.evaluate(`document.getElementById('archive-unlock-password').value = 'wrong-pass'; document.getElementById('archive-unlock-form').requestSubmit()`);
+      check.eq('browser wrong password shows an inline error', await encPage.waitFor(`(() => {
+        const d = document.getElementById('archive-unlock-dialog');
+        const e = document.getElementById('archive-unlock-error');
+        return !!d && d.open && d.matches(':modal') && e && !e.hidden && e.textContent.includes('密码不正确');
+      })()`, 3000), true);
+      check.eq('browser wrong password keeps the dialog open and hides content', await encPage.evaluate(`({
+        modal: document.getElementById('archive-unlock-dialog')?.matches(':modal') === true,
+        path: location.pathname,
+        leaked: document.body.textContent.includes('secret.md') || document.body.textContent.includes('AES ZIP 秘密'),
+        focused: document.activeElement?.id === 'archive-unlock-password',
+        submit: document.getElementById('archive-unlock-submit')?.disabled === false,
+      })`), { modal: true, path: '/encrypted-aes.zip/', leaked: false, focused: true, submit: true });
+      check.eq('browser password never appears in the URL', await encPage.evaluate(`!location.href.includes('wrong-pass') && !location.href.includes('aes-pass')`), true);
+
+      // right password -> listing
+      await encPage.evaluate(`document.getElementById('archive-unlock-password').value = 'aes-pass'; document.getElementById('archive-unlock-form').requestSubmit()`);
+      check.eq('browser right password opens the listing', await encPage.waitFor(`document.querySelector('.dir-row a.nm[href="/encrypted-aes.zip/secret.md"]') !== null`, 5000), true);
+      check.eq('browser listing removes the prompt and keeps the URL clean', await encPage.evaluate(`({
+        dialog: !!document.getElementById('archive-unlock-dialog'),
+        path: location.pathname,
+        search: location.search,
+        archiveIsland: document.body.dataset.islands.split(' ').includes('archive'),
+      })`), { dialog: false, path: '/encrypted-aes.zip/', search: '', archiveIsland: false });
+
+      // in-archive link click does not ask again; image subresource rides the session
+      await encPage.evaluate(`document.querySelector('.dir-row a.nm[href="/encrypted-aes.zip/secret.md"]').click()`);
+      check.eq('browser in-archive markdown link opens without a second prompt', await encPage.waitFor(`location.pathname === '/encrypted-aes.zip/secret.md' && document.querySelector('article') !== null`, 5000), true);
+      check.eq('browser in-archive markdown renders with its image subresource', await encPage.waitFor(`(() => {
+        const img = document.querySelector('article img');
+        return !!img && img.getAttribute('src') === '/encrypted-aes.zip/pic.png' && img.complete && img.naturalWidth > 0 && !document.getElementById('archive-unlock-dialog');
+      })()`, 4000), true);
+
+      // reload asks again and shows no archived content
+      await encPage.reload();
+      check.eq('browser reload asks for the password again', await encPage.waitFor(`(() => {
+        const d = document.getElementById('archive-unlock-dialog');
+        return !!d && d.open && d.matches(':modal');
+      })()`, 3000), true);
+      check.eq('browser reload before unlocking hides archived content', await encPage.evaluate(`!document.querySelector('article') && !document.body.textContent.includes('AES ZIP 秘密')`), true);
+      check.eq('browser reload prompt still names the encrypted layer', await encPage.evaluate(`document.getElementById('archive-unlock-layer')?.textContent`), 'encrypted-aes.zip');
+
+      // nested layers: outer prompt -> outer listing -> inner prompt -> inner listing
+      await encPage.goto(`${server.url}/double-encrypted.zip/`);
+      check.eq('browser nested outer prompt appears', await encPage.waitFor(`document.getElementById('archive-unlock-dialog')?.open === true && document.getElementById('archive-unlock-layer')?.textContent === 'double-encrypted.zip'`, 3000), true);
+      await encPage.evaluate(`document.getElementById('archive-unlock-password').value = 'outer-pass'; document.getElementById('archive-unlock-form').requestSubmit()`);
+      check.eq('browser nested outer password opens the outer listing', await encPage.waitFor(`document.querySelector('.dir-row a.nm[href="/double-encrypted.zip/inner.zip"]') !== null`, 5000), true);
+      await encPage.evaluate(`document.querySelector('.dir-row a.nm[href="/double-encrypted.zip/inner.zip"]').click()`);
+      check.eq('browser inner archive prompts with its own layer name', await encPage.waitFor(`location.pathname === '/double-encrypted.zip/inner.zip/' && document.getElementById('archive-unlock-dialog')?.open === true && document.getElementById('archive-unlock-layer')?.textContent === 'inner.zip'`, 5000), true);
+      check.eq('browser inner prompt hides inner entries', await encPage.evaluate(`!document.body.textContent.includes('inner.md') && !document.body.textContent.includes('内层 ZIP 中的秘密')`), true);
+      await encPage.evaluate(`document.getElementById('archive-unlock-password').value = 'wrong'; document.getElementById('archive-unlock-form').requestSubmit()`);
+      check.eq('browser wrong inner password error stays in the dialog', await encPage.waitFor(`(() => {
+        const d = document.getElementById('archive-unlock-dialog');
+        const e = document.getElementById('archive-unlock-error');
+        return !!d && d.open && e && !e.hidden && e.textContent.includes('密码不正确') && !document.body.textContent.includes('内层 ZIP 中的秘密');
+      })()`, 3000), true);
+      await encPage.evaluate(`document.getElementById('archive-unlock-password').value = 'inner-pass'; document.getElementById('archive-unlock-form').requestSubmit()`);
+      check.eq('browser inner password opens the inner listing', await encPage.waitFor(`document.querySelector('.dir-row a.nm[href="/double-encrypted.zip/inner.zip/inner.md"]') !== null`, 5000), true);
+      await encPage.evaluate(`document.querySelector('.dir-row a.nm[href="/double-encrypted.zip/inner.zip/inner.md"]').click()`);
+      check.eq('browser nested inner markdown renders and loads its image', await encPage.waitFor(`(() => {
+        const article = document.querySelector('article');
+        const img = article?.querySelector('img');
+        return location.pathname === '/double-encrypted.zip/inner.zip/inner.md' && !!article && article.textContent.includes('内层 ZIP 中的秘密') && !!img && img.complete && img.naturalWidth > 0;
+      })()`, 5000), true);
+      await encPage.goto(`${server.url}/double-encrypted.zip/inner.7z/`);
+      check.eq('browser direct entry into nested 7z asks the outermost password again', await encPage.waitFor(`document.getElementById('archive-unlock-dialog')?.open === true && document.getElementById('archive-unlock-layer')?.textContent === 'double-encrypted.zip'`, 3000), true);
+
+      // 7z with header encryption and data-only encryption both work in the browser
+      await encPage.goto(`${server.url}/encrypted.7z/`);
+      await encPage.waitFor(`document.getElementById('archive-unlock-dialog')?.open === true`, 3000);
+      await encPage.evaluate(`document.getElementById('archive-unlock-password').value = '7z-pass'; document.getElementById('archive-unlock-form').requestSubmit()`);
+      check.eq('browser 7z password opens the listing', await encPage.waitFor(`document.querySelector('.dir-row a.nm[href="/encrypted.7z/secret.md"]') !== null`, 5000), true);
+      await encPage.evaluate(`document.querySelector('.dir-row a.nm[href="/encrypted.7z/secret.md"]').click()`);
+      check.eq('browser 7z markdown renders', await encPage.waitFor(`document.querySelector('article')?.textContent.includes('7z 加密 Markdown') === true`, 5000), true);
+      await encPage.goto(`${server.url}/encrypted-data.7z/`);
+      check.eq('browser data-only encrypted 7z prompts', await encPage.waitFor(`document.getElementById('archive-unlock-dialog')?.open === true`, 3000), true);
+      await encPage.evaluate(`document.getElementById('archive-unlock-password').value = '7z-data-pass'; document.getElementById('archive-unlock-form').requestSubmit()`);
+      check.eq('browser data-only 7z password opens the listing', await encPage.waitFor(`document.querySelector('.dir-row a.nm[href="/encrypted-data.7z/secret.txt"]') !== null`, 5000), true);
+
+      // partial archive + cancel link
+      await encPage.goto(`${server.url}/partial-encrypted.zip/`);
+      await encPage.waitFor(`document.getElementById('archive-unlock-dialog')?.open === true`, 3000);
+      check.eq('browser partial archive prompt hides plain entries', await encPage.evaluate(`!document.body.textContent.includes('公开说明') && !document.body.textContent.includes('部分加密机密文本')`), true);
+      await encPage.evaluate(`document.getElementById('archive-unlock-password').value = 'partial-pass'; document.getElementById('archive-unlock-form').requestSubmit()`);
+      check.eq('browser partial archive lists both entry kinds', await encPage.waitFor(`document.querySelectorAll('.dir-row').length === 3`, 5000), true);
+      await encPage.goto(`${server.url}/encrypted.zip/`);
+      await encPage.waitFor(`document.getElementById('archive-unlock-dialog')?.open === true`, 3000);
+      check.eq('browser prompt cancel link returns to the real parent', await encPage.evaluate(`document.getElementById('archive-unlock-cancel')?.getAttribute('href')`), '/');
+      await encPage.evaluate(`document.getElementById('archive-unlock-cancel').click()`);
+      check.eq('browser cancel leaves the encrypted archive', await encPage.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 3000), true);
+    } finally {
+      await encPage.close();
+    }
+
     // #202 trust/safe boundaries on a separate untrusted server and safe mode.
     const untrusted = await startServer({ root: join(FIXTURES, 'archives/root'), mode: 'untrusted' });
     try {
@@ -482,6 +876,32 @@ export default async function run(check) {
       check.includes('nested html second origin raw content', untrustedNestedHtmlRaw.text, '<h1>Nested HTML</h1>');
       const untrustedNestedZip = await fetch(`${untrusted.url}/nested.zip/inner.zip/docs/?download=zip`, { redirect: 'manual' });
       check.eq('untrusted nested folder zip forbidden', untrustedNestedZip.status, 403);
+
+      // #215: untrusted HTML inside an encrypted archive still hands off to
+      // the second origin through a one-shot entry pass; direct second-origin
+      // access without an unlocked session stays a plain 403.
+      const untrustedEnc = await unlockArchive(untrusted.url, 'encrypted-aes.zip/', 'aes-pass');
+      check.eq('untrusted encrypted archive unlock status', untrustedEnc.status, 200);
+      const untrustedEncCookie = untrustedEnc.cookie;
+      await fetchText(`${untrusted.url}/encrypted-aes.zip/`, { headers: { cookie: untrustedEncCookie } });
+      const untrustedEncHtml = await fetch(`${untrusted.url}/encrypted-aes.zip/docs/page.html`, {
+        headers: { cookie: untrustedEncCookie, referer: `${untrusted.url}/encrypted-aes.zip/` },
+        redirect: 'manual',
+      });
+      check.eq('untrusted encrypted html redirects to second origin', untrustedEncHtml.status, 302);
+      const untrustedEncLocation = untrustedEncHtml.headers.get('location') || '';
+      check.includes('untrusted encrypted html location keeps archive path', untrustedEncLocation, '/encrypted-aes.zip/docs/page.html');
+      const untrustedEncRaw = await fetch(untrustedEncLocation, { headers: { cookie: untrustedEncCookie } });
+      check.eq('untrusted encrypted html second origin status', untrustedEncRaw.status, 200);
+      check.includes('untrusted encrypted html second origin content', await untrustedEncRaw.text(), '<h1>Archive HTML</h1>');
+      const untrustedEncSource = await fetchText(`${untrusted.url}/encrypted-aes.zip/docs/page.html?raw=1`, {
+        headers: { cookie: untrustedEncCookie, referer: `${untrusted.url}/encrypted-aes.zip/` },
+      });
+      check.includes('untrusted encrypted html source preview goes through the main origin', untrustedEncSource.text, 'href="/encrypted-aes.zip/docs/page.html"');
+      check.excludes('untrusted encrypted html source preview leaks no second-origin link', untrustedEncSource.text, 'href="http://127.0.0.1:');
+      const untrustedEncDirect = await fetch(untrustedEncLocation, { headers: { cookie: untrustedEncCookie } });
+      check.eq('untrusted encrypted html second origin requires a fresh entry pass', untrustedEncDirect.status, 403);
+      check.excludes('untrusted encrypted html second origin 403 leaks no content', await untrustedEncDirect.text(), '<h1>Archive HTML</h1>');
     } finally {
       await untrusted.stop();
     }
@@ -499,6 +919,14 @@ export default async function run(check) {
         const res = await fetch(`${safe.url}${uri}`, { redirect: 'manual' });
         check.eq(`safe nested archive hidden ${uri}`, res.status, 404);
       }
+      const safeEncrypted = await fetch(`${safe.url}/encrypted-aes.zip/`, { redirect: 'manual' });
+      check.eq('safe encrypted archive stays hidden', safeEncrypted.status, 404);
+      const safeUnlock = await fetch(`${safe.url}/_archive?__mirador=archive`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body: new URLSearchParams({ path: 'encrypted-aes.zip/', query: '', password: 'aes-pass' }),
+      });
+      check.eq('safe unlock endpoint stays hidden', safeUnlock.status, 404);
     } finally {
       await safe.stop();
     }
@@ -569,6 +997,19 @@ export default async function run(check) {
       } finally {
         await deeper.stop();
       }
+    }
+    // #215: verbose request logging records the unlock route but never the
+    // password or the POST body.
+    const verbose = await startServer({ root: join(FIXTURES, 'archives/root'), extraArgs: ['--verbose'] });
+    try {
+      const probePassword = 'log-probe-9f3c-secret';
+      await unlockArchive(verbose.url, 'encrypted-aes.zip/', probePassword);
+      await sleep(200);
+      const log = verbose.log();
+      check.excludes('verbose access log never contains the password', log, probePassword);
+      check.includes('verbose access log records the unlock route without a body', log, 'POST /_archive?__mirador=archive');
+    } finally {
+      await verbose.stop();
     }
     await page.close();
   } finally {

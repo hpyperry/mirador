@@ -745,6 +745,11 @@ pub(super) async fn html_page(
             islands.push("more");
         }
     }
+    // The password prompt on an encrypted archive page is the only consumer of
+    // the `archive` island; other archive pages keep their normal manifest.
+    if page.body.contains("data-archive-unlock=\"1\"") {
+        islands.push("archive");
+    }
     islands.push("totop");
     islands.push("scrollbar");
     if is_doc || page.kind == PageKind::Source {

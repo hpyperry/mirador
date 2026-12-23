@@ -48,6 +48,7 @@ use crate::settings_link;
 use crate::trust::{self, TrustState};
 use crate::util::random_hex;
 
+mod archive_unlock;
 mod asset_routes;
 mod browse;
 mod document;
@@ -300,6 +301,8 @@ pub struct AppState {
     pub settings_port: Option<u16>,
     pub tls: bool,
     pub archives: ArchiveStore,
+    /// Cookie-scoped in-memory unlock grants for encrypted archives (#215).
+    pub archive_unlocks: archive::ArchiveUnlocks,
     tokens: Arc<Mutex<HashMap<String, TokenEntry>>>,
     zip_tokens: Arc<Mutex<HashMap<String, ZipToken>>>,
     cache: Arc<Mutex<HashMap<PathBuf, CacheEntry>>>,
@@ -364,6 +367,7 @@ impl AppState {
             settings_port: None,
             tls: false,
             archives: ArchiveStore::new(),
+            archive_unlocks: archive::ArchiveUnlocks::new(),
             tokens: Arc::new(Mutex::new(HashMap::new())),
             zip_tokens: Arc::new(Mutex::new(HashMap::new())),
             cache: Arc::new(Mutex::new(HashMap::new())),
@@ -515,7 +519,8 @@ pub fn app(state: AppState) -> Router {
         Router::new()
             .route("/search", get(search))
             .route("/_format", any(format_source))
-            .route("/_nav", get(nav)),
+            .route("/_nav", get(nav))
+            .route("/_archive", any(archive_unlock::archive_unlock_route)),
     )
     .fallback(handle)
     .with_state(state.clone())
@@ -1384,6 +1389,7 @@ async fn handle_inner(
         &query,
         is_head,
         mode,
+        None,
     )
     .await;
 }
@@ -1400,6 +1406,7 @@ async fn handle_file(
     query: &HashMap<String, String>,
     is_head: bool,
     mode: ServeMode,
+    archive_access: Option<&archive_unlock::ArchiveAccess>,
 ) -> Response {
     let info = classify(path).await;
 
@@ -1523,6 +1530,15 @@ async fn handle_file(
             // iframe on this one. That is what makes storage, service workers
             // and module scripts work without giving the page mirador's origin.
             if let Some(origin) = html_origin(state, headers) {
+                // Untrusted HTML from an encrypted archive must carry the
+                // unlock through the port boundary: the second origin is a
+                // document request whose cross-origin Referer has no path, so
+                // hand it a one-shot entry pass on the shared host cookie.
+                if archive_unlock::is_document_request(headers)
+                    && let Some(access) = archive_access
+                {
+                    access.set_entry_pass();
+                }
                 return temporary_redirect(&html_redirect_location(&origin, uri));
             }
             if !source_enabled {

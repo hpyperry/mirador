@@ -15,11 +15,13 @@ use std::fs::{self, File};
 use std::hash::{Hash, Hasher};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::limits::{ArchiveLimits, size_label};
+use crate::util::sha256_hex;
+use zeroize::Zeroizing;
 
 const STALE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 const OWNER_LOCK_FILE: &str = ".mirador-owner.lock";
@@ -28,6 +30,11 @@ const OWNER_LOCK_FILE: &str = ".mirador-owner.lock";
 /// applied; 128 MiB still allows the common `xz -9` preset.
 const XZ_MEM_LIMIT_KB: u32 = 128 * 1024;
 const SEVEN_Z_MEM_LIMIT_KB: usize = 128 * 1024;
+/// How long an in-memory unlock grant survives without use. Refreshing/entering
+/// again always asks for the password; this only bounds abandoned tabs.
+const UNLOCK_TTL: Duration = Duration::from_secs(30 * 60);
+const MAX_UNLOCK_SESSIONS: usize = 32;
+const PASSWORD_FINGERPRINT_DOMAIN: &str = "mirador-archive-password\0";
 
 /// ZIP-based containers exposed as virtual archives. They keep their own
 /// extension as the page label; extraction is always the ZIP path.
@@ -138,25 +145,55 @@ pub async fn detect(root: &Path, rel: &str) -> Option<ArchiveRequest> {
     None
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArchiveErrorKind {
+    Other,
+    TooLarge,
+    /// The archive has encrypted entries and no usable password was supplied.
+    /// Callers turn this into a password prompt instead of an error page.
+    PasswordRequired,
+    /// The supplied password did not decrypt the archive (or the encrypted
+    /// data is damaged; the two cases are indistinguishable for AES/ZipCrypto).
+    BadPassword,
+}
+
 #[derive(Debug, Clone)]
 pub struct ArchiveError {
     pub message: String,
-    pub too_large: bool,
+    pub kind: ArchiveErrorKind,
 }
 
 impl ArchiveError {
-    fn new(message: impl Into<String>) -> Self {
+    pub(crate) fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
-            too_large: false,
+            kind: ArchiveErrorKind::Other,
         }
     }
 
     fn too_large(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
-            too_large: true,
+            kind: ArchiveErrorKind::TooLarge,
         }
+    }
+
+    fn password_required() -> Self {
+        Self {
+            message: "压缩包已加密，需要输入密码".to_string(),
+            kind: ArchiveErrorKind::PasswordRequired,
+        }
+    }
+
+    fn bad_password() -> Self {
+        Self {
+            message: "密码不正确，或加密数据已损坏，请重试".to_string(),
+            kind: ArchiveErrorKind::BadPassword,
+        }
+    }
+
+    pub fn is_too_large(&self) -> bool {
+        self.kind == ArchiveErrorKind::TooLarge
     }
 }
 
@@ -251,16 +288,133 @@ impl Extracted {
     }
 }
 
+/// Cookie-scoped, in-memory unlock grants for encrypted archives. Passwords
+/// live only in this process memory (zeroized when a session is dropped),
+/// keyed by the canonical archive path. Nothing here is written to the
+/// profile, settings, URL or access log.
+#[derive(Clone, Default)]
+pub struct ArchiveUnlocks {
+    sessions: Arc<Mutex<HashMap<String, Arc<UnlockSession>>>>,
+}
+
+pub struct UnlockSession {
+    grants: Mutex<HashMap<PathBuf, Zeroizing<String>>>,
+    entry_pass: AtomicBool,
+    last_used: Mutex<Instant>,
+}
+
+impl Default for UnlockSession {
+    fn default() -> Self {
+        Self {
+            grants: Mutex::new(HashMap::new()),
+            entry_pass: AtomicBool::new(false),
+            last_used: Mutex::new(Instant::now()),
+        }
+    }
+}
+
+impl ArchiveUnlocks {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Look up a live session; expired sessions are dropped on the way.
+    pub fn open(&self, id: &str) -> Option<Arc<UnlockSession>> {
+        let mut sessions = lock_recover(&self.sessions);
+        prune_unlocks(&mut sessions);
+        let session = sessions.get(id)?.clone();
+        session.touch();
+        Some(session)
+    }
+
+    /// Store `password` for `archive` under an existing session or a fresh
+    /// one. Returns the (possibly new) session id for the cookie.
+    pub fn grant(&self, id: Option<&str>, archive: &Path, password: &str) -> String {
+        let mut sessions = lock_recover(&self.sessions);
+        prune_unlocks(&mut sessions);
+        let (session_id, session) = match id.and_then(|id| sessions.get(id).cloned()) {
+            Some(session) => (id.unwrap_or_default().to_string(), session),
+            None => {
+                let new_id = crate::util::random_hex(32);
+                let session = Arc::new(UnlockSession::default());
+                sessions.insert(new_id.clone(), session.clone());
+                (new_id, session)
+            }
+        };
+        session.grant(archive, password);
+        while sessions.len() > MAX_UNLOCK_SESSIONS {
+            let victim = sessions
+                .iter()
+                .filter(|(candidate, _)| **candidate != session_id)
+                .min_by_key(|(_, session)| session.last_used())
+                .map(|(candidate, _)| candidate.clone());
+            let Some(victim) = victim else { break };
+            sessions.remove(&victim);
+        }
+        session_id
+    }
+
+    pub fn revoke(&self, id: &str) {
+        lock_recover(&self.sessions).remove(id);
+    }
+}
+
+impl UnlockSession {
+    /// Password for one archive layer, if this session unlocked it.
+    pub fn password_for(&self, archive: &Path) -> Option<Zeroizing<String>> {
+        lock_recover(&self.grants).get(archive).cloned()
+    }
+
+    fn grant(&self, archive: &Path, password: &str) {
+        lock_recover(&self.grants)
+            .insert(archive.to_path_buf(), Zeroizing::new(password.to_string()));
+        self.touch();
+    }
+
+    fn touch(&self) {
+        *lock_recover(&self.last_used) = Instant::now();
+    }
+
+    fn last_used(&self) -> Instant {
+        *lock_recover(&self.last_used)
+    }
+
+    /// One-shot allowance for the document request that follows a successful
+    /// unlock. Reloads are detected by the browser's `Cache-Control: max-age=0`
+    /// and direct entries by the missing in-archive Referer; the request right
+    /// after an unlock (and its native form 303) must pass once regardless.
+    pub fn take_entry_pass(&self) -> bool {
+        self.entry_pass.swap(false, Ordering::SeqCst)
+    }
+
+    pub fn set_entry_pass(&self) {
+        self.entry_pass.store(true, Ordering::SeqCst);
+    }
+
+    pub fn has_grants(&self) -> bool {
+        !lock_recover(&self.grants).is_empty()
+    }
+}
+
+fn prune_unlocks(sessions: &mut HashMap<String, Arc<UnlockSession>>) {
+    let now = Instant::now();
+    sessions.retain(|_, session| now.duration_since(session.last_used()) < UNLOCK_TTL);
+}
+
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct CacheKey {
     path: PathBuf,
     mtime_secs: u64,
     mtime_nanos: u32,
     size: u64,
+    /// `None` for plain archives; a domain-separated SHA-256 fingerprint of the
+    /// password otherwise. The plaintext password never enters a cache key,
+    /// log line or Debug output.
+    password: Option<String>,
 }
 
 impl CacheKey {
-    fn new(request: &ArchiveRequest) -> Self {
+    fn new(request: &ArchiveRequest, password: Option<&str>) -> Self {
         let (mtime_secs, mtime_nanos) = request
             .mtime
             .duration_since(UNIX_EPOCH)
@@ -271,8 +425,13 @@ impl CacheKey {
             mtime_secs,
             mtime_nanos,
             size: request.size,
+            password: password.map(password_fingerprint),
         }
     }
+}
+
+fn password_fingerprint(password: &str) -> String {
+    sha256_hex(&format!("{PASSWORD_FINGERPRINT_DOMAIN}{password}"))
 }
 
 #[derive(Default)]
@@ -353,6 +512,25 @@ impl ArchiveStore {
     /// Extract an archive once and return the cached tree. This is blocking;
     /// callers run it inside `spawn_blocking`.
     pub fn get(&self, request: &ArchiveRequest) -> Result<Arc<Extracted>, ArchiveError> {
+        self.get_inner(request, None)
+    }
+
+    /// Extract an encrypted archive (or reuse the cached tree) with `password`.
+    /// The password is converted to a cache-key fingerprint here and never
+    /// stored in the cache, logs or extracted paths.
+    pub fn get_with_password(
+        &self,
+        request: &ArchiveRequest,
+        password: &str,
+    ) -> Result<Arc<Extracted>, ArchiveError> {
+        self.get_inner(request, Some(password))
+    }
+
+    fn get_inner(
+        &self,
+        request: &ArchiveRequest,
+        password: Option<&str>,
+    ) -> Result<Arc<Extracted>, ArchiveError> {
         let limits = self.inner.limits;
         if request.size > limits.max_bytes {
             return Err(ArchiveError::too_large(format!(
@@ -360,7 +538,7 @@ impl ArchiveStore {
                 size_label(limits.max_bytes)
             )));
         }
-        let key = CacheKey::new(request);
+        let key = CacheKey::new(request, password);
         let tick = self.inner.tick.fetch_add(1, Ordering::Relaxed);
 
         {
@@ -389,7 +567,7 @@ impl ArchiveStore {
         }
         create_private_dir(&dest)?;
 
-        let extracted = match extract_archive(request, &dest, limits) {
+        let extracted = match extract_archive(request, &dest, limits, password) {
             Ok(meta) => meta,
             Err(error) => {
                 fs::remove_dir_all(&dest).ok();
@@ -576,15 +754,16 @@ fn extract_archive(
     request: &ArchiveRequest,
     dest: &Path,
     limits: ArchiveLimits,
+    password: Option<&str>,
 ) -> Result<ExtractedMeta, ArchiveError> {
     let mut budget = Budget::with_limits(limits);
     match request.kind {
-        ArchiveKind::Zip => extract_zip(&request.path, dest, &mut budget)?,
+        ArchiveKind::Zip => extract_zip(&request.path, dest, &mut budget, password)?,
         ArchiveKind::Tar => extract_tar(&request.path, dest, &mut budget)?,
         ArchiveKind::TarGz => extract_tar_gz(&request.path, dest, &mut budget)?,
         ArchiveKind::TarBz2 => extract_tar_bz2(&request.path, dest, &mut budget)?,
         ArchiveKind::TarXz => extract_tar_xz(&request.path, dest, &mut budget)?,
-        ArchiveKind::SevenZ => extract_7z(&request.path, dest, &mut budget)?,
+        ArchiveKind::SevenZ => extract_7z(&request.path, dest, &mut budget, password)?,
     }
     Ok(ExtractedMeta {
         bytes: budget.bytes,
@@ -760,18 +939,51 @@ fn seven_z_special_kind(entry: &sevenz_rust2::ArchiveEntry) -> Option<SkipKind> 
     unix_special_kind(entry.windows_attributes >> 16)
 }
 
-fn extract_zip(path: &Path, dest: &Path, budget: &mut Budget) -> Result<(), ArchiveError> {
+fn zip_entry_error(error: zip::result::ZipError) -> ArchiveError {
+    match error {
+        zip::result::ZipError::UnsupportedArchive(message)
+            if message == zip::result::ZipError::PASSWORD_REQUIRED =>
+        {
+            ArchiveError::password_required()
+        }
+        zip::result::ZipError::InvalidPassword => ArchiveError::bad_password(),
+        other => ArchiveError::new(format!("ZIP 条目读取失败: {other}")),
+    }
+}
+
+fn extract_zip(
+    path: &Path,
+    dest: &Path,
+    budget: &mut Budget,
+    password: Option<&str>,
+) -> Result<(), ArchiveError> {
     let file = fs::File::open(path)
         .map_err(|error| ArchiveError::new(format!("无法打开 ZIP: {error}")))?;
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|error| ArchiveError::new(format!("ZIP 格式错误: {error}")))?;
+    // Inspect the encryption flags before writing anything: a mixed ZIP
+    // (some plain entries, some encrypted) must not expose the plain entries
+    // to a request that never supplied a password.
+    let mut encrypted_entries = 0usize;
     for index in 0..archive.len() {
-        let mut file = archive
-            .by_index(index)
-            .map_err(|error| ArchiveError::new(format!("ZIP 条目读取失败: {error}")))?;
-        if file.encrypted() {
-            return Err(ArchiveError::new("加密压缩包不支持预览"));
+        let entry = archive.by_index_raw(index).map_err(zip_entry_error)?;
+        if entry.encrypted() {
+            encrypted_entries += 1;
         }
+    }
+    if encrypted_entries > 0 && password.is_none() {
+        return Err(ArchiveError::password_required());
+    }
+    for index in 0..archive.len() {
+        // `by_index_decrypt` ignores the password for plain entries, so one
+        // password can open partially encrypted ZIPs (all encrypted entries
+        // share the archive password).
+        let opened = match password {
+            Some(password) => archive.by_index_decrypt(index, password.as_bytes()),
+            None => archive.by_index(index),
+        };
+        let mut file = opened.map_err(zip_entry_error)?;
+        let encrypted = file.encrypted();
         let unix_mode = file.unix_mode();
         let skip = unix_mode.and_then(unix_special_kind);
         let utf8_flag = file.flags().as_u16() & 0x0800 != 0;
@@ -792,7 +1004,16 @@ fn extract_zip(path: &Path, dest: &Path, budget: &mut Budget) -> Result<(), Arch
         }
         let mtime = file.last_modified().and_then(zip_mtime);
         let size = file.size();
-        write_file(dest, &rel, &mut file, size, mtime, budget)?;
+        match write_file(dest, &rel, &mut file, size, mtime, budget) {
+            Ok(()) => {}
+            // ZipCrypto has no authentication and AES checks its HMAC at EOF;
+            // either way a read failure on an encrypted entry is best reported
+            // as a rejected password rather than a generic write error.
+            Err(error) if encrypted && error.kind == ArchiveErrorKind::Other => {
+                return Err(ArchiveError::bad_password());
+            }
+            Err(error) => return Err(error),
+        }
     }
     Ok(())
 }
@@ -882,7 +1103,30 @@ fn extract_tar_reader<R: Read>(
     Ok(())
 }
 
-fn extract_7z(path: &Path, dest: &Path, budget: &mut Budget) -> Result<(), ArchiveError> {
+fn seven_z_error(error: sevenz_rust2::Error, password_supplied: bool) -> ArchiveError {
+    match error {
+        sevenz_rust2::Error::PasswordRequired => ArchiveError::password_required(),
+        sevenz_rust2::Error::MaybeBadPassword(_) => ArchiveError::bad_password(),
+        // Wrong passwords for header-encrypted archives usually surface as a
+        // CRC/next-header check failure before any entry is decoded. Without a
+        // supplied password the same errors mean a corrupt archive.
+        sevenz_rust2::Error::ChecksumVerificationFailed
+        | sevenz_rust2::Error::NextHeaderCrcMismatch
+            if password_supplied =>
+        {
+            ArchiveError::bad_password()
+        }
+        sevenz_rust2::Error::MaxMemLimited { .. } => ArchiveError::new("7z 解压内存超过上限"),
+        other => ArchiveError::new(format!("7z 解压失败: {other}")),
+    }
+}
+
+fn extract_7z(
+    path: &Path,
+    dest: &Path,
+    budget: &mut Budget,
+    password: Option<&str>,
+) -> Result<(), ArchiveError> {
     let root = dest.to_path_buf();
     let file =
         fs::File::open(path).map_err(|error| ArchiveError::new(format!("无法打开 7z: {error}")))?;
@@ -890,9 +1134,14 @@ fn extract_7z(path: &Path, dest: &Path, budget: &mut Budget) -> Result<(), Archi
         .max_total_size(budget.limits.max_extracted_bytes)
         .max_entries(budget.limits.max_entries)
         .max_memory_kb(SEVEN_Z_MEM_LIMIT_KB);
-    let result = sevenz_rust2::decompress_with_extract_fn_and_limits(
+    let seven_password = match password {
+        Some(password) => sevenz_rust2::Password::from(password),
+        None => sevenz_rust2::Password::empty(),
+    };
+    let result = sevenz_rust2::decompress_with_extract_fn_password_and_limits(
         file,
         dest,
+        seven_password,
         limits,
         |entry, reader, _| {
             if entry.is_anti_item || entry.name.is_empty() {
@@ -918,18 +1167,25 @@ fn extract_7z(path: &Path, dest: &Path, budget: &mut Budget) -> Result<(), Archi
             let mtime = entry
                 .has_last_modified_date
                 .then(|| SystemTime::from(entry.last_modified_date));
-            write_file(&root, &rel, reader, entry.size, mtime, budget)
-                .map_err(|error| sevenz_rust2::Error::Other(error.message.into()))?;
+            match write_file(&root, &rel, reader, entry.size, mtime, budget) {
+                Ok(()) => {}
+                // Data-only 7z encryption fails while decoding the stream; a
+                // write error under a supplied password is a rejected password
+                // (budget errors stay budget errors).
+                Err(error) if password.is_some() && error.kind == ArchiveErrorKind::Other => {
+                    return Err(sevenz_rust2::Error::MaybeBadPassword(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        error.message,
+                    )));
+                }
+                Err(error) => {
+                    return Err(sevenz_rust2::Error::Other(error.message.into()));
+                }
+            }
             Ok(true)
         },
     );
-    result.map_err(|error| match error {
-        sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_) => {
-            ArchiveError::new("加密压缩包不支持预览")
-        }
-        sevenz_rust2::Error::MaxMemLimited { .. } => ArchiveError::new("7z 解压内存超过上限"),
-        other => ArchiveError::new(format!("7z 解压失败: {other}")),
-    })
+    result.map_err(|error| seven_z_error(error, password.is_some()))
 }
 
 #[cfg(test)]
@@ -1062,7 +1318,7 @@ mod tests {
         .get(&request_a)
         .unwrap_err();
         assert!(
-            error.too_large && error.message.contains("压缩包超过 1 字节 上限"),
+            error.is_too_large() && error.message.contains("压缩包超过 1 字节 上限"),
             "{error}"
         );
 
@@ -1133,6 +1389,7 @@ mod tests {
             mtime_secs: 0,
             mtime_nanos: 0,
             size: 1,
+            password: None,
         };
         let max_cache_bytes = ArchiveLimits::default().cache_bytes;
         let bytes = max_cache_bytes / 2 + 1;
@@ -1190,6 +1447,7 @@ mod tests {
             mtime_secs: 0,
             mtime_nanos: 0,
             size: 1,
+            password: None,
         };
         let max_cache_bytes = ArchiveLimits::default().cache_bytes;
         let bytes = max_cache_bytes / 2 + 1;
@@ -1234,6 +1492,7 @@ mod tests {
             mtime_secs: 0,
             mtime_nanos: 0,
             size: 1,
+            password: None,
         };
         let entry = Arc::new(Extracted {
             root: root.clone(),
@@ -1447,7 +1706,7 @@ mod tests {
         fs::write(&archive_path, &bytes).unwrap();
         let dest = path.path().join("out");
         fs::create_dir_all(&dest).unwrap();
-        let error = extract_7z(&archive_path, &dest, &mut Budget::default()).unwrap_err();
+        let error = extract_7z(&archive_path, &dest, &mut Budget::default(), None).unwrap_err();
         assert!(
             error.message.contains("memory")
                 || error.message.contains("内存")
@@ -1557,5 +1816,168 @@ mod tests {
             fs::read_to_string(third.root.join("a.txt")).unwrap(),
             "changed-content"
         );
+    }
+
+    fn encrypted_fixture(name: &str) -> ArchiveRequest {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/archives/root")
+            .join(name);
+        let metadata = fs::metadata(&path).unwrap();
+        ArchiveRequest {
+            path,
+            archive_rel: name.to_string(),
+            entry_rel: String::new(),
+            kind: ArchiveKind::detect(Path::new(name)).unwrap(),
+            size: metadata.len(),
+            mtime: metadata.modified().unwrap(),
+        }
+    }
+
+    #[test]
+    fn zipcrypto_password_required_wrong_then_right() {
+        let request = encrypted_fixture("encrypted.zip");
+        let store = ArchiveStore::new();
+        let error = store.get(&request).unwrap_err();
+        assert_eq!(error.kind, ArchiveErrorKind::PasswordRequired, "{error}");
+        let error = store.get_with_password(&request, "nope").unwrap_err();
+        assert_eq!(error.kind, ArchiveErrorKind::BadPassword, "{error}");
+        assert!(error.message.contains("密码不正确"), "{error}");
+        let extracted = store.get_with_password(&request, "secret").unwrap();
+        assert_eq!(
+            fs::read_to_string(extracted.root.join("secret.txt")).unwrap(),
+            "secret payload\n"
+        );
+        // The same password reuses the cache; the wrong one never populated it.
+        assert!(Arc::ptr_eq(
+            &extracted,
+            &store.get_with_password(&request, "secret").unwrap()
+        ));
+        assert_eq!(
+            store.get(&request).unwrap_err().kind,
+            ArchiveErrorKind::PasswordRequired
+        );
+    }
+
+    #[test]
+    fn aes_zip_and_partial_encryption_need_one_password() {
+        let request = encrypted_fixture("encrypted-aes.zip");
+        let store = ArchiveStore::new();
+        assert_eq!(
+            store.get(&request).unwrap_err().kind,
+            ArchiveErrorKind::PasswordRequired
+        );
+        assert_eq!(
+            store
+                .get_with_password(&request, "wrong-pass")
+                .unwrap_err()
+                .kind,
+            ArchiveErrorKind::BadPassword
+        );
+        let extracted = store.get_with_password(&request, "aes-pass").unwrap();
+        assert!(extracted.root.join("secret.md").is_file());
+        assert!(extracted.root.join("pic.png").is_file());
+        assert!(extracted.root.join("docs/page.html").is_file());
+
+        // Partially encrypted ZIP: plain entries are not exposed before the
+        // password is supplied, then both plain and encrypted entries work.
+        let partial = encrypted_fixture("partial-encrypted.zip");
+        assert_eq!(
+            store.get(&partial).unwrap_err().kind,
+            ArchiveErrorKind::PasswordRequired
+        );
+        assert_eq!(
+            store.get_with_password(&partial, "wrong").unwrap_err().kind,
+            ArchiveErrorKind::BadPassword
+        );
+        let extracted = store.get_with_password(&partial, "partial-pass").unwrap();
+        assert_eq!(
+            fs::read_to_string(extracted.root.join("locked.txt")).unwrap(),
+            "部分加密机密文本\n"
+        );
+        assert_eq!(
+            fs::read_to_string(extracted.root.join("plain.txt")).unwrap(),
+            "公开说明：此条目未加密\n"
+        );
+        assert!(extracted.root.join("docs/plain.md").is_file());
+    }
+
+    #[test]
+    fn seven_z_header_and_data_encryption_by_password() {
+        for (name, password, path, expected) in [
+            ("encrypted.7z", "7z-pass", "secret.md", "# 7z 加密 Markdown"),
+            (
+                "encrypted-data.7z",
+                "7z-data-pass",
+                "secret.txt",
+                "7z 数据加密机密文本",
+            ),
+        ] {
+            let request = encrypted_fixture(name);
+            let store = ArchiveStore::new();
+            let error = store.get(&request).unwrap_err();
+            assert_eq!(
+                error.kind,
+                ArchiveErrorKind::PasswordRequired,
+                "{name}: {error}"
+            );
+            let error = store.get_with_password(&request, "wrong").unwrap_err();
+            assert_eq!(error.kind, ArchiveErrorKind::BadPassword, "{name}: {error}");
+            let extracted = store.get_with_password(&request, password).unwrap();
+            let content = fs::read_to_string(extracted.root.join(path)).unwrap();
+            assert!(content.contains(expected), "{name}: {content}");
+        }
+    }
+
+    #[test]
+    fn corrupt_encrypted_zip_is_not_reported_as_wrong_password() {
+        let request = encrypted_fixture("encrypted-corrupt.zip");
+        let store = ArchiveStore::new();
+        let error = store.get(&request).unwrap_err();
+        assert_ne!(error.kind, ArchiveErrorKind::PasswordRequired, "{error}");
+        assert_ne!(error.kind, ArchiveErrorKind::BadPassword, "{error}");
+        assert!(error.message.contains("ZIP"), "{error}");
+    }
+
+    #[test]
+    fn password_cache_key_is_fingerprinted() {
+        let request = encrypted_fixture("encrypted.zip");
+        let right = CacheKey::new(&request, Some("secret"));
+        let wrong = CacheKey::new(&request, Some("other"));
+        assert_ne!(right, wrong);
+        assert_eq!(right, CacheKey::new(&request, Some("secret")));
+        let debug = format!("{right:?}");
+        assert!(!debug.contains("secret"), "{debug}");
+        assert!(debug.contains("password: Some("), "{debug}");
+    }
+
+    #[test]
+    fn unlock_sessions_hold_grants_and_one_shot_entry_pass() {
+        let unlocks = ArchiveUnlocks::new();
+        let archive = Path::new("/tmp/secret.zip");
+        let id = unlocks.grant(None, archive, "pass");
+        let session = unlocks.open(&id).unwrap();
+        assert_eq!(
+            session.password_for(archive).as_deref().map(String::as_str),
+            Some("pass")
+        );
+        assert!(session.password_for(Path::new("/tmp/other.zip")).is_none());
+        assert!(!session.take_entry_pass());
+        session.set_entry_pass();
+        assert!(session.take_entry_pass());
+        assert!(!session.take_entry_pass());
+        unlocks.revoke(&id);
+        assert!(unlocks.open(&id).is_none());
+    }
+
+    #[test]
+    fn encrypted_archives_keep_budget_limits() {
+        let request = encrypted_fixture("encrypted-aes.zip");
+        let store = ArchiveStore::with_limits(ArchiveLimits {
+            max_entries: 1,
+            ..Default::default()
+        });
+        let error = store.get_with_password(&request, "aes-pass").unwrap_err();
+        assert_eq!(error.kind, ArchiveErrorKind::TooLarge, "{error}");
+        assert!(error.message.contains("压缩包条目超过 1 个"), "{error}");
     }
 }

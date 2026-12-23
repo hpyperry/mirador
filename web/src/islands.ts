@@ -17,6 +17,7 @@ import { mountMinimap } from './islands/minimap';
 import { mountCardScrollbar } from './islands/cardscroll';
 import { mountExport } from './islands/export';
 import { mountSettings } from './islands/settings';
+import { mountArchiveUnlock } from './islands/archive';
 
 export const islands: Record<string, IslandDefinition> = {
   appearance: {
@@ -114,6 +115,12 @@ export const islands: Record<string, IslandDefinition> = {
     when: 'immediate',
     root: () => document.querySelector('.content-card'),
     mount: mountCardScrollbar,
+  },
+  archive: {
+    name: 'archive',
+    when: 'immediate',
+    root: () => document.getElementById('archive-unlock-dialog'),
+    mount: mountArchiveUnlock,
   },
   settings: {
     name: 'settings',

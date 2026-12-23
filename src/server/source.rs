@@ -127,6 +127,11 @@ pub(super) async fn source_page(
     let preview_href = if info.kind == Kind::Html && !state.safe {
         if state.trust.trusted {
             Some(format!("/{}", encode_path(rel)))
+        } else if archive::detect(&state.root, rel).await.is_some() {
+            // HTML inside an archive hands off through the main origin first:
+            // the unlock gate validates the session and passes a one-shot
+            // entry token across the port boundary to the second origin.
+            Some(format!("/{}", encode_path(rel)))
         } else {
             html_origin(state, headers).map(|origin| format!("{origin}/{}", encode_path(rel)))
         }

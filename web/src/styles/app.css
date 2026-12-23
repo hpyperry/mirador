@@ -4037,6 +4037,60 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
   .settings-profile-actions .action { justify-content: center; }
 }
 
+/* Encrypted archive password prompt (#215). Reuses the dialog visual language
+   of the settings modals; the lock page keeps the dialog in normal flow when
+   JS is off and the archive island upgrades it to a modal when JS runs. */
+.archive-lock-page { display: flex; align-items: center; justify-content: center; min-height: min(70vh, 640px); }
+.archive-lock-dialog {
+  width: min(440px, calc(100vw - 32px));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 20px;
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-3);
+}
+.archive-lock-dialog[open] { animation: m3-pop-in var(--md-sys-motion-duration-medium-1) var(--md-sys-motion-easing-emphasized-decelerate); }
+.archive-lock-dialog::backdrop { background: rgba(0, 0, 0, 0.42); }
+.archive-lock-form { display: grid; gap: 14px; padding: 22px 24px 20px; }
+.archive-lock-head { display: flex; align-items: flex-start; gap: 12px; }
+.archive-lock-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; flex: 0 0 auto; border-radius: 50%;
+  background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);
+}
+.archive-lock-icon .icon.material-symbols-rounded { width: 22px; height: 22px; font-size: 22px; }
+.archive-lock-heading { display: grid; gap: 4px; min-width: 0; }
+.archive-lock-title { margin: 0; padding: 0; border-bottom: 0; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-title-large); }
+.archive-lock-desc { margin: 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); line-height: 1.55; overflow-wrap: anywhere; }
+.archive-lock-desc strong { color: var(--md-sys-color-on-surface); font-weight: 600; }
+.archive-lock-field { display: grid; gap: 6px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-medium); }
+.archive-lock-field input {
+  width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 12px;
+  border: 1px solid var(--md-sys-color-outline); border-radius: 10px;
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-body-medium);
+}
+.archive-lock-field input:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 1px; border-color: transparent; }
+.archive-lock-field input[aria-invalid="true"] { border-color: var(--md-sys-color-error); }
+.archive-lock-hint { margin: -4px 0 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); line-height: 1.5; }
+.archive-lock-error {
+  margin: 0; padding: 8px 10px; border-radius: 10px;
+  background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container);
+  font: var(--md-sys-typescale-body-small);
+}
+.archive-lock-error[hidden] { display: none; }
+.archive-lock-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+@media screen and (max-width: 640px) {
+  .archive-lock-form { padding: 18px 18px 16px; }
+  .archive-lock-actions { flex-direction: column-reverse; }
+  .archive-lock-actions .action { justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .archive-lock-dialog[open] { animation: none; }
+}
+
 .plugin-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; font: var(--md-sys-typescale-body-small); color: var(--md-sys-color-on-surface-variant); }
 .plugin-list strong { color: var(--md-sys-color-on-surface); font-weight: 500; }
 .plugin-diagnostics { margin: 4px 0 0; padding-left: 18px; color: var(--md-sys-color-error); font: var(--md-sys-typescale-body-small); }
