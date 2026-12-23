@@ -6,14 +6,16 @@
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::sync::Arc;
 
-use mirador::archive::{
-    ArchiveKind, ArchiveRequest, ArchiveStore, FollowedLinks, LinkPolicy, SkippedEntries,
-};
+use mirador::archive::{ArchiveKind, ArchiveRequest, ArchiveStore, SkippedEntries};
+#[cfg(unix)]
+use mirador::archive::{FollowedLinks, LinkPolicy};
 
 /// Mirrors `archive::MAX_SYMLINK_TARGET`: the longest link target Trust mode
 /// materializes before falling back to a counted skip.
+#[cfg(unix)]
 const MAX_SYMLINK_TARGET: usize = 4096;
 
 fn archive_request(path: &Path, kind: ArchiveKind) -> ArchiveRequest {
