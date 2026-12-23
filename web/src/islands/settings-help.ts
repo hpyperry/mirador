@@ -188,7 +188,9 @@ export function mountSettingsHelp(root: ParentNode = document): void {
       positionFloating(trigger, panel);
     }
     trigger.setAttribute('aria-expanded', 'true');
-    ignoreScrollUntil = performance.now() + 200;
+    // Only a keyboard focus can auto-scroll the trigger into view; hover and
+    // click opens must not swallow the user's very next wheel/touch scroll.
+    ignoreScrollUntil = source === 'focus' ? performance.now() + 200 : 0;
     active = {
       trigger,
       panel,
@@ -240,7 +242,11 @@ export function mountSettingsHelp(root: ParentNode = document): void {
       event.stopPropagation();
       if (active?.trigger === trigger) {
         if (active.pinned) closeHelp({ restoreFocus: true });
-        else active.pinned = true;
+        else {
+          active.pinned = true;
+          active.source = 'click';
+          ignoreScrollUntil = 0;
+        }
       } else {
         openHelp(trigger, 'click');
       }

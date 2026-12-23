@@ -1,0 +1,482 @@
+{
+  "encryptedAesPrompt": {
+    "open": true,
+    "modal": true,
+    "focused": "archive-unlock-password",
+    "title": "压缩包已加密",
+    "layer": "encrypted-aes.zip",
+    "passwordType": "password",
+    "autocomplete": "off",
+    "rows": 0,
+    "content": false,
+    "leaksName": false
+  },
+  "encryptedAesWrong": {
+    "open": true,
+    "modal": true,
+    "err": "密码不正确，或加密数据已损坏，请重试",
+    "active": "archive-unlock-password",
+    "rows": 0,
+    "url": "http://127.0.0.1:58887/encrypted-aes.zip/",
+    "leaksName": false
+  },
+  "encryptedAesUnlocked": {
+    "url": "http://127.0.0.1:58887/encrypted-aes.zip/",
+    "rows": [
+      "/encrypted-aes.zip/docs/",
+      "/encrypted-aes.zip/pic.png",
+      "/encrypted-aes.zip/secret.md"
+    ],
+    "dialog": false
+  },
+  "encrypted7zPrompt": {
+    "open": true,
+    "modal": true,
+    "layer": "encrypted.7z",
+    "rows": 0
+  },
+  "encrypted7zUnlocked": [
+    "/encrypted.7z/docs/",
+    "/encrypted.7z/pic.png",
+    "/encrypted.7z/secret.md"
+  ],
+  "encryptedNested": {
+    "outerLayer": "double-encrypted.zip",
+    "layer": "inner.zip",
+    "rows": 0,
+    "dialog": true
+  },
+  "encryptedMobile": {
+    "open": true,
+    "left": 17,
+    "right": 373,
+    "width": 356,
+    "overflow": false,
+    "scrollWidth": 390
+  },
+  "trustLinksDir": {
+    "notices": [
+      "已跳过 4 个无法处理的链接或设备条目（硬链接 1、设备/FIFO 3）；这些条目不会被解压写出，其余内容可正常预览。",
+      "Trust 模式已解压 5 个链接条目（软链接 4、硬链接 1）：软链接按 Linux tar/unzip 语义跟随，可指向压缩包外的宿主路径；硬链接仅指向包内已有条目。请只信任来源可靠的压缩包。"
+    ],
+    "linkNotices": [
+      "Trust 模式已解压 5 个链接条目（软链接 4、硬链接 1）：软链接按 Linux tar/unzip 语义跟随，可指向压缩包外的宿主路径；硬链接仅指向包内已有条目。请只信任来源可靠的压缩包。"
+    ],
+    "rows": [
+      {
+        "href": "/trusted-links.tar.gz/docs/",
+        "label": "docs"
+      },
+      {
+        "href": "/trusted-links.tar.gz/alias.md",
+        "label": "alias.md"
+      },
+      {
+        "href": "/trusted-links.tar.gz/hard-copy.md",
+        "label": "hard-copy.md"
+      },
+      {
+        "href": "/trusted-links.tar.gz/host-link",
+        "label": "host-link"
+      }
+    ]
+  },
+  "trustAlias": {
+    "title": "Safe entry",
+    "body": "Safe entry",
+    "error": false
+  },
+  "untrustedLinksDir": {
+    "notices": [
+      "已跳过 9 个不支持的链接或设备条目（软链接 4、硬链接 2、设备/FIFO 3）；这些条目不会被解压写出，其余内容可正常预览。"
+    ],
+    "linkNotices": 0,
+    "hasTrustText": false,
+    "rows": [
+      "/trusted-links.tar.gz/docs/"
+    ]
+  },
+  "xhtmlLive": {
+    "origin": "http://127.0.0.1:58933",
+    "path": "/page.xhtml",
+    "shell": false,
+    "probe": "xhtmlneedle",
+    "script": "script: classic",
+    "storage": "storage: ok",
+    "fetch": "fetch: ok",
+    "mime": "mime: ok",
+    "islands": ""
+  },
+  "xhtmlSource": {
+    "kind": "XHTML|<1 KB|UTF-8|17 行|2026-12-23 20:57",
+    "preview": [
+      {
+        "text": "搜索",
+        "href": null
+      },
+      {
+        "text": "格式化",
+        "href": null
+      },
+      {
+        "text": "复制",
+        "href": null
+      },
+      {
+        "text": "预览",
+        "href": "/page.xhtml"
+      }
+    ],
+    "hasCode": true,
+    "wrapper": true
+  },
+  "xhtmlUntrustedLive": {
+    "origin": "http://127.0.0.1:58948",
+    "main": "http://127.0.0.1:58947",
+    "script": "script: classic",
+    "storage": "storage: ok"
+  },
+  "errorPage": {
+    "statusText": "页面不存在",
+    "actions": [
+      {
+        "label": "返回上一页",
+        "href": "/",
+        "back": true,
+        "primary": true
+      },
+      {
+        "label": "返回首页",
+        "href": "/",
+        "back": false,
+        "primary": false
+      }
+    ],
+    "canGoBack": true,
+    "overflow": false
+  },
+  "archiveReturn": {
+    "before": {
+      "y": 792,
+      "rowTop": 622,
+      "rowVisible": true
+    },
+    "inArchive": {
+      "path": "/sample.zip/",
+      "rows": 2
+    },
+    "after": {
+      "y": 792,
+      "rowTop": 622,
+      "highlighted": true,
+      "visible": true
+    }
+  },
+  "dirSort": {
+    "390": {
+      "hoverTimeUnsorted": {
+        "hover": true,
+        "opacity": 0.08,
+        "cssPad": [
+          4,
+          4
+        ],
+        "layer": [
+          294.875,
+          360
+        ],
+        "visualPadLeft": 4,
+        "visualPadRight": 4,
+        "overflow": false
+      },
+      "hoverSizeSorted": {
+        "ariaSort": "ascending",
+        "arrow": "\"↑\"",
+        "visualPadLeft": 4,
+        "visualPadRight": 4
+      }
+    },
+    "1280": {
+      "hoverTimeUnsorted": {
+        "hover": true,
+        "opacity": 0.08,
+        "cssPad": [
+          6,
+          6
+        ],
+        "layer": [
+          994.875,
+          1064
+        ],
+        "visualPadLeft": 6,
+        "visualPadRight": 6,
+        "overflow": false
+      },
+      "hoverSizeSorted": {
+        "ariaSort": "ascending",
+        "arrow": "\"↑\"",
+        "visualPadLeft": 6,
+        "visualPadRight": 6
+      }
+    },
+    "1440": {
+      "hoverTimeUnsorted": {
+        "hover": true,
+        "opacity": 0.08,
+        "cssPad": [
+          6,
+          6
+        ],
+        "layer": [
+          1074.875,
+          1144
+        ],
+        "visualPadLeft": 6,
+        "visualPadRight": 6,
+        "overflow": false
+      },
+      "hoverSizeSorted": {
+        "ariaSort": "ascending",
+        "arrow": "\"↑\"",
+        "visualPadLeft": 6,
+        "visualPadRight": 6
+      }
+    }
+  },
+  "noFormatter": {
+    "deploy": {
+      "formatButton": false,
+      "formatProvider": null,
+      "notes": 0,
+      "text": "deploy.sh\nroot\nformat\ndeploy.sh\nShell\n<1 KB\nUTF-8\n3 行\n2026-12-23 20:57\n1\n2\n3\n#!/bin/sh\necho \"shell fixture\"\n\n\n↑",
+      "copy": true,
+      "find": true,
+      "actions": [
+        "搜索",
+        "复制"
+      ]
+    },
+    "dtd": {
+      "formatButton": false,
+      "notes": 0,
+      "text": "legacy.dtd\nroot\nformat\nlegacy.dtd\nDTD\n<1 KB\nUTF-8\n2 行\n2026-12-23 20:57\n1\n2\n<!ELEMENT note (to,body)><!ELEMENT to (#PCDATA)><!ELEMENT body (#PCDATA)><!ATTLIST note id ID #IMPLIED>\n\n\n↑",
+      "copy": true
+    },
+    "jsonWithTools": {
+      "format": true,
+      "provider": "prettier-json",
+      "actions": [
+        "搜索",
+        "格式化",
+        "复制"
+      ]
+    }
+  },
+  "settingsHelpCoverage": {
+    "triggers": 67,
+    "panels": 67,
+    "broken": 0,
+    "badLabels": 0,
+    "panelsRole": 0
+  },
+  "settingsHelpDesktop": {
+    "open": true,
+    "floating": true,
+    "below": true,
+    "overlap": false,
+    "inViewport": true,
+    "width": 360,
+    "arrow": "20px",
+    "zIndex": "80",
+    "expanded": "true",
+    "title": "压缩包最大体积",
+    "text": "压缩包最大体积单个压缩包文件本身的大小上限。超过后不再解压预览，仅提供原文件下载。默认200 MB建议200 MB – 2 GB必须大于 0（0 不表示不限制）。支持 B/K/M/G 单位。保存后重启生效。"
+  },
+  "settingsHelpMobile": {
+    "mobileBefore": 12168,
+    "open": true,
+    "inline": true,
+    "floating": false,
+    "overlap": false,
+    "belowField": true,
+    "overflow": false,
+    "width": 278,
+    "fieldWidth": 278,
+    "scrollHeight": 12391,
+    "expanded": "true"
+  },
+  "settingsInlineError": {
+    "dialogOpen": true,
+    "blockedPort": 59010,
+    "open": true,
+    "err": "无法监听 127.0.0.1:59010，端口可能被占用",
+    "errHidden": false,
+    "marker": "keep",
+    "sameDocument": true,
+    "dialogMarker": "keep",
+    "url": "http://127.0.0.1:59005/settings?__mirador=settings",
+    "portValue": "59010",
+    "invalid": "true",
+    "fieldErrorVisible": true,
+    "goto": {
+      "text": "定位到「监听端口」",
+      "hidden": false
+    },
+    "focused": "settings-confirm-confirm",
+    "confirmText": "确认保存"
+  },
+  "loadingExtract": {
+    "scene": "extract",
+    "text": "正在解压…",
+    "message": "正在解压…",
+    "role": "status",
+    "live": "polite",
+    "atomic": "true",
+    "dock": "",
+    "spinner": false,
+    "animations": [
+      "ex-item",
+      "ex-tooth",
+      "ex-tooth",
+      "ex-tooth",
+      "ex-spark"
+    ],
+    "overlayAnimation": "loading-overlay-in",
+    "cardAnimation": "loading-card-in",
+    "sceneVisible": 15,
+    "stageBg": "rgb(210, 229, 245)",
+    "skeleton": false,
+    "cardRect": {
+      "w": 400,
+      "h": 90,
+      "left": 520,
+      "top": 405
+    }
+  },
+  "loadingPreview": {
+    "scene": "preview",
+    "text": "正在加载…",
+    "message": "正在加载…",
+    "role": "status",
+    "live": "polite",
+    "atomic": "true",
+    "dock": "",
+    "spinner": false,
+    "animations": [
+      "pv-back",
+      "pv-page",
+      "pv-spark"
+    ],
+    "overlayAnimation": "loading-overlay-in",
+    "cardAnimation": "loading-card-in",
+    "sceneVisible": 14,
+    "stageBg": "rgb(210, 229, 245)",
+    "skeleton": false,
+    "cardRect": {
+      "w": 400,
+      "h": 90,
+      "left": 520,
+      "top": 405
+    }
+  },
+  "loadingSearch": {
+    "scene": "search",
+    "text": "正在搜索…",
+    "message": "正在搜索…",
+    "role": "status",
+    "live": "polite",
+    "atomic": "true",
+    "dock": "",
+    "spinner": false,
+    "animations": [
+      "se-hit-1",
+      "se-hit-2",
+      "se-lens",
+      "se-spark"
+    ],
+    "overlayAnimation": "loading-overlay-in",
+    "cardAnimation": "loading-card-in",
+    "sceneVisible": 12,
+    "stageBg": "rgb(199, 231, 255)",
+    "skeleton": false,
+    "cardRect": {
+      "w": 400,
+      "h": 90,
+      "left": 520,
+      "top": 405
+    }
+  },
+  "loadingFormat": {
+    "scene": "format",
+    "text": "正在格式化…",
+    "message": "正在格式化…",
+    "role": "status",
+    "live": "polite",
+    "atomic": "true",
+    "dock": "",
+    "spinner": false,
+    "animations": [
+      "fm-breathe",
+      "fm-l2",
+      "fm-l3",
+      "fm-l4",
+      "fm-check",
+      "fm-glint"
+    ],
+    "overlayAnimation": "loading-overlay-in",
+    "cardAnimation": "loading-card-in",
+    "sceneVisible": 15,
+    "stageBg": "rgb(233, 221, 255)",
+    "skeleton": false,
+    "cardRect": {
+      "w": 400,
+      "h": 90,
+      "left": 520,
+      "top": 405
+    }
+  },
+  "loadingFormatReduced": {
+    "scene": "format",
+    "text": "正在格式化…",
+    "message": "正在格式化…",
+    "role": "status",
+    "live": "polite",
+    "atomic": "true",
+    "dock": "",
+    "spinner": false,
+    "animations": [],
+    "overlayAnimation": "none",
+    "cardAnimation": "none",
+    "sceneVisible": 16,
+    "stageBg": "rgb(233, 221, 255)",
+    "skeleton": false,
+    "cardRect": {
+      "w": 400,
+      "h": 90,
+      "left": 520,
+      "top": 405
+    },
+    "checkOpacity": "1",
+    "lineOpacity": "0.82",
+    "mediaReduce": true
+  },
+  "loadingExport": {
+    "exportEnabled": false,
+    "dock": "bottom",
+    "scene": "export",
+    "message": "正在导出…",
+    "detail": "生成离线包",
+    "indeterminate": true,
+    "animations": [
+      "ex-doc",
+      "ex-arrow",
+      "ex-tray",
+      "ex-spark2"
+    ],
+    "role": "status",
+    "live": "polite",
+    "position": "fixed",
+    "overlayAnimation": "none",
+    "spinner": false
+  }
+}

@@ -33,7 +33,7 @@
     "web/src/islands/media.tsx::MediaViewer": 578,
     "web/src/islands/minimap.ts::mountMinimap": 482,
     "web/src/islands/nav.tsx::NavApp": 230,
-    "web/src/islands/settings-help.ts::mountSettingsHelp": 243,
+    "web/src/islands/settings-help.ts::mountSettingsHelp": 249,
     "web/src/islands/settings.ts::mountSettings": 1048,
     "web/src/islands/source.ts::mountSource": 191,
     "web/src/islands/toc.tsx::Toc": 234
