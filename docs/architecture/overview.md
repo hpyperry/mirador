@@ -122,8 +122,8 @@ mirador --root docs --host 127.0.0.1
 
 ## 6. 前端与视觉
 
-- 页面由服务端渲染 HTML，客户端按 `body[data-islands]` 清单水合 18 个岛
-  （`web/src/islands.ts`，含独立设置页的 `settings` 岛）；一个岛失败不阻断其他岛，
+- 页面由服务端渲染 HTML，客户端按 `body[data-islands]` 清单水合 19 个岛
+  （`web/src/islands.ts`，含独立设置页的 `settings` 岛与加密压缩包密码弹窗的 `archive` 岛）；一个岛失败不阻断其他岛，
   无 JS 时正文/源码/搜索仍可读。
 - 文档/源码/目录页：顶栏居中文件名、缝隙面包屑、主岛顶部 sticky 功能区；
   搜索页保留内容区 `PageHead`；全站导航是默认收起的浮层/抽屉。

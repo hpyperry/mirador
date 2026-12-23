@@ -37,3 +37,4 @@
 | [0051](0051-ephemeral-instances-and-shared-profiles.md) | 临时实例、共享 profile 与运行时实例注册 | 2026-12-20 |
 | [0052](0052-xhtml-html-preview.md) | `.xhtml`/`.xht` 纳入 HTML 预览 | 2026-12-23 |
 | [0053](0053-trust-archive-links.md) | Trust 模式的压缩包软链接与包内硬链接 | 2026-12-23 |
+| [0054](0054-encrypted-archive-preview.md) | 加密 ZIP / 7z：按密码预览与进程内解锁会话 | 2026-12-23 |

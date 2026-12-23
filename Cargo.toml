@@ -35,7 +35,8 @@ tokio-util = { version = "0.7", features = ["io"] }
 tower-http = { version = "0.7", features = ["compression-gzip", "compression-br"] }
 toml = "1"
 walkdir = "3"
-zip = { version = "9", default-features = false, features = ["deflate-flate2", "bzip2", "zstd", "lzma", "deflate64", "time"] }
+zip = { version = "9", default-features = false, features = ["aes-crypto", "deflate-flate2", "bzip2", "zstd", "lzma", "deflate64", "time"] }
+zeroize = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
