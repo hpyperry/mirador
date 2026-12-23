@@ -126,8 +126,9 @@ cargo build --release
   列表，用户仍可通过插件目录清单自行接入。
   内置格式化器不覆盖 Shell（`.sh/.bash/.zsh/.fish`）、DTD（`.dtd`）与批处理（`.bat/.cmd`）：
   `.sh/.bash` 需本机安装 `shfmt`（`.fish` 用 `fish_indent`）并在设置页启用或配置路径，
-  `.zsh`、DTD、BAT/CMD 需通过插件目录清单接入外部格式化器；源码页会直接显示
-  “无内置格式化器”的原因与下一步，不会显示不可用的“格式化”按钮。`.xsd` 按 XML 高亮并
+  `.zsh`、DTD、BAT/CMD 需通过插件目录清单接入外部格式化器。没有可用格式化器时，
+  源码页既不显示“格式化”按钮，也不显示“无内置格式化器/请安装 shfmt”之类的页面提示；
+  这些支持范围与安装方式只保留在本手册与设置页的插件说明中。`.xsd` 按 XML 高亮并
   使用内置 XML 格式化器，`.dtd` 只按 XML 高亮（XML 格式化器不能解析 DTD），`.bat/.cmd`
   按 DOS 高亮。
 
@@ -265,8 +266,8 @@ UTF-32 按二进制下载。需要原始字节时用“下载”。
 - 格式化不随包附带原生工具，也没有离线内置的 Shell/DTD/BAT 格式化器：Shell
   （`.sh/.bash/.zsh/.fish`）、DTD（`.dtd`）与批处理（`.bat/.cmd`）需要本机 `shfmt` /
   `fish_indent`（仅 `.sh/.bash` / `.fish`）或通过插件目录清单接入外部格式化器；`.zsh`、
-  DTD、BAT/CMD 没有自动探测项。源码页会显示“无内置格式化器”的说明和下一步，不显示
-  “格式化”按钮；`.xsd` 使用内置 Prettier 的 XML 解析器，`.dtd` 仅按 XML 高亮、不可用
+  DTD、BAT/CMD 没有自动探测项。没有可用格式化器时源码页不显示“格式化”按钮，也不显示
+  缺失/安装提示；`.xsd` 使用内置 Prettier 的 XML 解析器，`.dtd` 仅按 XML 高亮、不可用
   XML 格式化器（Prettier XML 解析 DTD 会报错）。
 
 更完整的边界与决策见 [`../reference/features.md`](../reference/features.md) 与
