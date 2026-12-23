@@ -7,6 +7,9 @@ export default async function run(check) {
   const browser = await launchBrowser();
   try {
     const page = await browser.openPage();
+    // 显式声明无减弱动效：部分 macOS runner 的系统设置会让 headless Chrome 默认报告 reduce，
+    // 导致场景动画名断言失败（产品应正确显示静态代表帧）。
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await page.goto(`${server.url}/search?__mirador=search&q=needle`);
     const html = await page.html();
     check.includes('results grouped by file', html, 'class="result-group"');

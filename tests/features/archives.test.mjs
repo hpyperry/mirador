@@ -51,6 +51,9 @@ export default async function run(check) {
   const browser = await launchBrowser();
   try {
     const page = await browser.openPage();
+    // 显式声明无减弱动效：部分 macOS runner 的系统设置会让 headless Chrome 默认报告 reduce，
+    // 导致场景动画名断言失败（产品应正确显示静态代表帧）。
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     for (const name of ['sample.zip', 'sample.tar.gz', 'sample.tar.bz2', 'sample.tar.xz', 'sample.7z', 'sample.jar', 'sample.epub', 'sample.cbz']) {
       const res = await fetchText(`${server.url}/${name}/`);
       check(`${name} virtual root`, res.status === 200 && res.text.includes('dir-list'));
@@ -891,6 +894,9 @@ export default async function run(check) {
     // the anti-flash delay; leaving the archive returns to "正在加载…".
     const navPage = await browser.openPage();
     await navPage.setViewport(1440, 900);
+    // 显式声明无减弱动效：部分 macOS runner 的系统设置会让 headless Chrome 默认报告 reduce，
+    // 导致场景动画名断言失败（产品应正确显示静态代表帧）。
+    await navPage.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     try {
       const showsOf = (log) => log.events.filter((event) => event.type === 'show');
       await navPage.goto(`${server.url}/`);

@@ -138,6 +138,9 @@ export default async function run(check) {
   const browser = await launchBrowser();
   try {
     const page = await browser.openPage();
+    // 显式声明无减弱动效：部分 macOS runner 的系统设置会让 headless Chrome 默认报告 reduce，
+    // 导致场景动画名断言失败（产品应正确显示静态代表帧）。
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     await page.goto(`${server.url}/demo.rs`);
     check.eq('source title in topbar', await page.evaluate(`document.querySelector('.topbar-title h1')?.textContent`), 'demo.rs');
     check.eq('line anchor present', await page.evaluate(`document.getElementById('L3') !== null`), true);
