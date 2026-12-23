@@ -463,7 +463,11 @@ function setupFormat(source: HTMLElement): void {
     button.setAttribute('aria-disabled', 'true');
     button.dataset.tip = '格式化中…';
     if (label) label.textContent = '格式化中…';
-    overlay = showLoading({ message: '正在格式化…', delay: FORMAT_OVERLAY_DELAY });
+    overlay = showLoading({
+      scene: 'format',
+      message: '正在格式化…',
+      delay: FORMAT_OVERLAY_DELAY,
+    });
     window.requestAnimationFrame(() => {
       window.setTimeout(() => {
         const text = sourceText(source);

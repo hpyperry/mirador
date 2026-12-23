@@ -4,6 +4,23 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { preservesContent } from '../../web/src/format/content.ts';
 
+/** Delay the format worker's reply so the 180ms anti-flash overlay is visible. */
+async function delayFormatWorker(page, delayMs = 600) {
+  await page.evaluate(`(() => {
+    const RealWorker = window.Worker;
+    window.__realWorker = RealWorker;
+    window.Worker = class {
+      constructor(url, options) {
+        this.inner = new RealWorker(url, options);
+        this.inner.onmessage = (event) => window.setTimeout(() => { if (this.onmessage) this.onmessage(event); }, ${delayMs});
+        this.inner.onerror = (event) => { if (this.onerror) this.onerror(event); };
+      }
+      postMessage(message) { this.inner.postMessage(message); }
+      terminate() { this.inner.terminate(); }
+    };
+  })()`);
+}
+
 // 测试侧独立的 token 视图：注释/字面量原文逐字保留，其余非空白字符序列一致。
 // 它与实现共用同一套断言口径，但自行扫描，避免只依赖生产校验自证。
 const RAW_LEX = {
@@ -162,19 +179,8 @@ export default async function run(check) {
     check.eq('format toggle restores original line anchors', await page.evaluate(`document.getElementById('L1')?.closest('.source-format-view') === null && document.querySelectorAll('.source-wrap[hidden]').length === 0`), true);
 
     await page.goto(`${server.url}/format.json`);
-    await page.evaluate(`(() => {
-      const RealWorker = window.Worker;
-      window.__realWorker = RealWorker;
-      window.Worker = class {
-        constructor(url, options) {
-          this.inner = new RealWorker(url, options);
-          this.inner.onmessage = (event) => window.setTimeout(() => { if (this.onmessage) this.onmessage(event); }, 600);
-          this.inner.onerror = (event) => { if (this.onerror) this.onerror(event); };
-        }
-        postMessage(message) { this.inner.postMessage(message); }
-        terminate() { this.inner.terminate(); }
-      };
-    })()`);
+    await page.setViewport(1440, 900);
+    await delayFormatWorker(page, 600);
     await page.evaluate(`document.getElementById('format-toggle').click()`);
     check.eq('slow format hides overlay before threshold', await page.evaluate(`document.querySelector('.loading-overlay') === null`), true);
     check.eq('slow format shows unified loading card after delay', await page.waitFor(`(() => {
@@ -182,8 +188,16 @@ export default async function run(check) {
       const card = overlay?.querySelector('.loading-card');
       return !!overlay && !!card && card.getAttribute('role') === 'status' &&
         card.getAttribute('aria-live') === 'polite' &&
-        card.textContent.includes('正在格式化') && !!card.querySelector('.loading-spinner');
+        card.textContent.includes('正在格式化') &&
+        card.querySelector('.loading-stage[data-scene="format"] .scene') !== null;
     })()`, 1500), true);
+    check.eq('slow format uses the format scene animation', await page.evaluate(`(() => {
+      const scene = document.querySelector('.loading-stage[data-scene="format"] .scene');
+      if (!scene) return false;
+      const names = Array.from(scene.querySelectorAll('*')).map((el) => getComputedStyle(el).animationName);
+      return names.includes('fm-l2') && names.includes('fm-check');
+    })()`), true);
+    check.eq('format loading card shows no explanatory detail line', await page.evaluate(`document.querySelector('.loading-detail')?.hidden === true`), true);
     await new Promise((r) => setTimeout(r, 60));
     const overlayMetrics = await page.evaluate(`(() => {
       const overlayEl = document.querySelector('.loading-overlay');
@@ -221,6 +235,24 @@ export default async function run(check) {
     );
     check.eq('format loading overlay has no opaque block over the code area', await page.evaluate(`document.querySelector('.source-skeleton, .source-loading-overlay') === null`), true);
     check.eq('slow format completes and removes overlay', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('\\n  "name"') && document.querySelector('.loading-overlay') === null`, 5000), true);
+    // prefers-reduced-motion drops the keyframes but keeps the static
+    // representative frame (aligned lines + visible check mark).
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await page.goto(`${server.url}/format.json`);
+    await delayFormatWorker(page, 600);
+    await page.evaluate(`document.getElementById('format-toggle').click()`);
+    check.eq('reduced-motion format keeps the static format scene frame', await page.waitFor(`(() => {
+      const scene = document.querySelector('.loading-stage[data-scene="format"] .scene');
+      if (!scene) return false;
+      const parts = Array.from(scene.querySelectorAll('*'));
+      const animations = parts.map((el) => getComputedStyle(el).animationName).filter((name) => name !== 'none');
+      const check = scene.querySelector('.fm-check');
+      const line = scene.querySelector('.fm-2 rect');
+      return animations.length === 0 && !!check && getComputedStyle(check).opacity === '1' &&
+        !!line && getComputedStyle(line).opacity === '0.82';
+    })()`, 1500), true);
+    check.eq('reduced-motion format completes and removes overlay', await page.waitFor(`document.querySelector('.source-format-view code')?.textContent.includes('\\n  "name"') && document.querySelector('.loading-overlay') === null`, 5000), true);
+    await page.send('Emulation.setEmulatedMedia', { features: [] });
     const expectedLines = {
       'data.json': 10,
       'script.js': 8,
