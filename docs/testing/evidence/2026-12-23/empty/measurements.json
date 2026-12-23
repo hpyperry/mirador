@@ -1,0 +1,250 @@
+{
+  "1440-deep": {
+    "state": "deep",
+    "title": "此目录为空",
+    "desc": "该目录中暂无文件或子目录。",
+    "badge": null,
+    "actions": [
+      {
+        "kind": "parent",
+        "href": "/deep/one/",
+        "label": "返回上一级",
+        "primary": true
+      },
+      {
+        "kind": "home",
+        "href": "/",
+        "label": "返回首页",
+        "primary": false
+      }
+    ],
+    "circle": [
+      72,
+      72
+    ],
+    "glyph": [
+      36,
+      36
+    ],
+    "dx": 0,
+    "dy": 0,
+    "overflow": true
+  },
+  "1440-shallow": {
+    "state": "shallow",
+    "title": "此目录为空",
+    "desc": "该目录中暂无文件或子目录。",
+    "badge": null,
+    "actions": [
+      {
+        "kind": "parent",
+        "href": "/",
+        "label": "返回上一级",
+        "primary": true
+      }
+    ],
+    "circle": [
+      72,
+      72
+    ],
+    "glyph": [
+      36,
+      36
+    ],
+    "dx": 0,
+    "dy": 0,
+    "overflow": true
+  },
+  "1440-root": {
+    "state": "root",
+    "title": "根目录为空",
+    "desc": "根目录中暂无文件或子目录，添加文件或文件夹后刷新页面即可查看。",
+    "badge": null,
+    "actions": [],
+    "circle": [
+      72,
+      72
+    ],
+    "glyph": [
+      36,
+      36
+    ],
+    "dx": 0,
+    "dy": 0,
+    "overflow": true
+  },
+  "1440-filtered": {
+    "state": "filtered",
+    "title": "目录内容未显示",
+    "desc": "该目录中暂无可显示的内容。",
+    "badge": "2 项未显示",
+    "actions": [
+      {
+        "kind": "parent",
+        "href": "/",
+        "label": "返回上一级",
+        "primary": true
+      }
+    ],
+    "circle": [
+      72,
+      72
+    ],
+    "glyph": [
+      36,
+      36
+    ],
+    "dx": 0,
+    "dy": 0,
+    "overflow": true
+  },
+  "1440-safe": {
+    "state": "safe",
+    "title": "安全模式已隐藏部分内容",
+    "desc": "当前仅显示安全模式允许访问的内容。",
+    "badge": "安全模式 · 1 项未显示",
+    "actions": [
+      {
+        "kind": "parent",
+        "href": "/",
+        "label": "返回上一级",
+        "primary": true
+      }
+    ],
+    "circle": [
+      72,
+      72
+    ],
+    "glyph": [
+      36,
+      36
+    ],
+    "dx": 0,
+    "dy": 0,
+    "overflow": true
+  },
+  "390-deep": {
+    "state": "deep",
+    "title": "此目录为空",
+    "desc": "该目录中暂无文件或子目录。",
+    "badge": null,
+    "actions": [
+      {
+        "kind": "parent",
+        "href": "/deep/one/",
+        "label": "返回上一级",
+        "primary": true
+      },
+      {
+        "kind": "home",
+        "href": "/",
+        "label": "返回首页",
+        "primary": false
+      }
+    ],
+    "circle": [
+      64,
+      64
+    ],
+    "glyph": [
+      30,
+      30
+    ],
+    "dx": 0,
+    "dy": 0,
+    "overflow": true
+  },
+  "390-shallow": {
+    "state": "shallow",
+    "title": "此目录为空",
+    "desc": "该目录中暂无文件或子目录。",
+    "badge": null,
+    "actions": [
+      {
+        "kind": "parent",
+        "href": "/",
+        "label": "返回上一级",
+        "primary": true
+      }
+    ],
+    "circle": [
+      64,
+      64
+    ],
+    "glyph": [
+      30,
+      30
+    ],
+    "dx": 0,
+    "dy": 0,
+    "overflow": true
+  },
+  "390-root": {
+    "state": "root",
+    "title": "根目录为空",
+    "desc": "根目录中暂无文件或子目录，添加文件或文件夹后刷新页面即可查看。",
+    "badge": null,
+    "actions": [],
+    "circle": [
+      64,
+      64
+    ],
+    "glyph": [
+      30,
+      30
+    ],
+    "dx": 0,
+    "dy": 0,
+    "overflow": true
+  },
+  "390-filtered": {
+    "state": "filtered",
+    "title": "目录内容未显示",
+    "desc": "该目录中暂无可显示的内容。",
+    "badge": "2 项未显示",
+    "actions": [
+      {
+        "kind": "parent",
+        "href": "/",
+        "label": "返回上一级",
+        "primary": true
+      }
+    ],
+    "circle": [
+      64,
+      64
+    ],
+    "glyph": [
+      30,
+      30
+    ],
+    "dx": 0,
+    "dy": 0,
+    "overflow": true
+  },
+  "390-safe": {
+    "state": "safe",
+    "title": "安全模式已隐藏部分内容",
+    "desc": "当前仅显示安全模式允许访问的内容。",
+    "badge": "安全模式 · 1 项未显示",
+    "actions": [
+      {
+        "kind": "parent",
+        "href": "/",
+        "label": "返回上一级",
+        "primary": true
+      }
+    ],
+    "circle": [
+      64,
+      64
+    ],
+    "glyph": [
+      30,
+      30
+    ],
+    "dx": 0,
+    "dy": 0,
+    "overflow": true
+  }
+}

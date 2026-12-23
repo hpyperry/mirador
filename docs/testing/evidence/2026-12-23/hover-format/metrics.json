@@ -1,0 +1,172 @@
+{
+  "dirSort": {
+    "390": {
+      "hoverTimeUnsorted": {
+        "hover": true,
+        "opacity": 0.08,
+        "label": [
+          298.875,
+          356
+        ],
+        "layer": [
+          294.875,
+          360
+        ],
+        "visualPadLeft": 4,
+        "visualPadRight": 4,
+        "cssPad": [
+          4,
+          4
+        ],
+        "button": [
+          280.875,
+          360
+        ]
+      },
+      "hoverSizeSorted": {
+        "ariaSort": "ascending",
+        "arrow": "\"↑\"",
+        "label": [
+          248.3125,
+          276.875
+        ],
+        "arrowBox": [
+          234.3125,
+          244.3125
+        ],
+        "layer": [
+          230.3125,
+          280.875
+        ],
+        "visualPadLeft": 4,
+        "visualPadRight": 4
+      }
+    },
+    "1280": {
+      "hoverTimeUnsorted": {
+        "hover": true,
+        "opacity": 0.08,
+        "label": [
+          1000.875,
+          1058
+        ],
+        "layer": [
+          994.875,
+          1064
+        ],
+        "visualPadLeft": 6,
+        "visualPadRight": 6,
+        "cssPad": [
+          6,
+          6
+        ],
+        "button": [
+          980.875,
+          1064
+        ]
+      },
+      "hoverSizeSorted": {
+        "ariaSort": "ascending",
+        "arrow": "\"↑\"",
+        "label": [
+          877.4375,
+          906
+        ],
+        "arrowBox": [
+          863.4375,
+          873.4375
+        ],
+        "layer": [
+          857.4375,
+          912
+        ],
+        "visualPadLeft": 6,
+        "visualPadRight": 6
+      }
+    },
+    "1440": {
+      "hoverTimeUnsorted": {
+        "hover": true,
+        "opacity": 0.08,
+        "label": [
+          1080.875,
+          1138
+        ],
+        "layer": [
+          1074.875,
+          1144
+        ],
+        "visualPadLeft": 6,
+        "visualPadRight": 6,
+        "cssPad": [
+          6,
+          6
+        ],
+        "button": [
+          1060.875,
+          1144
+        ]
+      },
+      "hoverSizeSorted": {
+        "ariaSort": "ascending",
+        "arrow": "\"↑\"",
+        "label": [
+          957.4375,
+          986
+        ],
+        "arrowBox": [
+          943.4375,
+          953.4375
+        ],
+        "layer": [
+          937.4375,
+          992
+        ],
+        "visualPadLeft": 6,
+        "visualPadRight": 6
+      }
+    }
+  },
+  "source": {
+    "deploy-1440": {
+      "formatButton": false,
+      "notes": 0,
+      "copy": true,
+      "find": true,
+      "actions": [
+        "搜索",
+        "复制"
+      ]
+    },
+    "dtd-1440": {
+      "formatButton": false,
+      "notes": 0,
+      "actions": [
+        "搜索",
+        "复制"
+      ]
+    },
+    "deploy-390": {
+      "formatButton": false,
+      "notes": 0,
+      "copy": true,
+      "find": true,
+      "actions": []
+    },
+    "dtd-390": {
+      "formatButton": false,
+      "notes": 0,
+      "actions": []
+    },
+    "data-with-formatter": {
+      "formatButton": true,
+      "provider": "prettier-json",
+      "notes": 0,
+      "actions": [
+        "搜索",
+        "格式化",
+        "复制"
+      ]
+    }
+  }
+}

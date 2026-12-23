@@ -1,0 +1,92 @@
+PASS  ①-1 AES ZIP 进入即弹出模态密码框 — {"open":true,"modal":true,"title":"压缩包已加密"}
+PASS  ①-2 焦点在密码框、type=password、autocomplete=off — {"focused":"archive-unlock-password","type":"password","autocomplete":"off"}
+PASS  ①-3 解锁前没有目录行/正文，也不出现 secret.md — {"rows":0,"content":false,"leaksName":false}
+PASS  ①-4 空密码在弹窗内提示“请输入密码”且弹窗保持打开 — {"open":true,"err":"请输入密码","active":"archive-unlock-password"}
+PASS  ①-5 错误密码在弹窗内明确报“密码不正确”并保持打开 — {"open":true,"err":"密码不正确，或加密数据已损坏，请重试","rows":0}
+PASS  ①-6 错误密码不泄漏条目/正文，URL 不含密码 — http://127.0.0.1:58887/encrypted-aes.zip/
+PASS  ①-7 错误后焦点回到密码框 — archive-unlock-password
+PASS  ①-8 正确密码后进入加密 ZIP 目录并列出条目 — ["/encrypted-aes.zip/docs/","/encrypted-aes.zip/pic.png","/encrypted-aes.zip/secret.md"]
+PASS  ①-9 解锁后地址栏不带任何密码 — http://127.0.0.1:58887/encrypted-aes.zip/
+PASS  ①-10 刷新后重新弹出密码框，旧解锁不沿用 — {"dialog":true,"rows":0}
+PASS  ①-11 加密 7z（加密文件头）进入即弹窗且不露出条目 — {"open":true,"modal":true,"layer":"encrypted.7z","rows":0}
+PASS  ①-12 7z 错误密码：弹窗内报错、保持打开、焦点回密码框 — {"open":true,"err":"密码不正确，或加密数据已损坏，请重试","rows":0,"focused":"archive-unlock-password"}
+PASS  ①-13 7z 正确密码解锁后列出条目 — ["/encrypted.7z/docs/","/encrypted.7z/pic.png","/encrypted.7z/secret.md"]
+PASS  ①-14 外层解锁后，点击内层加密包单独弹窗并显示层名 — {"outerLayer":"double-encrypted.zip","layer":"inner.zip","rows":0,"dialog":true}
+PASS  ①-15 390 宽度下密码弹窗在视口内且页面不横向溢出 — {"open":true,"left":17,"right":373,"width":356,"overflow":false,"scrollWidth":390}
+PASS  ②-1 Trust 目录显示“Trust 模式已解压 5 个链接条目”及宿主路径代价提示 — Trust 模式已解压 5 个链接条目（软链接 4、硬链接 1）：软链接按 Linux tar/unzip 语义跟随，可指向压缩包外的宿主路径；硬链接仅指向包内已有条目。请只信任来源可靠的压缩包。
+PASS  ②-2 Trust 目录仍提示跳过缺失硬链接/设备 4 项 — 已跳过 4 个无法处理的链接或设备条目（硬链接 1、设备/FIFO 3）；这些条目不会被解压写出，其余内容可正常预览。
+PASS  ②-3 Trust 目录把软链/硬链列为普通行 — ["/trusted-links.tar.gz/alias.md","/trusted-links.tar.gz/hard-copy.md","/trusted-links.tar.gz/host-link"]
+PASS  ②-4 Trust 下 alias.md 软链别名按 Markdown 渲染出目标内容 — {"title":"Safe entry","body":"Safe entry","error":false}
+PASS  ②-5 Trust 下目录软链 docs/sub-link/ 可进入并列出 x.md — ["/trusted-links.tar.gz/docs/sub-link/x.md"]
+PASS  ②-6 非 Trust 目录提示跳过 9 项（软链 4、硬链 2、设备/FIFO 3） — 已跳过 9 个不支持的链接或设备条目（软链接 4、硬链接 2、设备/FIFO 3）；这些条目不会被解压写出，其余内容可正常预览。
+PASS  ②-7 非 Trust 不显示 Trust 模式链接提示，也不列出链接行 — {"linkNotices":0,"hasTrustText":false,"rows":["/trusted-links.tar.gz/docs/"]}
+PASS  ②-8 非 Trust 访问被跳过的 alias.md 得到 404 错误页 — {"title":"页面不存在","href":"/trusted-links.tar.gz/alias.md"}
+PASS  ③-1 Trusted page.xhtml 原字节 200、application/xhtml+xml、无 CSP — {"status":200,"type":"application/xhtml+xml","csp":null}
+PASS  ③-2 Trusted page.xhtml 不含 mirador 外壳 — raw document
+PASS  ③-3 Trusted page.xht 同样原字节 application/xhtml+xml 无 CSP — {"status":200,"type":"application/xhtml+xml"}
+PASS  ③-4 浏览器打开 Trusted page.xhtml：XHTML 文档脚本/存储/fetch/CSS 全部生效且无外壳 — {"origin":"http://127.0.0.1:58933","path":"/page.xhtml","shell":false,"probe":"xhtmlneedle","script":"script: classic","storage":"storage: ok","fetch":"fetch: ok","mime":"mime: ok","islands":""}
+PASS  ③-5 浏览器打开 Trusted page.xht：内联脚本运行且无外壳 — {"title":"XHT Probe","text":"xht script ok","shell":false}
+PASS  ③-6 ?raw=1 仍是源码页，并给出指向 /page.xhtml 的“预览”入口 — [{"text":"搜索","href":null},{"text":"格式化","href":null},{"text":"复制","href":null},{"text":"预览","href":"/page.xhtml"}]
+PASS  ③-7 manifest.mf 仍只走源码页，没有“预览”入口 — {"preview":false,"shell":true}
+PASS  ③-8 压缩包内 .xhtml/.xht 与外部同规则（application/xhtml+xml 原字节），.mf 仍源码页 — {"xhtml":[200,"application/xhtml+xml"],"xht":[200,"application/xhtml+xml"],"mf":[200,"text/html; charset=utf-8"]}
+PASS  ③-9 浏览器打开压缩包内 page.xhtml：原文 XHTML 渲染 — {"text":"Archive XHTMLxhtmlzipneedle","heading":"Archive XHTML","shell":false}
+PASS  ③-10 非 Trust page.xhtml 302 到第二 origin，第二 origin 返回 application/xhtml+xml 原文且无 CSP — {"redirect":302,"location":"http://127.0.0.1:58948/page.xhtml","sameOrigin":false,"second":[200,"application/xhtml+xml",null]}
+PASS  ③-11 浏览器经 302 到第二 origin 后 XHTML 脚本正常执行 — {"origin":"http://127.0.0.1:58948","main":"http://127.0.0.1:58947","script":"script: classic","storage":"storage: ok"}
+PASS  ④-1 404 错误页保留“返回首页”并新增主操作“返回上一页” — [{"label":"返回上一页","href":"/","back":true,"primary":true},{"label":"返回首页","href":"/","back":false,"primary":false}]
+PASS  ④-2 从 /sub/ 进入错误页后 Navigation API 识别可回退 — true
+PASS  ④-3 错误页 1440 不横向溢出 — false
+PASS  ④-4 真实点击“返回上一页”回到真实上一页 /sub/ — {"path":"/sub/","title":"sub · mirador","rows":1,"error":false}
+PASS  ④-5 直接打开错误页无历史时，“返回上一页”回退首页且不保留错误页记录 — {"freshState":{"canGoBack":false,"historyLength":2,"href":"/"},"afterHome":{"path":"/","historyLength":2}}
+PASS  ④-6 无 JS 时错误页两个入口仍可用，返回上一页回退首页 — {"labels":["返回上一页","返回首页"],"hrefs":["/","/"]}
+PASS  ④-7 390 错误页两操作可见、不横向溢出 — {"overflow":false,"left":10,"right":380,"actions":2}
+PASS  ④-8 从真实目录点击压缩包进入后，浏览器返回命中 .is-return 原行 — {"y":792,"rowTop":622,"highlighted":true,"visible":true}
+PASS  ④-9 返回时恢复原滚动位置（偏差 ≤2px） — {"before":792,"after":792}
+PASS  ④-10 原行高亮约 2.2s 后自动消失 — true
+PASS  ④-11 压缩包内返回父虚拟目录时高亮原文件夹行 — {"path":"/sample.zip/","hit":true}
+PASS  ⑤-1440 未排序时间表头 hover 状态层左右可见 padding 对称（6/6px） — {"pad":[6,6],"cssPad":[6,6],"opacity":0.08}
+PASS  ⑤-1440 排序后大小表头 hover 左右 padding 仍对称（6/6px） — {"pad":[6,6],"arrow":"\"↑\""}
+PASS  ⑤-1280 未排序时间表头 hover 状态层左右可见 padding 对称（6/6px） — {"pad":[6,6],"cssPad":[6,6],"opacity":0.08}
+PASS  ⑤-1280 排序后大小表头 hover 左右 padding 仍对称（6/6px） — {"pad":[6,6],"arrow":"\"↑\""}
+PASS  ⑤-390 未排序时间表头 hover 状态层左右可见 padding 对称（4/4px） — {"pad":[4,4],"cssPad":[4,4],"opacity":0.08}
+PASS  ⑤-390 排序后大小表头 hover 左右 padding 仍对称（4/4px） — {"pad":[4,4],"arrow":"\"↑\""}
+PASS  ⑤-390 表头 hover 页面不横向溢出 — false
+PASS  ⑥-1 无 shfmt 时 deploy.sh 不显示格式化按钮 — {"button":false,"provider":null}
+PASS  ⑥-2 deploy.sh 不再出现“无内置格式化器/请安装 shfmt/插件目录”等提示 — {"notes":0,"actions":["搜索","复制"]}
+PASS  ⑥-3 deploy.sh 仍保留复制与查找操作 — ["搜索","复制"]
+PASS  ⑥-4 无 XML 格式化器时 DTD 隐藏按钮且不显示缺失提示 — {"button":false,"notes":0}
+PASS  ⑥-5 DTD 源码页仍可复制 — true
+PASS  ⑥-6 390 下同样无格式化按钮与提示、无横向溢出 — {"format":false,"notes":0,"overflow":false}
+PASS  ⑥-7 有内置格式化器时 data.json 仍显示格式化按钮与 prettier-json provider — {"format":true,"provider":"prettier-json","actions":["搜索","格式化","复制"]}
+PASS  ⑧-1 设置页 67 个配置条目各有一个 `?` 触发器和面板，初始收起 — {"triggers":67,"panels":67,"broken":0,"badLabels":0,"panelsRole":0}
+PASS  ⑧-2 触发器/面板具备 dialog 语义、aria-controls/expanded/describedby — {"badLabels":0,"panelsRole":0}
+PASS  ⑧-3 桌面 hover 打开贴在字段下方的浮层：宽 360、不遮控件、在视口内、z=80 — {"floating":true,"below":true,"overlap":false,"inViewport":true,"width":360,"z":"80"}
+PASS  ⑧-4 说明面板含含义/默认/建议等正式文案且箭头锚定触发器 — {"title":"压缩包最大体积","arrow":"20px"}
+PASS  ⑧-5 指针可移入面板且保持打开 — true
+PASS  ⑧-6 点击固定后移开指针仍保持打开 — true
+PASS  ⑧-7 Esc 关闭浮层并把焦点归还触发器 — {"open":0,"focus":true}
+PASS  ⑧-8 390 点击 `?` 在字段下方内联展开：不覆盖控件、不横向溢出、宽度对齐字段 — {"open":true,"inline":true,"floating":false,"overlap":false,"belowField":true,"overflow":false,"width":278,"fieldWidth":278,"scrollHeight":12391,"expanded":"true"}
+PASS  ⑧-9 内联展开撑高页面而不是盖住后续字段 — {"before":12168,"after":12391}
+PASS  ⑩-1 确认保存后服务端校验失败（端口占用）错误留在当前确认弹窗内 — {"open":true,"err":"无法监听 127.0.0.1:59010，端口可能被占用"}
+PASS  ⑩-2 错误出现后没有整页重载：同一 document/dialog 实例与标记仍在 — {"marker":"keep","sameDocument":true,"dialogMarker":"keep","url":"http://127.0.0.1:59005/settings?__mirador=settings"}
+PASS  ⑩-3 保留表单值与待保存动作 — {"port":"59010","confirm":"确认保存"}
+PASS  ⑩-4 字段被标为无效并提供“监听端口”定位按钮，焦点仍在确认按钮 — {"invalid":"true","fieldError":true,"goto":{"text":"定位到「监听端口」","hidden":false},"focused":"settings-confirm-confirm"}
+PASS  ⑩-5 点击“监听端口”定位按钮关闭弹窗、展开分组并聚焦错误字段 — {"dialogOpen":false,"focused":true,"errorVisible":true,"detailsOpen":true}
+PASS  ⑩-6 修正端口后重新确认可正常保存（成功路径不回归） — http://127.0.0.1:59005/settings?__mirador=settings
+PASS  ⑨-1 进入压缩包显示“正在解压…”与 extract 场景 — {"scene":"extract","message":"正在解压…","role":"status"}
+PASS  ⑨-2 extract 场景有专属动画且不是旧的 loading-spinner — ["ex-item","ex-tooth","ex-tooth","ex-tooth","ex-spark"]
+PASS  ⑨-3 Escape 可关闭导航 loading，页面留在原目录 — {"overlay":false,"path":"/"}
+PASS  ⑨-4 打开文档显示“正在加载…”与 preview 场景 — {"scene":"preview","message":"正在加载…"}
+PASS  ⑨-5 preview 场景有专属动画 — ["pv-back","pv-page","pv-spark"]
+PASS  ⑨-6 Escape 关闭 preview loading，页面留在原目录 — {"overlay":false,"path":"/"}
+PASS  ⑨-7 提交搜索显示“正在搜索…”与 search 场景 — {"scene":"search","message":"正在搜索…"}
+PASS  ⑨-8 search 场景有专属动画 — ["se-hit-1","se-hit-2","se-lens","se-spark"]
+PASS  ⑨-9 Escape 关闭搜索 loading，页面留在原文档 — {"overlay":false,"path":"/doc.md"}
+PASS  ⑨-10 格式化显示“正在格式化…”与 format 场景，且没有整块不透明骨架 — {"scene":"format","message":"正在格式化…","skeleton":false,"card":{"w":400,"h":90,"left":520,"top":405}}
+PASS  ⑨-11 format 场景有专属动画 — ["fm-breathe","fm-l2","fm-l3","fm-l4","fm-check","fm-glint"]
+PASS  ⑨-12 reduced motion 关闭 loading 卡片/场景动画，但保留静态代表帧 — {"animations":[],"overlay":"none","card":"none","checkOpacity":"1","lineOpacity":"0.82","mediaReduce":true}
+PASS  ⑨-13 reduced motion 下格式化仍正常完成并移除 loading — true
+PASS  ⑨-14 导出使用底部 dock：正在导出 + export 场景 + 真实阶段 — {"dock":"bottom","scene":"export","message":"正在导出…","detail":"生成离线包","indeterminate":true}
+PASS  ⑨-15 export 场景有专属动画、无旧 spinner，overlay 非全屏遮挡（dock） — {"animations":["ex-doc","ex-arrow","ex-tray","ex-spark2"],"role":"status","live":"polite"}
+PASS  ⑨-16 导出 loading 完成后自动消失 — true
+
+PASS=90 FAIL=0
