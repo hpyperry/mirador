@@ -1,0 +1,505 @@
+/* mirador 4.2.0 原型 · 按功能 loading（#222）
+   统一外壳：scrim + 紧凑卡片（场景动画 / 标题 / 细节 / 可选进度 / 可选取消）。
+   只改 transform / opacity；不引入大 spinner。基础样式 = 减弱动效时的静态代表帧。 */
+
+[hidden] { display: none !important; }
+body.loading-page { height: 100vh; overflow: hidden; }
+
+/* ---------- 背景：五类真实页面的简化 mock（只用来给遮罩提供上下文） ---------- */
+.mock.app { height: 100vh; min-height: 0; padding-bottom: 16px; }
+.mock .content-card { min-height: 0; overflow: hidden; }
+.mock-dir .content-card { background: var(--md-sys-color-surface-container-low); }
+
+.mock-list { width: min(1100px, 100%); margin: 0 auto; padding: 14px 30px 24px; }
+.mock-lhead, .mock-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 96px 146px 40px;
+  align-items: center;
+  gap: 10px;
+}
+.mock-lhead {
+  padding: 10px 0 9px;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-label-medium);
+}
+.mock-row { min-height: 52px; border-bottom: 1px solid var(--md-sys-color-outline-variant); }
+.mock-row:last-child { border-bottom: 0; }
+.mock-ficon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 9px;
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.mock-ficon .icon { width: 18px; height: 18px; font-size: 18px; }
+.mock-ficon.is-folder { color: var(--md-sys-color-primary); background: var(--md-sys-color-secondary-container); }
+.mock-name { color: var(--md-sys-color-on-surface); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mock-size, .mock-time { color: var(--md-sys-color-on-surface-variant); font-size: 12px; font-variant-numeric: tabular-nums; }
+.mock-act { color: var(--md-sys-color-on-surface-variant); text-align: center; }
+.mock-act .icon { width: 18px; height: 18px; font-size: 18px; }
+
+.mock-doc-card { overflow: hidden; }
+.mock-doc-inner { width: min(760px, 100%); margin: 0 auto; padding: 42px 30px 64px; }
+.mock-doc-inner .mock-kicker { color: var(--md-sys-color-primary); font: 600 11px/16px "Roboto", sans-serif; letter-spacing: .08em; }
+.mock-doc-inner h1 { margin: 8px 0 6px; color: var(--md-sys-color-on-surface); font: 500 34px/42px "Roboto", "PingFang SC", sans-serif; }
+.mock-doc-inner .mock-meta { color: var(--md-sys-color-on-surface-variant); font-size: 12px; margin-bottom: 26px; }
+.mock-doc-inner h2 { margin: 28px 0 8px; color: var(--md-sys-color-on-surface); font: 500 19px/28px "Roboto", "PingFang SC", sans-serif; }
+.mock-doc-inner p, .mock-doc-inner li { color: var(--md-sys-color-on-surface-variant); font-size: 14px; line-height: 1.85; }
+.mock-doc-inner p { margin: 0 0 12px; }
+.mock-doc-inner .mock-quote { margin: 16px 0; padding: 10px 14px; border-left: 3px solid var(--md-sys-color-primary); background: var(--md-sys-color-surface-container-lowest); border-radius: 0 10px 10px 0; }
+.mock-doc-inner ul { margin: 6px 0 12px; padding-left: 21px; }
+.mock-doc-inner code { padding: 1px 5px; border-radius: 5px; background: var(--md-sys-color-surface-container-high); font-family: "Roboto Mono", monospace; font-size: 12px; }
+
+.mock-source .content-card { background: var(--md-sys-color-surface-container-lowest); }
+.mock-codebar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 30px; border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  color: var(--md-sys-color-on-surface-variant); font-size: 12px;
+}
+.mock-codebar .mock-lang { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.mock-codebar .icon { width: 18px; height: 18px; font-size: 18px; }
+.mock-code { margin: 0; padding: 16px 30px 40px; overflow: hidden; font: 13px/26px "Roboto Mono", monospace; color: var(--md-sys-color-on-surface); }
+.mock-code .ln { display: inline-block; width: 34px; color: var(--md-sys-color-outline); user-select: none; text-align: right; padding-right: 18px; }
+.mock-code .kw { color: var(--md-sys-color-code-keyword); }
+.mock-code .st { color: var(--md-sys-color-code-string); }
+.mock-code .fn { color: var(--md-sys-color-code-function); }
+.mock-code .cm { color: var(--md-sys-color-code-comment); }
+.mock-code .num { color: var(--md-sys-color-code-number); }
+
+.mock-search-head { padding: 26px 30px 8px; }
+.mock-search-head h1 { margin: 0 0 12px; font: 500 24px/32px "Roboto", "PingFang SC", sans-serif; color: var(--md-sys-color-on-surface); }
+.mock-search-form {
+  display: flex; align-items: center; gap: 8px; height: 48px; max-width: 600px;
+  padding: 0 6px 0 16px; border-radius: 999px;
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.mock-search-form .icon { width: 20px; height: 20px; font-size: 20px; }
+.mock-search-form .mock-query { flex: 1 1 auto; color: var(--md-sys-color-on-surface); font-size: 15px; }
+.mock-search-form .mock-search-btn { padding: 8px 18px; border-radius: 999px; background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); font-size: 13px; }
+.mock-results { padding: 14px 30px 40px; max-width: 860px; }
+.mock-result { border: 1px solid var(--md-sys-color-outline-variant); border-radius: 14px; background: var(--md-sys-color-surface-container-lowest); margin-bottom: 10px; overflow: hidden; }
+.mock-result-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--md-sys-color-outline-variant); font-size: 13px; color: var(--md-sys-color-on-surface); }
+.mock-result-head .icon { width: 18px; height: 18px; font-size: 18px; color: var(--md-sys-color-on-surface-variant); }
+.mock-result-head .mock-count { margin-left: auto; color: var(--md-sys-color-on-surface-variant); font-size: 11px; }
+.mock-hit { display: flex; gap: 12px; padding: 7px 14px; font: 12px/20px "Roboto Mono", monospace; color: var(--md-sys-color-on-surface-variant); }
+.mock-hit .ln { color: var(--md-sys-color-outline); min-width: 24px; text-align: right; }
+.mock-hit mark { background: var(--md-sys-color-warning-container); color: var(--md-sys-color-on-warning-container); border-radius: 3px; padding: 0 2px; }
+
+.mock-settings-inner { width: min(860px, 100%); margin: 0 auto; padding: 24px; }
+.mock-settings-inner h1 { margin: 0 0 16px; font: 500 24px/32px "Roboto", "PingFang SC", sans-serif; color: var(--md-sys-color-on-surface); }
+.mock-setting-card { padding: 16px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 16px; background: var(--md-sys-color-surface-container-lowest); margin-bottom: 12px; }
+.mock-setting-card h2 { margin: 0 0 10px; font: 500 16px/24px "Roboto", "PingFang SC", sans-serif; color: var(--md-sys-color-on-surface); }
+.mock-setting-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 12px; margin-top: 8px; font-size: 13px; color: var(--md-sys-color-on-surface-variant); }
+.mock-setting-row span:last-child { height: 38px; display: flex; align-items: center; padding: 0 12px; border: 1px solid var(--md-sys-color-outline); border-radius: 10px; background: var(--md-sys-color-surface-container-lowest); color: var(--md-sys-color-on-surface); }
+
+/* ---------- 统一遮罩：更轻的 scrim、更亮的卡片（surface-container-lowest） ---------- */
+.loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(15, 18, 22, .28);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  animation: loading-overlay-in 160ms ease-out;
+}
+@supports (background: color-mix(in srgb, white, black)) {
+  .loading-overlay { background: color-mix(in srgb, var(--md-sys-color-scrim) 27%, transparent); }
+}
+.loading-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(400px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 20px;
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-3);
+  animation: loading-card-in 180ms cubic-bezier(.2, .8, .3, 1);
+}
+.loading-stage {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  overflow: hidden;
+}
+.loading-stage[data-scene="format"],
+.loading-stage[data-scene="zip"] { background: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container); }
+.loading-stage[data-scene="search"],
+.loading-stage[data-scene="export"] { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+.loading-stage[data-scene="error"] {
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-error);
+  font-family: "Material Symbols Rounded UI", "Material Symbols Rounded";
+}
+.loading-stage[data-scene="error"] .icon { width: 30px; height: 30px; font-size: 30px; }
+.loading-stage .scene { display: block; width: 46px; height: 46px; overflow: visible; }
+
+.loading-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.loading-message { margin: 0; color: var(--md-sys-color-on-surface); font: 600 15px/22px "Roboto", "PingFang SC", sans-serif; overflow-wrap: anywhere; }
+.loading-detail { margin: 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); line-height: 18px; overflow-wrap: anywhere; }
+.loading-progress { margin-top: 8px; min-width: 0; }
+.loading-progress[hidden] { display: none !important; }
+.loading-progress-track { height: 4px; border-radius: 999px; background: var(--md-sys-color-surface-container-highest); overflow: hidden; }
+.loading-progress-fill { width: 0; height: 100%; border-radius: inherit; background: var(--md-sys-color-primary); transition: width .18s ease; }
+.loading-progress.is-indeterminate .loading-progress-fill { width: 36%; animation: loading-progress-indeterminate 1.1s ease-in-out infinite; }
+
+.loading-cancel {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  font: var(--md-sys-typescale-label-large);
+  cursor: pointer;
+}
+.loading-cancel .icon { width: 16px; height: 16px; font-size: 16px; }
+@media (hover: hover) {
+  .loading-cancel:hover { background: var(--md-sys-color-surface-container-high); }
+}
+.loading-cancel:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 2px; }
+.loading-overlay[data-tone="error"] .loading-message { color: var(--md-sys-color-error); }
+
+/* 导出：保持现有的底部 dock（不挡正文、progress 不变）。 */
+.loading-overlay[data-dock="bottom"] {
+  align-items: flex-end;
+  padding: 0 16px 20px;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  pointer-events: none;
+  animation: none;
+}
+.loading-overlay[data-dock="bottom"] .loading-card {
+  width: min(400px, calc(100vw - 32px));
+  padding: 11px 14px;
+  border-radius: 18px;
+  pointer-events: none;
+  animation: loading-card-in 180ms cubic-bezier(.2, .8, .3, 1);
+}
+.loading-overlay[data-dock="bottom"] .loading-stage { width: 46px; height: 46px; }
+.loading-overlay[data-dock="bottom"] .loading-stage .scene { width: 36px; height: 36px; }
+
+@keyframes loading-overlay-in { from { opacity: 0; } }
+@keyframes loading-card-in { from { opacity: 0; transform: translateY(6px) scale(.985); } }
+@keyframes loading-progress-indeterminate {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(320%); }
+}
+
+/* ==========================================================================
+   场景动效。基础样式即“减弱动效 / 首帧”的代表帧；keyframes 覆盖完整循环。
+   ========================================================================== */
+
+/* 1. 解压：盒子拉链亮起，文档从盒口抽出。 */
+.sc-extract .ex-item { opacity: 1; transform: translateY(-9px) rotate(-4deg); transform-origin: 24px 26px; }
+.sc-extract .ex-item { animation: ex-item 1.9s cubic-bezier(.2, .7, .2, 1) infinite; }
+.sc-extract .ex-spark { opacity: .9; animation: ex-spark 1.9s ease-out infinite; }
+.sc-extract .ex-tooth { animation: ex-tooth 1.9s ease-in-out infinite; }
+.sc-extract .ex-tooth-2 { animation-delay: .06s; }
+.sc-extract .ex-tooth-3 { animation-delay: .12s; }
+@keyframes ex-item {
+  0% { opacity: 0; transform: translateY(10px) rotate(0deg); }
+  12% { opacity: 1; transform: translateY(6px) rotate(-1deg); }
+  55% { opacity: 1; transform: translateY(-11px) rotate(-5deg); }
+  76% { opacity: 0; transform: translateY(-17px) rotate(-7deg); }
+  100% { opacity: 0; transform: translateY(10px) rotate(0deg); }
+}
+@keyframes ex-spark {
+  0%, 52% { opacity: 0; }
+  66% { opacity: 1; }
+  86%, 100% { opacity: 0; }
+}
+@keyframes ex-tooth {
+  0%, 20%, 100% { opacity: .45; }
+  55% { opacity: 1; }
+}
+
+/* 2. 格式化：错位代码条依次对齐，末尾出对勾。 */
+.sc-format .fm-1 { animation: fm-breathe 1.7s ease infinite; }
+.sc-format .fm-2 { animation: fm-l2 1.7s cubic-bezier(.2, .8, .2, 1) infinite; }
+.sc-format .fm-3 { animation: fm-l3 1.7s cubic-bezier(.2, .8, .2, 1) infinite; }
+.sc-format .fm-4 { animation: fm-l4 1.7s cubic-bezier(.2, .8, .2, 1) infinite; }
+.sc-format .fm-check { opacity: 1; transform-box: fill-box; transform-origin: center; animation: fm-check 1.7s ease infinite; }
+.sc-format .fm-glint { opacity: .8; animation: fm-glint 1.7s ease infinite; }
+@keyframes fm-breathe { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(1.2px); } }
+@keyframes fm-l2 {
+  0%, 10% { transform: translateX(-6.5px); opacity: .5; }
+  30%, 100% { transform: translateX(0); opacity: 1; }
+}
+@keyframes fm-l3 {
+  0%, 22% { transform: translateX(6.2px); opacity: .5; }
+  44%, 100% { transform: translateX(0); opacity: 1; }
+}
+@keyframes fm-l4 {
+  0%, 34% { transform: translateX(-6px); opacity: .5; }
+  56%, 100% { transform: translateX(0); opacity: 1; }
+}
+@keyframes fm-check {
+  0%, 60% { opacity: 0; transform: scale(.4); }
+  73%, 90% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(.85); }
+}
+@keyframes fm-glint {
+  0%, 22% { opacity: 0; }
+  40% { opacity: 1; }
+  62%, 100% { opacity: 0; }
+}
+
+/* 3. 搜索：放大镜扫过，命中高亮浮出。 */
+.sc-search .se-hit-1 { opacity: .85; animation: se-hit-1 1.7s ease infinite; }
+.sc-search .se-hit-2 { opacity: .62; animation: se-hit-2 1.7s ease infinite; }
+.sc-search .se-lens { transform: translate(2px, 0); animation: se-lens 1.7s cubic-bezier(.3, .1, .3, 1) infinite; }
+.sc-search .se-spark { opacity: .85; animation: se-spark 1.7s ease infinite; }
+@keyframes se-lens {
+  0% { transform: translate(-8px, -1px); }
+  44% { transform: translate(7px, 2px); }
+  58% { transform: translate(7px, 2px); }
+  100% { transform: translate(-8px, -1px); }
+}
+@keyframes se-hit-1 {
+  0%, 18% { opacity: 0; }
+  32%, 60% { opacity: .9; }
+  78%, 100% { opacity: 0; }
+}
+@keyframes se-hit-2 {
+  0%, 38% { opacity: 0; }
+  52%, 74% { opacity: .72; }
+  90%, 100% { opacity: 0; }
+}
+@keyframes se-spark {
+  0%, 58% { opacity: 0; }
+  70% { opacity: 1; }
+  88%, 100% { opacity: 0; }
+}
+
+/* 4. 预览：纸叠被掀起，前页抬起、倾斜。 */
+.sc-preview .pv-page { transform: translateY(-1.5px) rotate(-3.5deg); transform-origin: 24px 37px; transform-box: view-box; animation: pv-page 1.9s cubic-bezier(.2, .8, .2, 1) infinite; }
+.sc-preview .pv-back { transform: translateX(1.5px) rotate(5deg); transform-origin: 24px 24px; transform-box: view-box; animation: pv-back 1.9s ease infinite; }
+.sc-preview .pv-spark { opacity: .85; animation: pv-spark 1.9s ease infinite; }
+@keyframes pv-page {
+  0% { opacity: .45; transform: translateY(5px) rotate(.5deg); }
+  38% { opacity: 1; transform: translateY(-2.5px) rotate(-4deg); }
+  72% { opacity: 1; transform: translateY(-3px) rotate(-5deg); }
+  88% { opacity: .75; transform: translateY(1px) rotate(-1deg); }
+  100% { opacity: .45; transform: translateY(5px) rotate(.5deg); }
+}
+@keyframes pv-back {
+  0% { opacity: .4; transform: translate(0, 3px) rotate(2deg); }
+  45% { opacity: 1; transform: translate(2px, -1px) rotate(6deg); }
+  80% { opacity: 1; transform: translate(1px, 0) rotate(5deg); }
+  100% { opacity: .4; transform: translate(0, 3px) rotate(2deg); }
+}
+@keyframes pv-spark {
+  0%, 54% { opacity: 0; }
+  68% { opacity: 1; }
+  86%, 100% { opacity: 0; }
+}
+
+/* 5. 文件夹 zip：文件飞进 zip 盒，拉链拉合。 */
+.sc-zip .zp-item-1 { opacity: .35; transform: translate(13px, 3px) scale(.62); transform-origin: 14px 22px; animation: zp-i1 1.9s cubic-bezier(.25, .7, .25, 1) infinite; }
+.sc-zip .zp-item-2 { opacity: .3; transform: translate(10px, 2px) scale(.75); transform-origin: 14px 22px; animation: zp-i2 1.9s cubic-bezier(.25, .7, .25, 1) infinite; }
+.sc-zip .zp-pull { transform: translateY(6px); animation: zp-pull 1.9s ease infinite; }
+.sc-zip .zp-box { transform-origin: 35px 28px; transform-box: view-box; animation: zp-box 1.9s ease infinite; }
+.sc-zip .zp-tooth { animation: zp-tooth 1.9s ease infinite; }
+.sc-zip .zp-spark { opacity: .85; animation: zp-spark 1.9s ease infinite; }
+@keyframes zp-i1 {
+  0% { opacity: 0; transform: translate(0, 0) scale(1); }
+  10% { opacity: 1; }
+  38% { opacity: .9; transform: translate(15px, 2.5px) scale(.62); }
+  46% { opacity: .25; transform: translate(19px, 3px) scale(.42); }
+  54%, 100% { opacity: 0; transform: translate(19px, 3px) scale(.4); }
+}
+@keyframes zp-i2 {
+  0%, 14% { opacity: 0; transform: translate(0, 0) scale(1); }
+  24% { opacity: 1; }
+  52% { opacity: .85; transform: translate(15px, 2px) scale(.68); }
+  62%, 100% { opacity: 0; transform: translate(18px, 2.5px) scale(.5); }
+}
+@keyframes zp-pull {
+  0%, 42% { transform: translateY(0); opacity: .9; }
+  75% { transform: translateY(9px); opacity: 1; }
+  88%, 100% { transform: translateY(9px); opacity: 0; }
+}
+@keyframes zp-box {
+  0%, 34% { transform: scale(1); }
+  44% { transform: scale(1.05); }
+  58%, 100% { transform: scale(1); }
+}
+@keyframes zp-tooth {
+  0%, 38%, 100% { opacity: .45; }
+  58% { opacity: 1; }
+}
+@keyframes zp-spark {
+  0%, 60% { opacity: 0; }
+  72% { opacity: 1; }
+  88%, 100% { opacity: 0; }
+}
+
+/* 6. 导出：文档滑进托盘 + 向下箭头。 */
+.sc-export .ex-doc { opacity: 1; transform: translateY(4px) scale(.9); transform-origin: 23px 30px; transform-box: view-box; animation: ex-doc 1.6s cubic-bezier(.3, .6, .2, 1) infinite; }
+.sc-export .ex-tray { transform-origin: 24px 38px; transform-box: view-box; animation: ex-tray 1.6s ease infinite; }
+.sc-export .ex-arrow { opacity: .85; animation: ex-arrow 1.6s ease infinite; }
+.sc-export .ex-spark { opacity: .8; animation: ex-spark2 1.6s ease infinite; }
+@keyframes ex-doc {
+  0% { opacity: 1; transform: translateY(0) scale(1); }
+  38% { opacity: .72; transform: translateY(8px) scale(.88); }
+  52% { opacity: 0; transform: translateY(13px) scale(.72); }
+  60%, 100% { opacity: 0; transform: translateY(0) scale(1); }
+}
+@keyframes ex-tray {
+  0%, 40% { transform: translateY(0); }
+  50% { transform: translateY(1.4px); }
+  68%, 100% { transform: translateY(0); }
+}
+@keyframes ex-arrow {
+  0%, 16% { opacity: 0; transform: translateY(-2px); }
+  30%, 62% { opacity: 1; transform: translateY(0); }
+  78%, 100% { opacity: 0; transform: translateY(1.5px); }
+}
+@keyframes ex-spark2 {
+  0%, 64% { opacity: 0; }
+  76% { opacity: 1; }
+  90%, 100% { opacity: 0; }
+}
+
+/* 7. 保存：开关滑到打开位 + 对勾。 */
+.sc-save .sv-knob { transform: translateX(15px); animation: sv-knob 1.4s cubic-bezier(.2, .8, .2, 1) infinite; }
+.sc-save .sv-check { opacity: 1; transform-box: fill-box; transform-origin: center; animation: sv-check 1.4s ease infinite; }
+.sc-save .sv-spark { opacity: .85; animation: sv-spark 1.4s ease infinite; }
+@keyframes sv-knob {
+  0%, 12% { transform: translateX(0); }
+  46%, 82% { transform: translateX(16px); }
+  100% { transform: translateX(0); }
+}
+@keyframes sv-check {
+  0%, 50% { opacity: 0; transform: scale(.4); }
+  64%, 88% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(.7); }
+}
+@keyframes sv-spark {
+  0%, 60% { opacity: 0; }
+  72% { opacity: 1; }
+  88%, 100% { opacity: 0; }
+}
+
+/* 8. 目录导航兜底：文件夹 + 两枚路径箭头依次亮起。 */
+.sc-nav .nv-chev-1 { opacity: .85; animation: nv-c1 1.3s ease infinite; }
+.sc-nav .nv-chev-2 { opacity: .35; animation: nv-c2 1.3s ease infinite; }
+.sc-nav .nv-folder { transform-origin: 20px 28px; transform-box: view-box; animation: nv-folder 1.3s ease infinite; }
+@keyframes nv-c1 {
+  0%, 10% { opacity: .2; transform: translateX(-1.5px); }
+  36%, 70% { opacity: 1; transform: translateX(0); }
+  100% { opacity: .2; transform: translateX(-1.5px); }
+}
+@keyframes nv-c2 {
+  0%, 30% { opacity: .12; transform: translateX(-1.5px); }
+  56%, 82% { opacity: .85; transform: translateX(0); }
+  100% { opacity: .12; transform: translateX(-1.5px); }
+}
+@keyframes nv-folder {
+  0%, 100% { transform: translateX(0); }
+  45% { transform: translateX(-1.2px); }
+}
+
+/* ---------- 减弱动效：关闭循环，保留静态代表帧；进度条仍可见。 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .loading-overlay, .loading-card, .loading-overlay * { animation: none !important; transition: none !important; }
+  .loading-overlay { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .loading-progress.is-indeterminate .loading-progress-fill { width: 100%; opacity: .62; transform: none; }
+}
+html.reduce-motion .loading-overlay,
+html.reduce-motion .loading-overlay * { animation: none !important; transition: none !important; }
+html.reduce-motion .loading-overlay { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.reduce-motion .loading-progress.is-indeterminate .loading-progress-fill { width: 100%; opacity: .62; transform: none; }
+
+@media (max-width: 720px) {
+  .loading-overlay { padding: 16px; }
+  .loading-card { gap: 11px; padding: 12px 13px; border-radius: 18px; }
+  .loading-stage { width: 52px; height: 52px; }
+  .loading-stage .scene { width: 40px; height: 40px; }
+  .loading-message { font-size: 14px; line-height: 21px; }
+  .loading-detail { font-size: 11.5px; line-height: 17px; }
+  .loading-cancel { min-height: 36px; padding: 0 12px; }
+  .mock-list { padding: 8px 14px 20px; }
+  .mock-lhead, .mock-row { grid-template-columns: 40px minmax(0, 1fr) 40px; }
+  .mock-lhead span:nth-child(3), .mock-lhead span:nth-child(4),
+  .mock-size, .mock-time { display: none; }
+  .mock-doc-inner { padding: 28px 20px 50px; }
+  .mock-doc-inner h1 { font-size: 26px; line-height: 34px; }
+  .mock-codebar, .mock-code { padding-left: 16px; padding-right: 16px; }
+  .mock-code { font-size: 11.5px; line-height: 23px; }
+  .mock-code .ln { width: 24px; padding-right: 12px; }
+  .mock-search-head, .mock-results { padding-left: 14px; padding-right: 14px; }
+  .mock-settings-inner { padding: 16px 12px; }
+}
+@media print {
+  .loading-overlay { display: none !important; }
+  .review-bar { display: none !important; }
+}
+
+/* ==========================================================================
+   动效分镜页（loading-storyboard.html）—— 审阅文档，不是产品界面
+   ========================================================================== */
+body.storyboard-body { background: var(--md-sys-color-background); }
+.sb-wrap { max-width: 1320px; margin: 0 auto; padding: 40px 32px 48px; }
+.sb-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; margin-bottom: 8px; }
+.sb-eyebrow { display: inline-flex; align-items: center; gap: 8px; color: var(--md-sys-color-primary); font: 600 11px/16px "Roboto", sans-serif; letter-spacing: .12em; text-transform: uppercase; }
+.sb-eyebrow::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--md-sys-color-primary); }
+.sb-head h1 { margin: 8px 0 8px; font: 500 32px/40px "Roboto", "PingFang SC", sans-serif; letter-spacing: -.01em; color: var(--md-sys-color-on-surface); }
+.sb-intro { max-width: 780px; margin: 0; color: var(--md-sys-color-on-surface-variant); font-size: 14px; line-height: 22px; }
+.sb-intro code { padding: 1px 5px; border-radius: 5px; background: var(--md-sys-color-surface-container-high); font-family: "Roboto Mono", monospace; font-size: 12px; }
+.sb-legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 22px; }
+.sb-legend .chip { background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface-variant); font-weight: 500; }
+.sb-legend .chip .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+.sb-row { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 28px; padding: 22px 0 24px; border-top: 1px solid var(--md-sys-color-outline-variant); }
+.sb-meta { min-width: 0; }
+.sb-index { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 7px; border-radius: 7px; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); font: 600 11px/1 "Roboto Mono", monospace; }
+.sb-meta h2 { display: flex; align-items: center; margin: 0 0 5px; color: var(--md-sys-color-on-surface); font: 500 18px/26px "Roboto", "PingFang SC", sans-serif; }
+.sb-trigger { margin: 0 0 7px; color: var(--md-sys-color-on-surface-variant); font-size: 12px; line-height: 18px; }
+.sb-motion { margin: 0 0 9px; color: var(--md-sys-color-on-surface); font-size: 12.5px; line-height: 19px; }
+.sb-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.sb-tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); white-space: nowrap; }
+.sb-tag.is-primary { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+.sb-tag .icon { width: 13px; height: 13px; font-size: 13px; }
+.sb-copy { margin: 9px 0 0; padding: 7px 9px; border-radius: 9px; background: var(--md-sys-color-surface-container-low); font-size: 11.5px; line-height: 17px; color: var(--md-sys-color-on-surface-variant); }
+.sb-copy b { color: var(--md-sys-color-on-surface); font-weight: 600; }
+
+.sb-frames { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-content: start; }
+.sb-frame { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 16px 8px 10px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 16px; background: var(--md-sys-color-surface-container-low); }
+.sb-frame .loading-stage { width: 104px; height: 104px; }
+.sb-frame .loading-stage .scene { width: 80px; height: 80px; }
+.sb-frame .loading-stage[data-scene="error"] .icon { width: 42px; height: 42px; font-size: 42px; }
+.sb-time { color: var(--md-sys-color-on-surface); font: 500 11px/16px "Roboto Mono", monospace; }
+.sb-cap { color: var(--md-sys-color-on-surface-variant); font-size: 10.5px; line-height: 15px; text-align: center; }
+.sb-frame.is-static { border-style: dashed; }
+.sb-error-note { grid-column: 1 / -1; padding: 18px 16px; border: 1px dashed var(--md-sys-color-outline); border-radius: 16px; color: var(--md-sys-color-on-surface-variant); font-size: 12px; line-height: 19px; }
+
+.sb-footer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--md-sys-color-outline-variant); }
+.sb-foot-card { padding: 14px 16px; border-radius: 14px; background: var(--md-sys-color-surface-container-low); border: 1px solid var(--md-sys-color-outline-variant); }
+.sb-foot-card h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 5px; font: 600 13px/20px "Roboto", "PingFang SC", sans-serif; color: var(--md-sys-color-on-surface); }
+.sb-foot-card h3 .icon { width: 17px; height: 17px; font-size: 17px; color: var(--md-sys-color-primary); }
+.sb-foot-card p { margin: 0; color: var(--md-sys-color-on-surface-variant); font-size: 12px; line-height: 19px; }
+
+@media (max-width: 1100px) {
+  .sb-row { grid-template-columns: 1fr; gap: 14px; }
+}
+@media (max-width: 720px) {
+  .sb-wrap { padding: 24px 16px 36px; }
+  .sb-frames { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sb-footer { grid-template-columns: 1fr; }
+}

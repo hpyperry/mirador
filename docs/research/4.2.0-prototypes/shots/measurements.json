@@ -1,0 +1,330 @@
+{
+  "generatedAt": "2026-12-23T12:15:07.466Z",
+  "shots": {
+    "empty-1440-A-deep.png": "shots/empty-1440-A-deep.png",
+    "empty-390-A-deep.png": "shots/empty-390-A-deep.png",
+    "empty-1440-A-shallow.png": "shots/empty-1440-A-shallow.png",
+    "empty-390-A-shallow.png": "shots/empty-390-A-shallow.png",
+    "empty-1440-A-root.png": "shots/empty-1440-A-root.png",
+    "empty-390-A-root.png": "shots/empty-390-A-root.png",
+    "empty-1440-A-filtered.png": "shots/empty-1440-A-filtered.png",
+    "empty-390-A-filtered.png": "shots/empty-390-A-filtered.png",
+    "empty-1440-A-safe.png": "shots/empty-1440-A-safe.png",
+    "empty-390-A-safe.png": "shots/empty-390-A-safe.png",
+    "empty-1440-B-deep.png": "shots/empty-1440-B-deep.png",
+    "empty-390-B-deep.png": "shots/empty-390-B-deep.png",
+    "empty-1440-B-shallow.png": "shots/empty-1440-B-shallow.png",
+    "empty-390-B-shallow.png": "shots/empty-390-B-shallow.png",
+    "empty-1440-B-root.png": "shots/empty-1440-B-root.png",
+    "empty-390-B-root.png": "shots/empty-390-B-root.png",
+    "empty-1440-B-filtered.png": "shots/empty-1440-B-filtered.png",
+    "empty-390-B-filtered.png": "shots/empty-390-B-filtered.png",
+    "empty-1440-B-safe.png": "shots/empty-1440-B-safe.png",
+    "empty-390-B-safe.png": "shots/empty-390-B-safe.png",
+    "empty-320-A-deep.png": "shots/empty-320-A-deep.png",
+    "empty-320-B-deep.png": "shots/empty-320-B-deep.png",
+    "empty-1440-A-deep-dark.png": "shots/empty-1440-A-deep-dark.png",
+    "empty-390-A-deep-dark.png": "shots/empty-390-A-deep-dark.png",
+    "empty-1440-B-filtered-dark.png": "shots/empty-1440-B-filtered-dark.png",
+    "settings-1440-overview.png": "shots/settings-1440-overview.png",
+    "settings-1440-limits.png": "shots/settings-1440-limits.png",
+    "settings-1440-help-archive.png": "shots/settings-1440-help-archive.png",
+    "settings-1440-help-search.png": "shots/settings-1440-help-search.png",
+    "settings-1440-help-format.png": "shots/settings-1440-help-format.png",
+    "settings-1440-help-service.png": "shots/settings-1440-help-service.png",
+    "settings-1440-focus.png": "shots/settings-1440-focus.png",
+    "settings-1440-help-archive-dark.png": "shots/settings-1440-help-archive-dark.png",
+    "settings-390-overview.png": "shots/settings-390-overview.png",
+    "settings-390-inline-archive.png": "shots/settings-390-inline-archive.png",
+    "settings-390-inline-search.png": "shots/settings-390-inline-search.png",
+    "settings-390-inline-archive-dark.png": "shots/settings-390-inline-archive-dark.png",
+    "settings-390-triggers.png": "shots/settings-390-triggers.png",
+    "loading-1440-extract.png": "shots/loading-1440-extract.png",
+    "loading-1440-format.png": "shots/loading-1440-format.png",
+    "loading-1440-search.png": "shots/loading-1440-search.png",
+    "loading-1440-preview.png": "shots/loading-1440-preview.png",
+    "loading-1440-zip.png": "shots/loading-1440-zip.png",
+    "loading-1440-export.png": "shots/loading-1440-export.png",
+    "loading-1440-save.png": "shots/loading-1440-save.png",
+    "loading-1440-nav.png": "shots/loading-1440-nav.png",
+    "loading-1440-error.png": "shots/loading-1440-error.png",
+    "loading-1440-reduced-motion.png": "shots/loading-1440-reduced-motion.png",
+    "loading-390-extract.png": "shots/loading-390-extract.png",
+    "loading-390-format.png": "shots/loading-390-format.png",
+    "loading-390-search.png": "shots/loading-390-search.png",
+    "loading-390-preview.png": "shots/loading-390-preview.png",
+    "loading-390-zip.png": "shots/loading-390-zip.png",
+    "loading-390-export.png": "shots/loading-390-export.png",
+    "loading-390-save.png": "shots/loading-390-save.png",
+    "loading-390-nav.png": "shots/loading-390-nav.png",
+    "loading-390-error.png": "shots/loading-390-error.png",
+    "loading-390-reduced-motion.png": "shots/loading-390-reduced-motion.png",
+    "loading-storyboard-1440.png": "shots/loading-storyboard-1440.png",
+    "index-1440.png": "shots/index-1440.png",
+    "index-1440-full.png": "shots/index-1440-full.png"
+  },
+  "measurements": {
+    "emptyA-1440-deep": {
+      "circle": {
+        "x": 684,
+        "y": 378,
+        "w": 72,
+        "h": 72,
+        "cx": 720,
+        "cy": 414
+      },
+      "icon": {
+        "x": 702,
+        "y": 396,
+        "w": 36,
+        "h": 36,
+        "cx": 720,
+        "cy": 414
+      },
+      "overflow": false
+    },
+    "emptyA-390-deep": {
+      "circle": {
+        "x": 163,
+        "y": 147,
+        "w": 64,
+        "h": 64,
+        "cx": 195,
+        "cy": 179
+      },
+      "icon": {
+        "x": 180,
+        "y": 164,
+        "w": 30,
+        "h": 30,
+        "cx": 195,
+        "cy": 179
+      },
+      "overflow": false
+    },
+    "emptyA-320-overflow": false,
+    "emptyB-320-overflow": false,
+    "settings-1440-help-archive": {
+      "open": true,
+      "id": "archive_max_bytes",
+      "pinned": true,
+      "inline": false,
+      "side": "below",
+      "overlap": false,
+      "panel": [
+        437,
+        319,
+        360,
+        295
+      ],
+      "control": [
+        334,
+        269,
+        772,
+        40
+      ],
+      "viewport": [
+        1440,
+        900
+      ],
+      "overflow": false,
+      "title": "压缩包最大体积"
+    },
+    "settings-1440-help-search": {
+      "open": true,
+      "id": "search_scan_time_ms",
+      "pinned": true,
+      "inline": false,
+      "side": "below",
+      "overlap": false,
+      "panel": [
+        535,
+        319,
+        360,
+        295
+      ],
+      "control": [
+        334,
+        269,
+        772,
+        40
+      ],
+      "viewport": [
+        1440,
+        900
+      ],
+      "overflow": false,
+      "title": "搜索单批扫描时间上限"
+    },
+    "settings-1440-help-format": {
+      "open": true,
+      "id": "format_max_concurrency",
+      "pinned": true,
+      "inline": false,
+      "side": "below",
+      "overlap": false,
+      "panel": [
+        484,
+        580,
+        360,
+        293
+      ],
+      "control": [
+        334,
+        530,
+        772,
+        40
+      ],
+      "viewport": [
+        1440,
+        900
+      ],
+      "overflow": false,
+      "title": "格式化并发数"
+    },
+    "focusViaTab": true,
+    "settings-1440-focus": {
+      "open": true,
+      "id": "archive_max_bytes",
+      "pinned": false,
+      "inline": false,
+      "side": "below",
+      "overlap": false,
+      "panel": [
+        437,
+        319,
+        360,
+        295
+      ],
+      "control": [
+        334,
+        269,
+        772,
+        40
+      ],
+      "viewport": [
+        1440,
+        900
+      ],
+      "overflow": false,
+      "title": "压缩包最大体积"
+    },
+    "settings-390-inline-archive": {
+      "open": true,
+      "id": "archive_max_bytes",
+      "pinned": true,
+      "inline": true,
+      "side": "above",
+      "overlap": false,
+      "panel": [
+        40,
+        190,
+        310,
+        297
+      ],
+      "control": [
+        40,
+        143,
+        310,
+        40
+      ],
+      "viewport": [
+        390,
+        844
+      ],
+      "overflow": false,
+      "title": "压缩包最大体积"
+    },
+    "settings-390-inline-search": {
+      "open": true,
+      "id": "search_scan_time_ms",
+      "pinned": true,
+      "inline": true,
+      "side": "above",
+      "overlap": false,
+      "panel": [
+        40,
+        190,
+        310,
+        297
+      ],
+      "control": [
+        40,
+        143,
+        310,
+        40
+      ],
+      "viewport": [
+        390,
+        844
+      ],
+      "overflow": false,
+      "title": "搜索单批扫描时间上限"
+    },
+    "loading-1440-extract": {
+      "x": 520,
+      "y": 405,
+      "w": 400,
+      "h": 90,
+      "cx": 720,
+      "cy": 450
+    },
+    "loading-1440-reduced-motion": {
+      "anim": "none",
+      "overlayOpacity": "1",
+      "hasSvg": true,
+      "text": "正在解压…"
+    },
+    "loading-390-extract": {
+      "x": 16,
+      "y": 383,
+      "w": 358,
+      "h": 78,
+      "cx": 195,
+      "cy": 422
+    },
+    "loading-390-reduced-motion": {
+      "anim": "none",
+      "overlayOpacity": "1",
+      "hasSvg": true,
+      "text": "正在解压…"
+    },
+    "storyboardHeight": 2757,
+    "gif-extract": {
+      "bytes": 54226,
+      "loopMs": 1900,
+      "frames": 20,
+      "fps": 10.526
+    },
+    "gif-format": {
+      "bytes": 52957,
+      "loopMs": 1700,
+      "frames": 20,
+      "fps": 11.765
+    },
+    "gif-search": {
+      "bytes": 50841,
+      "loopMs": 1700,
+      "frames": 20,
+      "fps": 11.765
+    },
+    "gif-preview": {
+      "bytes": 62091,
+      "loopMs": 1900,
+      "frames": 20,
+      "fps": 10.526
+    },
+    "gif-zip": {
+      "bytes": 55418,
+      "loopMs": 1900,
+      "frames": 20,
+      "fps": 10.526
+    },
+    "gif-export": {
+      "bytes": 51252,
+      "loopMs": 1600,
+      "frames": 20,
+      "fps": 12.5
+    }
+  }
+}

@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设置项 ? 说明 · mirador 4.2.0 原型</title>
+  <link rel="stylesheet" href="assets/tokens.css">
+  <link rel="stylesheet" href="assets/base.css">
+  <link rel="stylesheet" href="assets/settings.css">
+  <script src="assets/proto.js"></script>
+  <script src="assets/settings-data.js"></script>
+</head>
+<body class="settings-standalone-body">
+  <main class="settings-standalone-main">
+    <div class="settings-review-note" role="note">
+      <span class="icon" data-icon="info" aria-hidden="true"></span>
+      <span><strong>审阅提示</strong>：悬停或 Tab 聚焦 <code>?</code> 预览说明，点击固定；<kbd>Esc</kbd> 或点空白关闭。桌面端说明贴在<strong>当前字段下方</strong>（不盖住本字段的标签和输入；放不下时翻到字段上方），可滚动；≤720px 时点击 <code>?</code> 会在字段下方<strong>就地展开</strong>，把后续内容推下去。底部控制器可跳转示例。</span>
+    </div>
+
+    <div class="settings-standalone-card">
+      <header class="settings-standalone-head">
+        <h1>设置</h1>
+        <span class="settings-proto-tag"><span class="icon" data-icon="description" aria-hidden="true"></span>原型 · 示例数据</span>
+      </header>
+
+      <section class="settings-config-banner" aria-labelledby="cfg-title">
+        <div class="settings-config-head">
+          <span class="settings-config-icon"><span class="icon" data-icon="description" aria-hidden="true"></span></span>
+          <div class="settings-config-heading"><span class="settings-config-title" id="cfg-title">配置位置</span></div>
+        </div>
+        <div class="settings-config-grid">
+          <section class="settings-config-section">
+            <div class="settings-config-section-head">
+              <h2 class="settings-config-label">实例配置</h2>
+              <div class="settings-config-meta">
+                <span class="settings-config-kind is-ephemeral">临时实例</span>
+                <span class="settings-config-code">运行码 <code>k7m2q9x4</code></span>
+              </div>
+            </div>
+            <dl class="settings-config-rows">
+              <div class="settings-config-row"><dt>配置来源</dt><dd><span class="settings-config-state">内存</span></dd></div>
+              <div class="settings-config-row"><dt>配置文件</dt><dd><span class="settings-config-state">无</span></dd></div>
+            </dl>
+          </section>
+          <section class="settings-config-section">
+            <div class="settings-config-section-head"><h2 class="settings-config-label">全局共享配置</h2></div>
+            <dl class="settings-config-rows">
+              <div class="settings-config-row"><dt>插件与格式化器</dt><dd class="settings-config-path-row"><code class="settings-config-path" title="/Users/lin/.config/mirador/plugins.toml">/Users/lin/.config/mirador/plugins.toml</code></dd></div>
+              <div class="settings-config-row"><dt>Trust 与安全级别</dt><dd class="settings-config-path-row"><code class="settings-config-path" title="/Users/lin/.config/mirador/trust.toml">/Users/lin/.config/mirador/trust.toml</code></dd></div>
+            </dl>
+          </section>
+        </div>
+      </section>
+
+      <section class="settings-config-banner" aria-labelledby="runtime-title">
+        <div class="settings-config-head">
+          <span class="settings-config-icon"><span class="icon" data-icon="info" aria-hidden="true"></span></span>
+          <div class="settings-config-heading">
+            <span class="settings-config-title" id="runtime-title">运行状态</span>
+            <p class="settings-config-footnote">端口显示当前实例启动时的实际绑定值（含自动回退／自动分配）；只保存不会改变当前运行。</p>
+          </div>
+        </div>
+        <div class="settings-config-grid">
+          <section class="settings-config-section">
+            <div class="settings-config-section-head"><h2 class="settings-config-label">当前运行</h2><span class="settings-config-note">重启前保持不变</span></div>
+            <dl class="settings-config-rows">
+              <div class="settings-config-row"><dt>根目录</dt><dd><code class="settings-config-path" title="/Users/lin/Documents/资料库">/Users/lin/Documents/资料库</code></dd></div>
+              <div class="settings-config-row"><dt>监听端口</dt><dd><span class="settings-config-inline">8000</span></dd></div>
+              <div class="settings-config-row"><dt>HTML 第二 origin 端口</dt><dd><span class="settings-config-state">— 信任根未启用</span></dd></div>
+              <div class="settings-config-row"><dt>设置页端口</dt><dd><span class="settings-config-inline">8002</span>&nbsp;<span class="settings-config-state">自动分配</span></dd></div>
+            </dl>
+          </section>
+          <section class="settings-config-section">
+            <div class="settings-config-section-head"><h2 class="settings-config-label">已保存待重启</h2><span class="settings-config-state is-saved">Profile</span></div>
+            <dl class="settings-config-rows">
+              <div class="settings-config-row"><dt>状态</dt><dd><span class="settings-config-state">尚未保存</span></dd></div>
+            </dl>
+            <p class="settings-config-footnote">保存后写入 Profile，重启后生效；只保存不会改变当前运行。</p>
+          </section>
+        </div>
+      </section>
+
+      <form class="settings-form" id="settingsForm" novalidate>
+        <div id="settingsSections" class="settings-sections"></div>
+        <div class="settings-actions">
+          <button class="btn btn--outlined" type="submit">保存</button>
+          <button class="btn btn--filled" type="submit">保存并重启</button>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <div class="review-bar" role="group" aria-label="原型审阅控制">
+    <a class="review-link" href="index.html">← 总览</a>
+    <span class="review-sep" aria-hidden="true"></span>
+    <span class="review-label">跳到说明</span>
+    <button type="button" data-help-jump="archive_max_bytes">压缩包上限</button>
+    <button type="button" data-help-jump="search_scan_files">搜索批量</button>
+    <button type="button" data-help-jump="format_max_concurrency">格式化并发</button>
+    <button type="button" data-help-jump="port">服务端口</button>
+    <button type="button" data-help-jump="root">根目录</button>
+    <span class="review-sep" aria-hidden="true"></span>
+    <button type="button" id="toggleAll">展开全部</button>
+    <button type="button" id="themeToggle">深色</button>
+  </div>
+
+  <div class="proto-toast" id="protoToast" role="status" aria-live="polite" hidden></div>
+  <noscript><p style="padding:16px">这个原型页需要 JavaScript 来渲染设置项与 `?` 说明；设计说明见 README.md。</p></noscript>
+
+  <script>
+  (function () {
+    'use strict';
+    var DATA = window.PROTO_SETTINGS;
+
+    function esc(value) {
+      return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    /* 允许作者内容里的 `code` 与 **粗体**（内容是我们自己写的，不来自用户输入）。 */
+    function rich(value) {
+      return esc(value)
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    }
+
+    var uid = 0;
+    function helpPanel(field, idPrefix) {
+      if (!field.help) return '';
+      var help = field.help;
+      var helpId = (idPrefix || 'help-') + field.id;
+      var facts = (help.facts || []).map(function (pair) {
+        return '<div><dt>' + esc(pair[0]) + '</dt><dd>' + rich(pair[1]) + '</dd></div>';
+      }).join('');
+      return (
+        '<div class="field-help" id="' + helpId + '" role="dialog" aria-labelledby="' + helpId + '-title" hidden>' +
+          '<div class="field-help__scroll">' +
+            '<div class="field-help__head">' +
+              '<span class="field-help__badge" aria-hidden="true"><span class="icon" data-icon="info"></span></span>' +
+              '<h4 class="field-help__title" id="' + helpId + '-title">' + esc(help.title || field.label) + '</h4>' +
+              '<button class="field-help__close" type="button" aria-label="关闭说明"><span class="icon" data-icon="close" aria-hidden="true"></span></button>' +
+            '</div>' +
+            '<p class="field-help__meaning">' + rich(help.meaning) + '</p>' +
+            (facts ? '<dl class="field-help__facts">' + facts + '</dl>' : '') +
+            (help.example ? '<div class="field-help__example"><span class="field-help__example-label">例如</span><p>' + rich(help.example) + '</p></div>' : '') +
+            (help.note ? '<p class="field-help__note"><span class="icon" data-icon="info" aria-hidden="true"></span><span>' + rich(help.note) + '</span></p>' : '') +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    function trigger(field, labelForAria) {
+      var helpId = 'help-' + field.id;
+      return '<button type="button" class="field-help-trigger" data-help-trigger="' + esc(field.id) +
+        '" aria-label="查看「' + esc(labelForAria || field.label) + '」的说明" aria-haspopup="dialog" aria-expanded="false" aria-controls="' + helpId + '" aria-describedby="' + helpId + '">?</button>';
+    }
+
+    function controlHtml(f) {
+      var id = 'input-' + f.id;
+      if (f.type === 'select') {
+        return '<select id="' + id + '" name="' + f.id + '">' + f.options.map(function (o) {
+          return '<option value="' + esc(o.value) + '"' + (o.value === f.value ? ' selected' : '') + '>' + esc(o.label) + '</option>';
+        }).join('') + '</select>';
+      }
+      if (f.type === 'size') {
+        var units = [['B', '字节'], ['K', 'KB'], ['M', 'MB'], ['G', 'GB']];
+        return '<div class="settings-size-field"><input id="' + id + '" name="' + f.id + '_value" type="text" inputmode="numeric" value="' + esc(f.value) + '" aria-label="' + esc(f.label) + '数值">' +
+          '<select name="' + f.id + '_unit" aria-label="' + esc(f.label) + '单位">' + units.map(function (u) {
+            return '<option value="' + u[0] + '"' + (u[0] === f.unit ? ' selected' : '') + '>' + u[1] + '</option>';
+          }).join('') + '</select></div>';
+      }
+      if (f.type === 'path') {
+        return '<div class="settings-path-field"><input id="' + id + '" name="' + f.id + '" type="text" autocomplete="off" spellcheck="false" value="' + esc(f.value || '') + '" placeholder="' + esc(f.placeholder || '') + '">' +
+          '<button class="path-pick" type="button"><span class="icon" data-icon="folder" aria-hidden="true"></span>' + esc(f.picker || '选择文件') + '</button></div>';
+      }
+      return '<input id="' + id + '" name="' + f.id + '" type="text" autocomplete="off" spellcheck="false" inputmode="' + (f.inputMode || 'text') + '" value="' + esc(f.value || '') + '"' + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + '>';
+    }
+
+    function fieldHtml(f) {
+      var labelId = 'label-' + f.id;
+      if (f.type === 'check') {
+        return (
+          '<div class="settings-item" data-field="' + f.id + '">' +
+            '<div class="settings-check-row">' +
+              '<input id="input-' + f.id + '" type="checkbox" name="' + f.id + '"' + (f.checked ? ' checked' : '') + '>' +
+              '<label id="' + labelId + '" for="input-' + f.id + '">' + esc(f.label) + '</label>' +
+              trigger(f) +
+            '</div>' +
+            helpPanel(f) +
+          '</div>'
+        );
+      }
+      return (
+        '<div class="settings-item" data-field="' + f.id + '">' +
+          '<div class="settings-label-row">' +
+            '<label class="settings-label" id="' + labelId + '" for="input-' + f.id + '">' + esc(f.label) + '</label>' +
+            trigger(f) +
+          '</div>' +
+          controlHtml(f) +
+          helpPanel(f) +
+        '</div>'
+      );
+    }
+
+    function pluginHtml(p) {
+      var state = p.locked
+        ? '<span class="settings-config-note">' + esc(p.state) + '</span>'
+        : '<label for="plugin-' + p.id + '">' + esc(p.state) + '</label><input id="plugin-' + p.id + '" type="checkbox"' + (p.checked ? ' checked' : '') + ' aria-label="启用插件 ' + esc(p.name) + '">';
+      var configHtml = '';
+      if (p.config) {
+        configHtml = '<div class="plugin-sample__config">' + fieldHtml(p.config) + '</div>';
+      }
+      return (
+        '<div class="plugin-sample">' +
+          '<div class="plugin-sample__head">' +
+            '<span class="plugin-sample__icon" aria-hidden="true"><span class="icon" data-icon="' + (p.id === 'rustfmt' ? 'terminal' : p.id === 'prettier' ? 'format_align_left' : 'markdown') + '"></span></span>' +
+            '<div>' +
+              '<div class="plugin-sample__title"><h3>' + esc(p.name) + '</h3>' + trigger(p) + '</div>' +
+              '<p class="plugin-sample__desc">' + esc(p.desc) + '</p>' +
+            '</div>' +
+            '<div class="plugin-sample__toggle">' + state + '</div>' +
+          '</div>' +
+          configHtml +
+          helpPanel(p) +
+        '</div>'
+      );
+    }
+
+    function sectionHtml(s) {
+      var body = '';
+      if (s.intro) body += '<p class="settings-intro">' + esc(s.intro) + '</p>';
+      if (s.groups) {
+        body += s.groups.map(function (g) {
+          return '<h3 class="settings-subgroup">' + esc(g.title) + '</h3>' + g.fields.map(fieldHtml).join('');
+        }).join('');
+      }
+      if (s.plugins) {
+        body += '<div class="plugin-sample-list">' + s.plugins.map(pluginHtml).join('') + '</div>';
+      }
+      if (s.fields) {
+        body += s.fields.map(fieldHtml).join('');
+      }
+      return (
+        '<details class="settings-disclosure" data-section="' + s.id + '"' + (s._open ? ' open' : '') + '>' +
+          '<summary class="settings-summary">' +
+            '<span class="settings-summary-text"><span class="settings-summary-title">' + esc(s.title) + '</span><span class="settings-summary-desc">' + esc(s.desc) + '</span></span>' +
+            '<span class="settings-summary-actions"><span class="settings-summary-chevron"><span class="icon" data-icon="chevron_right" aria-hidden="true"></span></span></span>' +
+          '</summary>' +
+          '<div class="settings-disclosure-body">' + body + '</div>' +
+        '</details>'
+      );
+    }
+
+    var openParam = Proto.get('open', null);
+    var openList = openParam === null ? null : openParam.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    DATA.sections.forEach(function (s) {
+      s._open = openList === null ? Boolean(s.defaultOpen) : openList.indexOf(s.id) !== -1;
+    });
+    document.getElementById('settingsSections').innerHTML = DATA.sections.map(sectionHtml).join('');
+
+    /* ---------------- `?` 交互：hover / focus / click / 移动端内联 ---------------- */
+    var narrowMq = window.matchMedia('(max-width: 720px)');
+    function isNarrow() { return narrowMq.matches; }
+
+    var active = null;     // { trigger, panel, pinned, inline }
+    var hideTimer = 0;
+
+    function cancelHide() {
+      if (hideTimer) { window.clearTimeout(hideTimer); hideTimer = 0; }
+    }
+
+    function closeHelp(opts) {
+      opts = opts || {};
+      cancelHide();
+      if (!active) return;
+      var prev = active;
+      active = null;
+      prev.panel.classList.remove('is-open', 'is-floating', 'is-below', 'is-above', 'is-inline');
+      prev.panel.removeAttribute('style');
+      prev.panel.hidden = true;
+      prev.trigger.setAttribute('aria-expanded', 'false');
+      prev.trigger.classList.remove('force-focus');
+      if (opts.restoreFocus && prev.trigger.isConnected) prev.trigger.focus({ preventScroll: true });
+    }
+
+    /* 桌面浮层：优先贴在“当前字段的控件”正下方（不改布局，也不盖住本字段的标签与输入）；
+       下方放不下时翻到字段上方；两侧总会盖住相邻字段，这是瞬时层，Esc / 移出 / 点空白即关。 */
+    function positionFloating(triggerEl, panel) {
+      var r = triggerEl.getBoundingClientRect();
+      var pr = panel.getBoundingClientRect();
+      var item = triggerEl.closest('.settings-item') || triggerEl.closest('.plugin-sample');
+      var control = null;
+      if (item) {
+        if (item.classList.contains('plugin-sample')) {
+          control = item.querySelector('.plugin-sample__head');
+        } else {
+          control = item.querySelector('.settings-size-field, .settings-path-field, .settings-check-row');
+          if (!control) control = item.querySelector('input, select');
+        }
+      }
+      var cr = control ? control.getBoundingClientRect() : r;
+      var pad = 12;
+      var left = Math.max(pad, Math.min(window.innerWidth - pr.width - pad, r.left));
+      var top;
+      var place;
+      if (cr.bottom + 10 + pr.height <= window.innerHeight - pad) {
+        top = cr.bottom + 10;
+        place = 'below';
+      } else if (r.top - 10 - pr.height >= pad) {
+        top = r.top - 10 - pr.height;
+        place = 'above';
+      } else {
+        top = Math.max(pad, window.innerHeight - pr.height - pad);
+        place = 'above';
+      }
+      panel.classList.toggle('is-below', place === 'below');
+      panel.classList.toggle('is-above', place === 'above');
+      panel.style.left = Math.round(left) + 'px';
+      panel.style.top = Math.round(top) + 'px';
+      var arrowX = Math.max(20, Math.min(pr.width - 20, r.left + r.width / 2 - left));
+      panel.style.setProperty('--arrow-x', Math.round(arrowX) + 'px');
+    }
+
+    function openHelp(triggerEl, source) {
+      var panel = document.getElementById(triggerEl.getAttribute('aria-controls'));
+      if (!panel) return;
+      cancelHide();
+      if (active && active.trigger === triggerEl) {
+        if (source === 'click') active.pinned = true;
+        return;
+      }
+      closeHelp();
+      panel.hidden = false;
+      panel.classList.add('is-open');
+      var inline = isNarrow();
+      if (inline) {
+        panel.classList.add('is-inline');
+      } else {
+        panel.classList.add('is-floating');
+        positionFloating(triggerEl, panel);
+      }
+      triggerEl.setAttribute('aria-expanded', 'true');
+      var item = triggerEl.closest('.settings-item') || triggerEl.closest('.plugin-sample');
+      active = { trigger: triggerEl, panel: panel, pinned: source === 'click' || source === 'param', inline: inline, source: source, item: item };
+    }
+
+    function scheduleHide() {
+      cancelHide();
+      hideTimer = window.setTimeout(function () {
+        hideTimer = 0;
+        if (!active || active.pinned) return;
+        var t = active.trigger;
+        var p = active.panel;
+        if (t.matches(':hover') || p.matches(':hover')) return;
+        if (p.contains(document.activeElement) || document.activeElement === t) return;
+        /* 键盘从 ? 继续 Tab 到本字段的输入框时，说明保持可见便于对照阅读；离开本字段即关。 */
+        if (active.source === 'focus' && active.item && active.item.contains(document.activeElement)) return;
+        closeHelp();
+      }, 170);
+    }
+
+    function closeForOutside(target) {
+      if (!active) return;
+      if (active.trigger.contains(target) || active.panel.contains(target)) return;
+      closeHelp();
+    }
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-help-trigger]'), function (triggerEl) {
+      triggerEl.addEventListener('mouseenter', function () {
+        if (isNarrow()) return;
+        if (active && active.pinned && active.trigger !== triggerEl) return;
+        if (!active || active.trigger !== triggerEl) openHelp(triggerEl, 'hover');
+      });
+      triggerEl.addEventListener('mouseleave', function () {
+        if (active && active.trigger === triggerEl && !active.pinned) scheduleHide();
+      });
+      triggerEl.addEventListener('focus', function () {
+        if (isNarrow()) return;
+        if (active && active.pinned && active.trigger !== triggerEl) return;
+        if (!active) openHelp(triggerEl, 'focus');
+      });
+      triggerEl.addEventListener('focusout', function (event) {
+        if (!active || active.trigger !== triggerEl || active.pinned) return;
+        var next = event.relatedTarget;
+        if (next instanceof Node && active.item && active.item.contains(next)) return;
+        scheduleHide();
+      });
+      triggerEl.addEventListener('click', function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (active && active.trigger === triggerEl) {
+          if (active.pinned) closeHelp({ restoreFocus: true });
+          else active.pinned = true;
+        } else {
+          openHelp(triggerEl, 'click');
+        }
+      });
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('.field-help'), function (panel) {
+      panel.addEventListener('mouseenter', cancelHide);
+      panel.addEventListener('mouseleave', function () { if (active && active.panel === panel && !active.pinned) scheduleHide(); });
+      panel.addEventListener('focusin', cancelHide);
+      panel.addEventListener('focusout', function (event) {
+        if (!active || active.panel !== panel || active.pinned) return;
+        var next = event.relatedTarget;
+        if (next instanceof Node && active.item && active.item.contains(next)) return;
+        scheduleHide();
+      });
+    });
+
+    document.addEventListener('click', function (event) {
+      var target = event.target;
+      if (!(target instanceof Element)) return;
+      var close = target.closest('.field-help__close');
+      if (close) {
+        var owner = close.closest('.field-help');
+        var triggerEl = owner && document.querySelector('[data-help-trigger][aria-controls="' + owner.id + '"]');
+        var restore = triggerEl;
+        closeHelp();
+        if (restore) restore.focus({ preventScroll: true });
+        return;
+      }
+      closeForOutside(target);
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape' || !active) return;
+      event.preventDefault();
+      event.stopPropagation();
+      var focusWasInside = active.panel.contains(document.activeElement) || document.activeElement === active.trigger;
+      closeHelp({ restoreFocus: focusWasInside });
+    });
+
+    window.addEventListener('scroll', function () {
+      if (active && !active.inline) closeHelp();
+    }, { passive: true });
+
+    window.addEventListener('resize', function () {
+      if (active && !active.inline) closeHelp();
+    });
+
+    var onNarrowChange = function () { if (active) closeHelp(); };
+    if (narrowMq.addEventListener) narrowMq.addEventListener('change', onNarrowChange);
+    else if (narrowMq.addListener) narrowMq.addListener(onNarrowChange);
+
+    /* 折叠分组：展开全部 / 收起全部 */
+    var toggleAll = document.getElementById('toggleAll');
+    function syncToggleAll() {
+      var all = Array.prototype.slice.call(document.querySelectorAll('details.settings-disclosure'));
+      var allOpen = all.every(function (d) { return d.open; });
+      toggleAll.textContent = allOpen ? '收起全部' : '展开全部';
+    }
+    toggleAll.addEventListener('click', function () {
+      var all = Array.prototype.slice.call(document.querySelectorAll('details.settings-disclosure'));
+      var allOpen = all.every(function (d) { return d.open; });
+      all.forEach(function (d) { d.open = !allOpen; });
+      closeHelp();
+      syncToggleAll();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('details.settings-disclosure'), function (d) {
+      d.addEventListener('toggle', function () { syncToggleAll(); if (active && d.contains(active.trigger) && !d.open) closeHelp(); });
+    });
+    syncToggleAll();
+
+    /* 跳到某个 `?` 说明：展开分组 → 滚动到该字段 → 打开（避免滚动事件立刻关掉浮层）。 */
+    function revealHelp(id, opts) {
+      opts = opts || {};
+      var triggerEl = document.querySelector('[data-help-trigger="' + id + '"]');
+      if (!triggerEl) return false;
+      var section = triggerEl.closest('details.settings-disclosure');
+      if (section && !section.open) { section.open = true; syncToggleAll(); }
+      var item = triggerEl.closest('.settings-item') || triggerEl.closest('.plugin-sample__config') || triggerEl.closest('.plugin-sample');
+      closeHelp();
+      var top = item.getBoundingClientRect().top + window.scrollY;
+      var offset = isNarrow() ? 110 : 240;
+      window.scrollTo(0, Math.max(0, Math.round(top - offset)));
+      window.setTimeout(function () {
+        if (opts.focus) {
+          triggerEl.focus({ preventScroll: true });
+          openHelp(triggerEl, 'focus');
+        } else {
+          openHelp(triggerEl, 'click');
+        }
+        if (opts.forceFocus) triggerEl.classList.add('force-focus');
+      }, 90);
+      return true;
+    }
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-help-jump]'), function (btn) {
+      btn.addEventListener('click', function () {
+        revealHelp(btn.getAttribute('data-help-jump'), { forceFocus: false });
+      });
+    });
+
+    document.getElementById('settingsForm').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var toast = document.getElementById('protoToast');
+      toast.textContent = '原型：真实设置页会在校验后弹出保存确认。';
+      toast.hidden = false;
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(function () { toast.hidden = true; }, 2200);
+    });
+
+    /* 截图脚本可调：focus=1 补一个与 :focus-visible 同款的焦点环（脚本 focus 在部分平台不触发 focus-visible）。 */
+    window.__settingsProto = {
+      revealHelp: revealHelp,
+      closeHelp: closeHelp,
+      activeId: function () { return active ? active.trigger.getAttribute('data-help-trigger') : null; },
+      isPinned: function () { return Boolean(active && active.pinned); }
+    };
+
+    Proto.wireTheme(document.getElementById('themeToggle'));
+
+    var initialHelp = Proto.get('help', null);
+    Proto.whenReady(function () {
+      if (initialHelp) {
+        revealHelp(initialHelp, { forceFocus: Proto.has('focus'), focus: Proto.has('focus') });
+      }
+      document.documentElement.classList.add('ready');
+    });
+  })();
+  </script>
+</body>
+</html>
