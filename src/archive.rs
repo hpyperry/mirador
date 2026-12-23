@@ -28,6 +28,10 @@ const OWNER_LOCK_FILE: &str = ".mirador-owner.lock";
 /// applied; 128 MiB still allows the common `xz -9` preset.
 const XZ_MEM_LIMIT_KB: u32 = 128 * 1024;
 const SEVEN_Z_MEM_LIMIT_KB: usize = 128 * 1024;
+/// Longest symlink target we materialize in Trust mode. Linux `PATH_MAX` is
+/// 4096 bytes; anything longer cannot be created on common filesystems and is
+/// skipped and counted instead of failing the whole archive.
+const MAX_SYMLINK_TARGET: usize = 4096;
 
 /// ZIP-based containers exposed as virtual archives. They keep their own
 /// extension as the page label; extraction is always the ZIP path.
@@ -168,6 +172,21 @@ impl fmt::Display for ArchiveError {
 
 impl std::error::Error for ArchiveError {}
 
+/// How link-like archive entries are treated while extracting.
+///
+/// `Skip` is the safety default for untrusted roots: nothing is written and
+/// every link/device/FIFO entry is counted in [`SkippedEntries`]. `Trusted`
+/// follows Linux `tar`/`unzip` semantics for trusted roots: symlinks and
+/// in-archive hard links are materialized in the extraction cache, while
+/// devices, FIFOs, sockets and other special entries are still skipped. A
+/// trusted symlink is deliberately allowed to point anywhere on the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum LinkPolicy {
+    #[default]
+    Skip,
+    Trusted,
+}
+
 /// Counts entries an archive asked us to create that we refuse to write:
 /// symlinks, hardlinks, character/block devices, FIFOs and other special
 /// files. They never become files in the extraction cache; normal entries in
@@ -199,9 +218,16 @@ impl SkippedEntries {
         }
     }
 
-    /// User-visible notice rendered on archive directory pages. `None` when
-    /// nothing was skipped, so ordinary archives stay silent.
+    /// User-visible skipped-entry notice for the default (untrusted) policy.
     pub fn notice(self) -> Option<String> {
+        self.notice_for(LinkPolicy::Skip)
+    }
+
+    /// User-visible skipped-entry notice rendered on archive directory pages.
+    /// `None` when nothing was skipped, so ordinary archives stay silent. The
+    /// trusted wording no longer calls links unsupported because trusted
+    /// symlinks and in-archive hard links are followed instead.
+    pub fn notice_for(self, links: LinkPolicy) -> Option<String> {
         if self.is_empty() {
             return None;
         }
@@ -215,10 +241,65 @@ impl SkippedEntries {
         if self.special > 0 {
             parts.push(format!("设备/FIFO {}", self.special));
         }
+        let what = match links {
+            LinkPolicy::Skip => "不支持的链接或设备条目",
+            LinkPolicy::Trusted => "无法处理的链接或设备条目",
+        };
         Some(format!(
-            "已跳过 {} 个不支持的链接或设备条目（{}）；这些条目不会被解压写出，其余内容可正常预览。",
+            "已跳过 {} 个{what}（{}）；这些条目不会被解压写出，其余内容可正常预览。",
             self.total(),
             parts.join("、")
+        ))
+    }
+}
+
+/// Link entries that were materialized in the extraction cache under
+/// [`LinkPolicy::Trusted`]. Merged across nested layers so the Trust-mode
+/// notice reports the whole chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FollowedLinks {
+    pub symlinks: usize,
+    pub hardlinks: usize,
+}
+
+impl FollowedLinks {
+    pub fn total(self) -> usize {
+        self.symlinks + self.hardlinks
+    }
+
+    pub fn is_empty(self) -> bool {
+        self.total() == 0
+    }
+
+    pub fn merged(self, other: Self) -> Self {
+        Self {
+            symlinks: self.symlinks + other.symlinks,
+            hardlinks: self.hardlinks + other.hardlinks,
+        }
+    }
+
+    /// Trust-mode hint shown on archive directory pages when links were
+    /// materialized. It states the security cost of following symlinks so a
+    /// trusted root never looks like an archive-only sandbox.
+    pub fn notice(self) -> Option<String> {
+        if self.is_empty() {
+            return None;
+        }
+        let mut parts = Vec::new();
+        let mut effects = Vec::new();
+        if self.symlinks > 0 {
+            parts.push(format!("软链接 {}", self.symlinks));
+            effects.push("软链接按 Linux tar/unzip 语义跟随，可指向压缩包外的宿主路径");
+        }
+        if self.hardlinks > 0 {
+            parts.push(format!("硬链接 {}", self.hardlinks));
+            effects.push("硬链接仅指向包内已有条目");
+        }
+        Some(format!(
+            "Trust 模式已解压 {} 个链接条目（{}）：{}。请只信任来源可靠的压缩包。",
+            self.total(),
+            parts.join("、"),
+            effects.join("；")
         ))
     }
 }
@@ -238,6 +319,8 @@ pub struct Extracted {
     pub kind: ArchiveKind,
     /// Link/device/FIFO entries that were safely skipped instead of extracted.
     pub skipped: SkippedEntries,
+    /// Links materialized under [`LinkPolicy::Trusted`].
+    pub followed: FollowedLinks,
     last_used: AtomicU64,
 }
 
@@ -257,10 +340,11 @@ struct CacheKey {
     mtime_secs: u64,
     mtime_nanos: u32,
     size: u64,
+    links: LinkPolicy,
 }
 
 impl CacheKey {
-    fn new(request: &ArchiveRequest) -> Self {
+    fn new(request: &ArchiveRequest, links: LinkPolicy) -> Self {
         let (mtime_secs, mtime_nanos) = request
             .mtime
             .duration_since(UNIX_EPOCH)
@@ -271,6 +355,7 @@ impl CacheKey {
             mtime_secs,
             mtime_nanos,
             size: request.size,
+            links,
         }
     }
 }
@@ -351,8 +436,20 @@ impl ArchiveStore {
     }
 
     /// Extract an archive once and return the cached tree. This is blocking;
-    /// callers run it inside `spawn_blocking`.
+    /// callers run it inside `spawn_blocking`. The default policy is the
+    /// untrusted/safe one: link and special entries are skipped.
     pub fn get(&self, request: &ArchiveRequest) -> Result<Arc<Extracted>, ArchiveError> {
+        self.get_with_policy(request, LinkPolicy::Skip)
+    }
+
+    /// Extract an archive once under an explicit link policy and return the
+    /// cached tree. The policy is part of the cache key, so an untrusted and a
+    /// trusted request never share an extraction tree.
+    pub fn get_with_policy(
+        &self,
+        request: &ArchiveRequest,
+        links: LinkPolicy,
+    ) -> Result<Arc<Extracted>, ArchiveError> {
         let limits = self.inner.limits;
         if request.size > limits.max_bytes {
             return Err(ArchiveError::too_large(format!(
@@ -360,7 +457,7 @@ impl ArchiveStore {
                 size_label(limits.max_bytes)
             )));
         }
-        let key = CacheKey::new(request);
+        let key = CacheKey::new(request, links);
         let tick = self.inner.tick.fetch_add(1, Ordering::Relaxed);
 
         {
@@ -389,7 +486,7 @@ impl ArchiveStore {
         }
         create_private_dir(&dest)?;
 
-        let extracted = match extract_archive(request, &dest, limits) {
+        let extracted = match extract_archive(request, &dest, limits, links) {
             Ok(meta) => meta,
             Err(error) => {
                 fs::remove_dir_all(&dest).ok();
@@ -405,6 +502,7 @@ impl ArchiveStore {
             entries: extracted.entries,
             kind: request.kind,
             skipped: extracted.skipped,
+            followed: extracted.followed,
             last_used: AtomicU64::new(tick),
         });
 
@@ -525,6 +623,7 @@ struct ExtractedMeta {
     bytes: u64,
     entries: usize,
     skipped: SkippedEntries,
+    followed: FollowedLinks,
 }
 
 #[derive(Default)]
@@ -533,13 +632,16 @@ struct Budget {
     entries: usize,
     seen: HashSet<String>,
     skipped: SkippedEntries,
+    followed: FollowedLinks,
+    links: LinkPolicy,
     limits: ArchiveLimits,
 }
 
 impl Budget {
-    fn with_limits(limits: ArchiveLimits) -> Self {
+    fn with_limits(limits: ArchiveLimits, links: LinkPolicy) -> Self {
         Self {
             limits,
+            links,
             ..Self::default()
         }
     }
@@ -570,14 +672,27 @@ impl Budget {
             SkipKind::Special => self.skipped.special += 1,
         }
     }
+
+    fn follows_links(&self) -> bool {
+        self.links == LinkPolicy::Trusted
+    }
+
+    fn follow(&mut self, kind: SkipKind) {
+        match kind {
+            SkipKind::Symlink => self.followed.symlinks += 1,
+            SkipKind::Hardlink => self.followed.hardlinks += 1,
+            SkipKind::Special => {}
+        }
+    }
 }
 
 fn extract_archive(
     request: &ArchiveRequest,
     dest: &Path,
     limits: ArchiveLimits,
+    links: LinkPolicy,
 ) -> Result<ExtractedMeta, ArchiveError> {
-    let mut budget = Budget::with_limits(limits);
+    let mut budget = Budget::with_limits(limits, links);
     match request.kind {
         ArchiveKind::Zip => extract_zip(&request.path, dest, &mut budget)?,
         ArchiveKind::Tar => extract_tar(&request.path, dest, &mut budget)?,
@@ -590,6 +705,7 @@ fn extract_archive(
         bytes: budget.bytes,
         entries: budget.entries,
         skipped: budget.skipped,
+        followed: budget.followed,
     })
 }
 
@@ -639,6 +755,45 @@ fn entry_relative_path(name: &str, is_dir: bool) -> Result<Option<PathBuf>, Arch
     Ok(Some(path))
 }
 
+/// Ensure every existing parent component of `rel` under `root` is a real
+/// directory, creating missing ones. Returns `Ok(false)` when an existing
+/// parent component is a symlink (or a non-directory), so no entry is ever
+/// written through a link materialized by an earlier archive entry. Without
+/// this guard a trusted archive could pair `dir -> /host` with `dir/file` and
+/// turn extraction into a host write.
+fn ensure_real_parent(root: &Path, rel: &Path) -> Result<bool, ArchiveError> {
+    let Some(parent) = rel.parent() else {
+        return Ok(true);
+    };
+    let mut current = root.to_path_buf();
+    for component in parent.components() {
+        current.push(component);
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => return Ok(false),
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => {
+                return Err(ArchiveError::new("无法创建解压目录: 路径已被普通文件占用"));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                fs::create_dir_all(&current)
+                    .map_err(|error| ArchiveError::new(format!("无法创建解压目录: {error}")))?;
+            }
+            Err(error) => {
+                return Err(ArchiveError::new(format!("无法读取解压路径: {error}")));
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Whether the entry itself already exists as a symlink. Case-insensitive
+/// filesystems can alias a previously materialized link under a different
+/// spelling, so file/directory writes must refuse it instead of truncating
+/// through the link.
+fn existing_symlink(root: &Path, rel: &Path) -> bool {
+    fs::symlink_metadata(root.join(rel)).is_ok_and(|meta| meta.file_type().is_symlink())
+}
+
 fn write_file(
     root: &Path,
     rel: &Path,
@@ -659,11 +814,13 @@ fn write_file(
             size_label(budget.limits.max_extracted_bytes)
         )));
     }
-    let target = root.join(rel);
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| ArchiveError::new(format!("无法创建解压目录: {error}")))?;
+    if !ensure_real_parent(root, rel)? {
+        return Err(ArchiveError::new("压缩包包含经过软链接的路径"));
     }
+    if existing_symlink(root, rel) {
+        return Err(ArchiveError::new("压缩包包含经过软链接的路径"));
+    }
+    let target = root.join(rel);
     let mut file = fs::File::create(&target)
         .map_err(|error| ArchiveError::new(format!("无法写入解压文件: {error}")))?;
     let mut limited = reader.take(budget.limits.max_entry_bytes.saturating_add(1));
@@ -689,8 +846,75 @@ fn write_file(
 }
 
 fn create_dir_entry(root: &Path, rel: &Path) -> Result<(), ArchiveError> {
+    if !ensure_real_parent(root, rel)? {
+        return Err(ArchiveError::new("压缩包包含经过软链接的路径"));
+    }
+    if existing_symlink(root, rel) {
+        return Err(ArchiveError::new("压缩包包含经过软链接的路径"));
+    }
     fs::create_dir_all(root.join(rel))
         .map_err(|error| ArchiveError::new(format!("无法创建解压目录: {error}")))
+}
+
+/// Read a symlink target stream. ZIP and 7z store the target as the entry's
+/// file content; bound the read so a crafted entry cannot allocate without
+/// limit. Returns `None` when the target is too long to materialize.
+fn read_link_target(reader: &mut dyn Read) -> io::Result<Option<Vec<u8>>> {
+    let mut target = Vec::new();
+    let mut limited = reader.take((MAX_SYMLINK_TARGET + 1) as u64);
+    limited.read_to_end(&mut target)?;
+    Ok((target.len() <= MAX_SYMLINK_TARGET).then_some(target))
+}
+
+/// Materialize a trusted symlink with the target bytes exactly as stored in
+/// the archive (relative, absolute or host path). Returns `false` when the
+/// target is invalid, too long, or the current platform cannot create the
+/// link; the caller then counts the entry as skipped.
+#[cfg(unix)]
+fn write_symlink(root: &Path, rel: &Path, target: &[u8]) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    if target.is_empty() || target.contains(&0) || target.len() > MAX_SYMLINK_TARGET {
+        return false;
+    }
+    if !matches!(ensure_real_parent(root, rel), Ok(true)) {
+        return false;
+    }
+    let path = root.join(rel);
+    std::os::unix::fs::symlink(OsStr::from_bytes(target), &path).is_ok()
+}
+
+#[cfg(not(unix))]
+fn write_symlink(_root: &Path, _rel: &Path, _target: &[u8]) -> bool {
+    false
+}
+
+/// Materialize a hard link to an already extracted regular file inside the
+/// extraction root. Targets that are missing, not regular files, or resolve
+/// outside the root (for example through an earlier symlink) are refused and
+/// reported as skipped by the caller.
+fn write_hardlink(root: &Path, rel: &Path, target: &Path) -> bool {
+    let Ok(root_canon) = fs::canonicalize(root) else {
+        return false;
+    };
+    // Canonicalize the target so an intermediate symlink can never escape the
+    // extraction root, and link the real file (not the final symlink itself).
+    let Ok(target_canon) = fs::canonicalize(root.join(target)) else {
+        return false;
+    };
+    if !target_canon.starts_with(&root_canon) {
+        return false;
+    }
+    let Ok(metadata) = fs::symlink_metadata(&target_canon) else {
+        return false;
+    };
+    if !metadata.file_type().is_file() {
+        return false;
+    }
+    if !matches!(ensure_real_parent(root, rel), Ok(true)) {
+        return false;
+    }
+    let path = root.join(rel);
+    fs::hard_link(&target_canon, &path).is_ok()
 }
 
 fn decode_text(raw: &[u8]) -> String {
@@ -783,6 +1007,20 @@ fn extract_zip(path: &Path, dest: &Path, budget: &mut Budget) -> Result<(), Arch
         };
         budget.add_entry(&rel)?;
         if let Some(kind) = skip {
+            if kind == SkipKind::Symlink
+                && budget.follows_links()
+                && file.size() <= MAX_SYMLINK_TARGET as u64
+            {
+                let target = read_link_target(&mut file).map_err(|error| {
+                    ArchiveError::new(format!("ZIP 软链接目标读取失败: {error}"))
+                })?;
+                if let Some(target) = target
+                    && write_symlink(dest, &rel, &target)
+                {
+                    budget.follow(kind);
+                    continue;
+                }
+            }
             budget.skip(kind);
             continue;
         }
@@ -824,6 +1062,35 @@ fn extract_tar_xz(path: &Path, dest: &Path, budget: &mut Budget) -> Result<(), A
     extract_tar_reader(decoder, "tar.xz", dest, budget)
 }
 
+/// Materialize a trusted tar symlink or hard link entry. Symlinks keep their
+/// stored target verbatim; hard links only resolve against regular files that
+/// are already inside the extraction root. Returns `false` when the entry
+/// cannot be followed and must be counted as skipped.
+fn follow_tar_link<R: Read>(
+    entry: &mut tar::Entry<'_, R>,
+    dest: &Path,
+    rel: &Path,
+    skip_kind: SkipKind,
+) -> bool {
+    match skip_kind {
+        SkipKind::Symlink => {
+            let target = entry.link_name_bytes().unwrap_or_default();
+            write_symlink(dest, rel, &target)
+        }
+        SkipKind::Hardlink => {
+            let target = entry
+                .link_name_bytes()
+                .map(|raw| decode_text(&raw))
+                .unwrap_or_default();
+            match entry_relative_path(&target, false) {
+                Ok(Some(target_rel)) => write_hardlink(dest, rel, &target_rel),
+                _ => false,
+            }
+        }
+        SkipKind::Special => false,
+    }
+}
+
 fn extract_tar_reader<R: Read>(
     reader: R,
     label: &str,
@@ -861,6 +1128,10 @@ fn extract_tar_reader<R: Read>(
         };
         budget.add_entry(&rel)?;
         if let Some(skip_kind) = skip {
+            if budget.follows_links() && follow_tar_link(&mut entry, dest, &rel, skip_kind) {
+                budget.follow(skip_kind);
+                continue;
+            }
             budget.skip(skip_kind);
             continue;
         }
@@ -907,6 +1178,20 @@ fn extract_7z(path: &Path, dest: &Path, budget: &mut Budget) -> Result<(), Archi
                 .add_entry(&rel)
                 .map_err(|error| sevenz_rust2::Error::Other(error.message.into()))?;
             if let Some(kind) = seven_z_special_kind(entry) {
+                if kind == SkipKind::Symlink
+                    && budget.follows_links()
+                    && entry.size <= MAX_SYMLINK_TARGET as u64
+                {
+                    let target = read_link_target(reader).map_err(|error| {
+                        sevenz_rust2::Error::Other(format!("7z 软链接目标读取失败: {error}").into())
+                    })?;
+                    if let Some(target) = target
+                        && write_symlink(&root, &rel, &target)
+                    {
+                        budget.follow(kind);
+                        return Ok(true);
+                    }
+                }
                 budget.skip(kind);
                 return Ok(true);
             }
@@ -1133,6 +1418,7 @@ mod tests {
             mtime_secs: 0,
             mtime_nanos: 0,
             size: 1,
+            links: LinkPolicy::Skip,
         };
         let max_cache_bytes = ArchiveLimits::default().cache_bytes;
         let bytes = max_cache_bytes / 2 + 1;
@@ -1144,6 +1430,7 @@ mod tests {
                 entries: 0,
                 kind: ArchiveKind::Zip,
                 skipped: SkippedEntries::default(),
+                followed: FollowedLinks::default(),
                 last_used: AtomicU64::new(1),
             }),
         );
@@ -1155,6 +1442,7 @@ mod tests {
                 entries: 0,
                 kind: ArchiveKind::Zip,
                 skipped: SkippedEntries::default(),
+                followed: FollowedLinks::default(),
                 last_used: AtomicU64::new(2),
             }),
         );
@@ -1190,6 +1478,7 @@ mod tests {
             mtime_secs: 0,
             mtime_nanos: 0,
             size: 1,
+            links: LinkPolicy::Skip,
         };
         let max_cache_bytes = ArchiveLimits::default().cache_bytes;
         let bytes = max_cache_bytes / 2 + 1;
@@ -1199,6 +1488,7 @@ mod tests {
             entries: 0,
             kind: ArchiveKind::Zip,
             skipped: SkippedEntries::default(),
+            followed: FollowedLinks::default(),
             last_used: AtomicU64::new(1),
         });
         let live = old.clone();
@@ -1212,6 +1502,7 @@ mod tests {
                 entries: 0,
                 kind: ArchiveKind::Zip,
                 skipped: SkippedEntries::default(),
+                followed: FollowedLinks::default(),
                 last_used: AtomicU64::new(2),
             }),
         );
@@ -1234,6 +1525,7 @@ mod tests {
             mtime_secs: 0,
             mtime_nanos: 0,
             size: 1,
+            links: LinkPolicy::Skip,
         };
         let entry = Arc::new(Extracted {
             root: root.clone(),
@@ -1241,6 +1533,7 @@ mod tests {
             entries: 1,
             kind: ArchiveKind::Zip,
             skipped: SkippedEntries::default(),
+            followed: FollowedLinks::default(),
             last_used: AtomicU64::new(1),
         });
         let mut cache = CacheState {

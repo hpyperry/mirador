@@ -6,6 +6,16 @@
 
 use super::*;
 
+/// Trusted non-safe roots follow archive symlinks and in-archive hard links;
+/// untrusted roots (and the defensive safe case) keep skipping them.
+fn archive_link_policy(state: &AppState) -> archive::LinkPolicy {
+    if state.trust.trusted && !state.safe {
+        archive::LinkPolicy::Trusted
+    } else {
+        archive::LinkPolicy::Skip
+    }
+}
+
 async fn load_archive(
     state: &AppState,
     request: &ArchiveRequest,
@@ -14,7 +24,8 @@ async fn load_archive(
 ) -> Result<Arc<Extracted>, Box<Response>> {
     let store = state.archives.clone();
     let request = request.clone();
-    match tokio::task::spawn_blocking(move || store.get(&request)).await {
+    let links = archive_link_policy(state);
+    match tokio::task::spawn_blocking(move || store.get_with_policy(&request, links)).await {
         Ok(Ok(extracted)) => Ok(extracted),
         Ok(Err(error)) => {
             let status = if error.too_large {
@@ -75,6 +86,8 @@ struct ArchiveWalk {
 struct ArchiveView {
     download_href: String,
     skipped: archive::SkippedEntries,
+    /// Links materialized in the extraction cache under Trust mode.
+    followed: archive::FollowedLinks,
     /// How many archive layers the current virtual directory sits inside
     /// (outermost = 1). Used to show the depth-limit notice.
     depth: usize,
@@ -86,9 +99,15 @@ fn archive_view_for(archive_rel: &str, layers: &[Arc<Extracted>]) -> ArchiveView
         .fold(archive::SkippedEntries::default(), |acc, layer| {
             acc.merged(layer.skipped)
         });
+    let followed = layers
+        .iter()
+        .fold(archive::FollowedLinks::default(), |acc, layer| {
+            acc.merged(layer.followed)
+        });
     ArchiveView {
         download_href: format!("/{}?download=1", encode_path(archive_rel)),
         skipped,
+        followed,
         depth: layers.len(),
     }
 }
@@ -274,6 +293,10 @@ async fn walk_archive(
     let explicit_download = query.get("download").is_some_and(|value| value == "1");
     let trailing_slash = decoded_path_ends_with_slash(raw_path);
     let max_depth = state.archive_max_depth as usize;
+    // Trusted roots may follow a symlink out of the extraction cache to any
+    // host path. Untrusted roots never materialize links, so the containment
+    // check below stays the hard boundary for them.
+    let follows_links = archive_link_policy(state) == archive::LinkPolicy::Trusted;
     let mut layers = vec![outer];
     let mut archive_rel = request.archive_rel.clone();
     let mut current_root = layers[0].root.clone();
@@ -299,7 +322,7 @@ async fn walk_archive(
                 return Err(walk_fault(state, mode, WalkFault::NotFound, is_head).await);
             }
         };
-        if !canonical.starts_with(&current_root) {
+        if !follows_links && !canonical.starts_with(&current_root) {
             return Err(walk_fault(state, mode, WalkFault::Forbidden, is_head).await);
         }
         let metadata = match tokio::fs::metadata(&canonical).await {
@@ -401,15 +424,25 @@ async fn serve_archive_directory(
     list_dir_with(state, &walk.path, &walk.rel, is_head, Some(&view)).await
 }
 
-fn archive_notice_html(skipped: archive::SkippedEntries) -> String {
-    let Some(text) = skipped.notice() else {
-        return String::new();
-    };
-    format!(
-        "<div class=\"archive-notice\" role=\"status\">{icon}<p>{text}</p></div>",
-        icon = icon("info"),
-        text = escape_html(&text)
-    )
+fn archive_notice_html(view: &ArchiveView, links: archive::LinkPolicy) -> String {
+    let mut html = String::new();
+    if let Some(text) = view.skipped.notice_for(links) {
+        html.push_str(&format!(
+            "<div class=\"archive-notice\" role=\"status\">{icon}<p>{text}</p></div>",
+            icon = icon("info"),
+            text = escape_html(&text)
+        ));
+    }
+    // Trusted archives that materialized links spell out the security cost
+    // instead of looking like a sandboxed preview.
+    if let Some(text) = view.followed.notice() {
+        html.push_str(&format!(
+            "<div class=\"archive-notice archive-link-notice\" role=\"status\">{icon}<p>{text}</p></div>",
+            icon = icon("info"),
+            text = escape_html(&text)
+        ));
+    }
+    html
 }
 
 /// Shown on the deepest allowed archive directory when it still contains
@@ -628,6 +661,12 @@ async fn list_dir_with(
             .await;
         }
     };
+    // Trusted archive links are materialized as real symlinks, so directory
+    // entries must be stat'ed through the link to show a directory row and the
+    // right size (untrusted archives never contain links). Real directories
+    // keep the existing non-following metadata behaviour.
+    let follow_archive_links =
+        archive.is_some() && archive_link_policy(state) == archive::LinkPolicy::Trusted;
     let mut entries = Vec::new();
     let mut filtered = 0usize;
     loop {
@@ -643,7 +682,11 @@ async fn list_dir_with(
         if name == ".DS_Store" {
             continue;
         }
-        let metadata = match entry.metadata().await {
+        let metadata = match if follow_archive_links {
+            tokio::fs::metadata(entry.path()).await
+        } else {
+            entry.metadata().await
+        } {
             Ok(meta) => meta,
             Err(error) => {
                 eprintln!("list_dir: 无法读取条目 {}: {error}", entry.path().display());
@@ -713,8 +756,9 @@ async fn list_dir_with(
             false,
         )
     });
+    let links = archive_link_policy(state);
     let mut notice = archive
-        .map(|view| archive_notice_html(view.skipped))
+        .map(|view| archive_notice_html(view, links))
         .unwrap_or_default();
     if archive_at_limit {
         notice.push_str(&archive_depth_notice_html(state.archive_max_depth));
