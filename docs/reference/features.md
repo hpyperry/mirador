@@ -18,11 +18,11 @@
 |---|---|---|---|---|
 | F-01 | 单文件二进制 | CSS、highlight.js、岛屿前端全部内嵌；运行时无外部请求 | `cargo build --release`、`smoke-artifact.sh`、feature 测试外部请求检查 | ✅ 自动 |
 | F-02 | `--root` / 默认当前目录 | 根目录相对 URL 与路径夹紧正确 | CLI 单测、`tests/run-feature.mjs` | ✅ 自动 |
-| F-03 | `--host` / `--port` / `--port-tries` | 默认 `127.0.0.1:8000`（只监听本机），局域网访问需显式 `--host 0.0.0.0`；端口占用时按次数回退，日志与设置页显示启动时实际端口（设置页以实际值作为保存基线，主端口回退值保存时写入 profile） | CLI 单测、feature 测试端口回退 | ✅ 自动 |
+| F-03 | `--host` / `--port` / `--port-tries` | 默认 `127.0.0.1:8000`（只监听本机），局域网访问需显式 `--host 0.0.0.0`（CLI/文档/设置页均明确提示无认证、整个 root 可读）；端口占用时按次数回退，日志与设置页显示启动时实际端口（设置页以实际值作为保存基线，主端口回退值保存时写入 profile） | CLI 单测、feature 测试端口回退与安全文案 | ✅ 自动 |
 | F-04 | `--safe` | 只放行 `.md`/`.markdown`、图片与 HTML/XHTML 源码；文本/其他文件 404 | feature 测试 safe server | ✅ 自动 |
 | F-05 | `--max-preview` | 超限不再强制下载：Markdown 直接显示轻量源码，HTML/XHTML 正常渲染而源码页轻量，源码/文本输出全文但关闭语法高亮、缩略图、页内搜索与行锚点；图片与音视频不受上限约束仍按原字节内联与预览；`?download=1` 才强制下载；搜索跳过超限文件；`0` 表示不限制（ADR 0044） | feature 测试 max-preview、服务端单测；[复测文档](../../tests/fixtures/source/README.md) | ✅ 自动 |
 | F-06 | `--no-search` | 关闭带 `__mirador=search` 的搜索页与搜索入口；不带标记的 `/search` 仍是文件路径；岛清单省略 `search` | feature 测试 no-search | ✅ 自动 |
-| F-07 | `--trust` / `--untrusted` | 本次运行强制信任状态，不写配置 | `trust-tty.sh`、Trust 单测 | ✅ 自动 |
+| F-07 | `--trust` / `--untrusted` | 本次运行强制信任状态，不写配置；CLI/TTY 提示/设置页/文档均写明信任允许该目录 HTML 在主站点无 CSP、以同源脚本运行 | `trust-tty.sh`、Trust 单测、feature 测试 | ✅ 自动 |
 | F-08 | `--security-level` | 0–3 档 CSP；配置持久化；`script-src` 只用 nonce | CSP 单测、TTY/配置往返 | ✅ 自动 |
 
 ## B. 目录与文件服务

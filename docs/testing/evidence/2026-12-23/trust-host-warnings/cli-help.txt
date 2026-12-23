@@ -1,0 +1,82 @@
+单文件离线只读目录与工作区浏览服务器
+
+Usage: mirador [OPTIONS] [COMMAND]
+
+Commands:
+  settings-link  生成指定运行实例的设置页访问链接（10 分钟内有效，可重复打开；保存并重启后失效）
+  instances      列出本机正在运行的 mirador 实例
+  help           Print this message or the help of the given subcommand(s)
+
+Options:
+      --host <HOST>
+          监听地址；默认只监听本机，局域网访问设为 0.0.0.0（无认证，整个 root 可读） [default: 127.0.0.1]
+      --port <PORT>
+          监听端口 [default: 8000]
+      --port-tries <PORT_TRIES>
+          端口被占用时向后尝试多少个 [default: 10]
+      --html-port <HTML_PORT>
+          HTML 第二 origin 的起始端口；默认实际主端口 + 1，冲突时顺延
+      --settings-port <SETTINGS_PORT>
+          设置页独立 origin 的起始端口；默认实际主端口 + 2，冲突时顺延
+      --root <ROOT>
+          服务根目录；默认当前目录
+      --profile <PROFILE>
+          实例配置选择：名称（配置目录下 instances/<名称>/）或配置目录路径
+      --safe
+          只放行 .md/.markdown、图片与 HTML 源码；HTML 只给源码
+      --max-preview <MAX_PREVIEW>
+          超过该大小的 Markdown 直接显示源码，源码页启用轻量模式（关闭高亮/缩略图/页内搜索/行锚点）；0 = 不限制 [default: 20M]
+      --export-max-bytes <EXPORT_MAX_BYTES>
+          单文件 HTML 导出可内嵌资源总量上限；支持 K/M/G；0 = 不限制 [default: 50M]
+      --export-max-pages <EXPORT_MAX_PAGES>
+          单文件 HTML 导出最多内嵌多少篇链接文档；0 = 不限制 [default: 200]
+      --export-max-depth <EXPORT_MAX_DEPTH>
+          单文件 HTML 导出链接递归最大层数（根文档为第 0 层）；0 = 不限制 [default: 16]
+      --archive-max-depth <ARCHIVE_MAX_DEPTH>
+          压缩包最大嵌套层数（最外层算第 1 层，默认 2 = 支持一层嵌套）；1–5 [default: 2]
+      --archive-max-bytes <ARCHIVE_MAX_BYTES>
+          压缩包文件大小上限；支持 K/M/G；必须大于 0（0 不表示不限制） [default: 200M]
+      --archive-max-extracted-bytes <ARCHIVE_MAX_EXTRACTED_BYTES>
+          压缩包解压后总量上限；支持 K/M/G；必须大于 0（0 不表示不限制） [default: 1G]
+      --archive-max-entries <ARCHIVE_MAX_ENTRIES>
+          压缩包最多条目数；必须大于 0（0 不表示不限制） [default: 20000]
+      --archive-max-entry-bytes <ARCHIVE_MAX_ENTRY_BYTES>
+          压缩包单条目大小上限；支持 K/M/G；必须大于 0（0 不表示不限制） [default: 100M]
+      --archive-cache-bytes <ARCHIVE_CACHE_BYTES>
+          压缩包解压缓存总量上限；支持 K/M/G；必须大于 0（0 不表示不限制） [default: 4G]
+      --search-scan-files <SEARCH_SCAN_FILES>
+          搜索单批最多扫描的文件数 [default: 2000]
+      --search-scan-time-ms <SEARCH_SCAN_TIME_MS>
+          搜索单批扫描时间上限（毫秒） [default: 1200]
+      --search-max-groups <SEARCH_MAX_GROUPS>
+          搜索结果最多返回的组数 [default: 40]
+      --search-max-hits <SEARCH_MAX_HITS>
+          搜索结果最多返回的条数 [default: 200]
+      --search-hits-per-file <SEARCH_HITS_PER_FILE>
+          搜索单个文件最多返回的条数 [default: 5]
+      --folder-zip-max-bytes <FOLDER_ZIP_MAX_BYTES>
+          文件夹打包下载的临时 zip 上限；支持 K/M/G；必须大于 0（0 不表示不限制） [default: 256M]
+      --format-max-upload-bytes <FORMAT_MAX_UPLOAD_BYTES>
+          设置页上传格式化器可执行文件的大小上限；支持 K/M/G；必须大于 0 [default: 256M]
+      --format-max-output-bytes <FORMAT_MAX_OUTPUT_BYTES>
+          系统格式化器的输出上限；支持 K/M/G；必须大于 0（0 不表示不限制） [default: 32M]
+      --format-max-concurrency <FORMAT_MAX_CONCURRENCY>
+          系统格式化器的最大并发数（1–16） [default: 2]
+      --no-search
+          关闭全文搜索页
+      --trust
+          本次运行强制信任根目录（允许该目录 HTML 在主站点无 CSP、以同源脚本运行）
+      --untrusted
+          本次运行强制不信任根目录
+      --security-level <SECURITY_LEVEL>
+          VS Code 预览安全级别：0 Strict / 1 HTTP / 2 Disable / 3 localhost HTTP
+      --tls-cert <PEM>
+          TLS 证书链 PEM 文件；必须与 --tls-key 同时提供，启用后只监听 HTTPS
+      --tls-key <PEM>
+          TLS 私钥 PEM 文件；必须与 --tls-cert 同时提供
+      --verbose
+          把每个请求与耗时打到 stderr，用于诊断样式/导航等客户端问题
+  -h, --help
+          Print help
+  -V, --version
+          Print version
