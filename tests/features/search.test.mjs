@@ -305,6 +305,32 @@ export default async function run(check) {
     })`);
     check.eq('no-js cursor page reports only shown counts', noJsNext.more === false && noJsNext.exact === '0' && noJsNext.meta.join('|') === '已显示 5 个文件|已显示 10 条结果', true);
     await noJs.close();
+
+    // #218: 搜索关闭时的统一 404 错误页同样保留首页入口与「返回上一页」，
+    // 且「返回上一页」优先 history.back() 回到之前的页面。
+    const noSearch = await startServer({ root: join(FIXTURES, 'search/root'), extraArgs: ['--no-search'] });
+    try {
+      const blocked = await fetchText(`${noSearch.url}/search?__mirador=search&q=needle`);
+      check.eq('no-search route returns the shared 404 error page', blocked.status === 404 && blocked.text.includes('data-error-page="1"'), true);
+      const errPage = await batchBrowser.openPage();
+      try {
+        await errPage.goto(`${noSearch.url}/needle-folder/`);
+        check.eq('no-search directory still opens before hitting the blocked route', await errPage.waitFor(`location.pathname === '/needle-folder/' && document.readyState === 'complete'`, 5000), true);
+        await errPage.evaluate(`location.assign('/search?__mirador=search&q=needle')`);
+        await errPage.waitFor(`location.pathname === '/search' && document.readyState === 'complete'`, 5000);
+        const state = await errPage.evaluate(`(() => {
+          const actions = Array.from(document.querySelectorAll('.empty-state[data-error-page="1"] .action'));
+          return { title: document.querySelector('.empty-state[data-error-page="1"] h1')?.textContent, labels: actions.map((a) => a.textContent.trim()), hrefs: actions.map((a) => a.getAttribute('href')), back: actions[0]?.hasAttribute('data-history-back') || false, noSearchForm: document.querySelector('.search-page-form') === null };
+        })()`);
+        check.eq('no-search error page offers 返回上一页 and keeps 返回首页', state.title === '页面不存在' && state.labels.join('|') === '返回上一页|返回首页' && state.hrefs.join('|') === '/|/' && state.back && state.noSearchForm, true, JSON.stringify(state));
+        await errPage.evaluate(`document.querySelector('[data-history-back]').click()`);
+        check.eq('no-search error page 返回上一页 returns to the previous directory', await errPage.waitFor(`location.pathname === '/needle-folder/' && document.readyState === 'complete'`, 5000), true);
+      } finally {
+        await errPage.close();
+      }
+    } finally {
+      await noSearch.stop();
+    }
   } finally {
     await batchBrowser.close();
     await batchServer.stop();

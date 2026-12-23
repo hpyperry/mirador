@@ -1,4 +1,4 @@
-import { FIXTURES, startServer, launchBrowser, installLoadingRecorder, readLoadingEvents, setNetworkLatency } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, fetchText, installLoadingRecorder, readLoadingEvents, setNetworkLatency } from './harness.mjs';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 
@@ -692,6 +692,114 @@ export default async function run(check) {
       return { paddingLeft: parseFloat(style.paddingLeft), paddingRight: parseFloat(style.paddingRight), docOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1 };
     })()`);
     check.eq('390: dir sort hover layer keeps horizontal padding without page overflow', mobileSort.paddingLeft >= 4 && mobileSort.paddingRight >= 4 && mobileSort.docOverflow, true);
+
+    // #218: 错误页在保留「返回首页」入口的同时增加「返回上一页」：有历史时
+    // history.back()，直接打开没有历史时回首页，无 JS 时链接仍可回首页；
+    // 360–1440、深浅色、键盘都能用且不溢出。
+    const errorPage = await browser.openPage();
+    try {
+      await errorPage.setViewport(1440, 900);
+      const missing = await fetchText(`${server.url}/missing-page`);
+      check.eq('404 keeps the status and shared error template', missing.status === 404 && missing.text.includes('data-error-page="1"') && missing.text.includes('<h1>页面不存在</h1>'), true);
+      await errorPage.goto(`${server.url}/missing-page`);
+      const errorActions = await errorPage.evaluate(`Array.from(document.querySelectorAll('.empty-state[data-error-page="1"] .action')).map((a) => ({ label: a.textContent.trim(), href: a.getAttribute('href'), back: a.hasAttribute('data-history-back'), fallback: a.getAttribute('data-history-fallback'), primary: a.classList.contains('primary') }))`);
+      check.eq('error page keeps the home entry and adds 返回上一页 with a no-JS home fallback', JSON.stringify(errorActions) === JSON.stringify([
+        { label: '返回上一页', href: '/', back: true, fallback: '/', primary: true },
+        { label: '返回首页', href: '/', back: false, fallback: null, primary: false },
+      ]), true, JSON.stringify(errorActions));
+
+      // 直接打开错误页（没有可回退历史）：不能掉回 about:blank，回首页且替换
+      // 当前错误页记录，后退不会又回到错误页。
+      const freshError = await browser.openPage();
+      try {
+        await freshError.goto(`${server.url}/missing-page`);
+        const freshState = await freshError.evaluate(`({ canGoBack: window.navigation?.canGoBack, length: history.length })`);
+        check.eq('a directly opened error page reports no history to go back to', freshState.canGoBack === false, true, JSON.stringify(freshState));
+        await freshError.evaluate(`document.querySelector('[data-history-back]').click()`);
+        check.eq('返回上一页 falls back to the home page without history', await freshError.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+        check.eq('home fallback replaces the error entry instead of stacking a back loop', await freshError.evaluate(`history.length === ${freshState.length}`), true);
+      } finally {
+        await freshError.close();
+      }
+
+      // 有历史：优先 history.back()，回到真实上一页。
+      await errorPage.goto(`${server.url}/doc.md`);
+      await errorPage.evaluate(`location.assign('/missing-page')`);
+      check.eq('navigating from a page to a missing URL lands on the error page', await errorPage.waitFor(`location.pathname === '/missing-page' && document.readyState === 'complete'`, 5000), true);
+      await errorPage.evaluate(`document.querySelector('[data-history-back]').click()`);
+      check.eq('返回上一页 prefers history.back() and returns to the real previous page', await errorPage.waitFor(`location.pathname === '/doc.md' && document.readyState === 'complete'`, 5000), true);
+
+      // 键盘 Enter 激活与鼠标点击走同一逻辑。
+      await errorPage.goto(`${server.url}/long.md`);
+      await errorPage.evaluate(`location.assign('/missing-page')`);
+      await errorPage.waitFor(`location.pathname === '/missing-page' && document.readyState === 'complete'`, 5000);
+      await errorPage.evaluate(`document.querySelector('[data-history-back]')?.focus()`);
+      await errorPage.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await errorPage.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      check.eq('keyboard Enter on 返回上一页 returns to the previous page', await errorPage.waitFor(`location.pathname === '/long.md' && document.readyState === 'complete'`, 5000), true);
+
+      // 保留的「返回首页」始终直达首页，不受历史影响。
+      await errorPage.evaluate(`location.assign('/missing-page')`);
+      await errorPage.waitFor(`location.pathname === '/missing-page' && document.readyState === 'complete'`, 5000);
+      await errorPage.evaluate(`Array.from(document.querySelectorAll('.empty-state[data-error-page="1"] .action')).find((a) => a.textContent.trim() === '返回首页').click()`);
+      check.eq('返回首页 still navigates straight to the home page', await errorPage.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+
+      // 360–1440、深浅色：两个按钮完整可见、不横向溢出、token 随主题变化。
+      const errorThemes = [];
+      for (const [width, height, theme] of [[1440, 900, 'light'], [360, 740, 'dark']]) {
+        await errorPage.setViewport(width, height);
+        await errorPage.evaluate(`localStorage.setItem('mirador-theme', '${theme}')`);
+        await errorPage.goto(`${server.url}/missing-page`);
+        const state = await errorPage.evaluate(`(() => {
+          const actions = Array.from(document.querySelectorAll('.empty-state[data-error-page="1"] .action'));
+          const panel = document.querySelector('.empty-state[data-error-page="1"]');
+          return {
+            theme: document.documentElement.dataset.theme,
+            overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+            visible: actions.length === 2 && actions.every((a) => { const r = a.getBoundingClientRect(); return r.width > 0 && r.height >= 39 && r.left >= 0 && r.right <= window.innerWidth + 0.5; }),
+            colors: [getComputedStyle(panel).color, getComputedStyle(actions[0]).backgroundColor, getComputedStyle(actions[1]).backgroundColor].join('|'),
+          };
+        })()`);
+        errorThemes.push([width, theme, state]);
+      }
+      check.eq('error page actions stay visible and overflow-free at 1440 light and 360 dark', errorThemes.every(([, , state]) => (state.theme === 'light' || state.theme === 'dark') && state.overflow && state.visible), true, JSON.stringify(errorThemes));
+      check.eq('error page dark theme uses dark tokens', errorThemes[1][2].theme === 'dark' && errorThemes[0][2].theme === 'light' && errorThemes[0][2].colors !== errorThemes[1][2].colors, true, JSON.stringify(errorThemes));
+      await errorPage.evaluate(`localStorage.setItem('mirador-theme', 'system')`);
+
+      // 移动端触摸：360px 下点按「返回上一页」同样回到上一页。
+      const touchError = await browser.openPage();
+      try {
+        await touchError.setViewport(360, 740);
+        await touchError.goto(`${server.url}/doc.md`);
+        await touchError.evaluate(`location.assign('/missing-page')`);
+        await touchError.waitFor(`location.pathname === '/missing-page' && document.readyState === 'complete'`, 5000);
+        await touchError.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+        const touchPoint = await touchError.evaluate(`(() => { const r = document.querySelector('[data-history-back]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+        await touchError.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: touchPoint.x, y: touchPoint.y, id: 1, force: 1 }] });
+        await touchError.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        check.eq('mobile touch on 返回上一页 returns to the previous page', await touchError.waitFor(`location.pathname === '/doc.md' && document.readyState === 'complete'`, 5000), true);
+      } finally {
+        await touchError.close();
+      }
+
+      // 无 JS：错误页上的链接仍可回到首页（可用的 fallback）。
+      const noJsError = await browser.openPage();
+      try {
+        await noJsError.send('Emulation.setScriptExecutionDisabled', { value: true });
+        await noJsError.goto(`${server.url}/missing-page`);
+        const noJsActions = await noJsError.evaluate(`(() => {
+          const actions = Array.from(document.querySelectorAll('.empty-state[data-error-page="1"] .action'));
+          return { nojs: document.documentElement.classList.contains('no-js'), labels: actions.map((a) => a.textContent.trim()), hrefs: actions.map((a) => a.getAttribute('href')) };
+        })()`);
+        check.eq('no-JS error page keeps usable 返回上一页/返回首页 home links', noJsActions.nojs && noJsActions.labels.join('|') === '返回上一页|返回首页' && noJsActions.hrefs.join('|') === '/|/', true, JSON.stringify(noJsActions));
+        await noJsError.evaluate(`document.querySelector('[data-history-back]').click()`);
+        check.eq('no-JS 返回上一页 falls back to the home page', await noJsError.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+      } finally {
+        await noJsError.close();
+      }
+    } finally {
+      await errorPage.close();
+    }
 
     await page.close();
   } finally {

@@ -251,6 +251,89 @@ export default async function run(check) {
       await rm(emptyRootOnly, { recursive: true, force: true });
       await rm(safeRoot, { recursive: true, force: true });
     }
+
+    // #219: 目录页来源行定位。既有「文件页面包屑返回目录」定位保留；目录/文件行
+    // 进入后浏览器返回也会恢复滚动并高亮原行；无 JS 时目录与面包屑链接仍可用。
+    const returnPage = await browser.openPage();
+    try {
+      await returnPage.setViewport(1440, 620);
+      await returnPage.goto(`${server.url}/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
+      check.eq('folder rows expose data-name for return matching and keep data-kind', await returnPage.evaluate(`(() => { const row = document.querySelector('.dir-row[data-name="alpha"]'); return !!row && row.dataset.kind === 'dir' && !!row.querySelector('.nm[href="/alpha/"]'); })()`), true);
+
+      // 目录行：进入子目录后浏览器返回，恢复滚动并高亮原目录行。
+      const dirBefore = await returnPage.evaluate(`(() => {
+        const row = document.querySelector('.dir-row[data-name="alpha"]');
+        row.scrollIntoView({ block: 'center' });
+        return new Promise((resolve) => requestAnimationFrame(() => resolve(Math.round(document.querySelector('.content-card').scrollTop))));
+      })()`);
+      await returnPage.evaluate(`document.querySelector('.dir-row[data-name="alpha"] a.nm').click()`);
+      check.eq('clicking a folder row opens the subdirectory', await returnPage.waitFor(`location.pathname === '/alpha/' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.evaluate(`history.back()`);
+      check.eq('browser back from a subdirectory returns to the parent directory', await returnPage.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-name="alpha"]')?.classList.contains('is-return')`, 2000);
+      check.eq('browser back from a subdirectory highlights the folder row and restores scroll', await returnPage.evaluate(`(() => { const row = document.querySelector('.dir-row[data-name="alpha"]'); const card = document.querySelector('.content-card'); return row?.classList.contains('is-return') === true && Math.abs(Math.round(card.scrollTop) - ${dirBefore}) <= 2; })()`), true);
+
+      // 编码目录：链接与 location.pathname 共用同一个编码 pathname，定位不丢。
+      await returnPage.evaluate(`sessionStorage.removeItem('mirador:dir-return')`);
+      await returnPage.goto(`${server.url}/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
+      await returnPage.evaluate(`document.querySelector('.dir-row[data-name="img dir"] a.nm').click()`);
+      check.eq('encoded folder name opens the encoded directory URL', await returnPage.waitFor(`location.pathname === '/img%20dir/' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.evaluate(`history.back()`);
+      check.eq('browser back from an encoded directory returns to the parent', await returnPage.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-name="img dir"]')?.classList.contains('is-return')`, 2000);
+      check.eq('encoded folder row is located again after browser back', await returnPage.evaluate(`document.querySelector('.dir-row[data-name="img dir"]')?.classList.contains('is-return') === true`), true);
+
+      // 文件行：浏览器返回恢复滚动并高亮来源文件。
+      await returnPage.evaluate(`sessionStorage.removeItem('mirador:dir-return')`);
+      await returnPage.goto(`${server.url}/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
+      const fileBefore = await returnPage.evaluate(`(() => {
+        const row = document.querySelector('.dir-row[data-file="sample.yaml"]');
+        row.scrollIntoView({ block: 'center' });
+        return new Promise((resolve) => requestAnimationFrame(() => {
+          const card = document.querySelector('.content-card');
+          const rect = row.getBoundingClientRect();
+          resolve({ y: Math.round(card.scrollTop), visible: rect.top >= 0 && rect.bottom <= window.innerHeight });
+        }));
+      })()`);
+      check.eq('a lower file row is scrolled into view before clicking', fileBefore.y > 100 && fileBefore.visible, true, JSON.stringify(fileBefore));
+      await returnPage.evaluate(`document.querySelector('.dir-row[data-file="sample.yaml"] a.nm').click()`);
+      check.eq('clicking a file row opens the source page', await returnPage.waitFor(`location.pathname === '/sample.yaml' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.evaluate(`history.back()`);
+      check.eq('browser back from a file returns to the directory', await returnPage.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-file="sample.yaml"]')?.classList.contains('is-return')`, 2000);
+      check.eq('browser back from a file restores scroll and highlights the source file row', await returnPage.evaluate(`(() => { const row = document.querySelector('.dir-row[data-file="sample.yaml"]'); const card = document.querySelector('.content-card'); return row?.classList.contains('is-return') === true && Math.abs(Math.round(card.scrollTop) - ${fileBefore.y}) <= 2; })()`), true);
+
+      // 既有行为：文件页面包屑返回目录仍定位并高亮来源文件。
+      await returnPage.evaluate(`sessionStorage.removeItem('mirador:dir-return')`);
+      await returnPage.goto(`${server.url}/alpha/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('filetools')`, 3000);
+      await returnPage.evaluate(`document.querySelector('.dir-row[data-file="child.md"] a.nm').click()`);
+      check.eq('subdirectory file opens', await returnPage.waitFor(`location.pathname === '/alpha/child.md' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.evaluate(`(() => { const links = Array.from(document.querySelectorAll('.gap-crumb .crumbs a')); links[links.length - 1].click(); })()`);
+      check.eq('file breadcrumb returns to its directory', await returnPage.waitFor(`location.pathname === '/alpha/' && document.readyState === 'complete'`, 5000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-file="child.md"]')?.classList.contains('is-return')`, 2000);
+      check.eq('file breadcrumb return still locates and highlights the source file', await returnPage.evaluate(`document.querySelector('.dir-row[data-file="child.md"]')?.classList.contains('is-return') === true`), true);
+    } finally {
+      await returnPage.close();
+    }
+
+    // 无 JS：目录行与面包屑仍是可直接跟随的链接（滚动定位为 JS 增强）。
+    const noJsDir = await browser.openPage();
+    try {
+      await noJsDir.send('Emulation.setScriptExecutionDisabled', { value: true });
+      await noJsDir.goto(`${server.url}/`);
+      check.eq('no-JS directory rows keep real links', await noJsDir.evaluate(`!!document.querySelector('.dir-row[data-name="alpha"] a.nm[href="/alpha/"]') && document.documentElement.classList.contains('no-js')`), true);
+      await noJsDir.evaluate(`document.querySelector('.dir-row[data-name="alpha"] a.nm').click()`);
+      check.eq('no-JS folder row opens the subdirectory', await noJsDir.waitFor(`location.pathname === '/alpha/' && document.readyState === 'complete'`, 5000), true);
+      check.eq('no-JS subdirectory has a real parent breadcrumb link', await noJsDir.evaluate(`document.querySelector('.crumbs a[href="/"]') !== null`), true);
+      await noJsDir.evaluate(`document.querySelector('.crumbs a[href="/"]').click()`);
+      check.eq('no-JS breadcrumb returns to the parent directory', await noJsDir.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
+    } finally {
+      await noJsDir.close();
+    }
     await page.close();
   } finally {
     await browser.close();

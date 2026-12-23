@@ -162,6 +162,8 @@ export default async function run(check) {
     const nestedBudget = await fetchText(`${server.url}/nested-budget.zip/big.tar/`);
     check.eq('nested layer keeps single-entry budget', nestedBudget.status, 413);
     check.includes('nested budget error explains limit', nestedBudget.text, '压缩包无法预览：压缩包单个条目超过 100 MB 上限');
+    check.includes('413 error page offers 返回上一页', nestedBudget.text, 'data-history-back');
+    check.includes('413 error page keeps the 返回首页 entry', nestedBudget.text, '返回首页');
     const nestedEvil = await fetchText(`${server.url}/evil-nested.zip/inner-evil.zip/`);
     check.eq('nested traversal archive rejected', nestedEvil.status, 400);
     check.includes('nested traversal error explains escape', nestedEvil.text, '越界路径');
@@ -466,8 +468,10 @@ export default async function run(check) {
       check.excludes('untrusted archive has no folder zip link', untrustedRoot.text, 'download=zip');
       check.excludes('untrusted archive has no data-zip', untrustedRoot.text, 'data-zip');
       check.excludes('untrusted archive has no loading overlay markup', untrustedRoot.text, 'loading-overlay');
-      const untrustedZip = await fetch(`${untrusted.url}/folders.zip/docs/?download=zip`, { redirect: 'manual' });
+      const untrustedZip = await fetchText(`${untrusted.url}/folders.zip/docs/?download=zip`);
       check.eq('untrusted archive folder zip forbidden', untrustedZip.status, 403);
+      check.includes('403 error page offers 返回上一页', untrustedZip.text, 'data-history-back');
+      check.includes('403 error page keeps the 返回首页 entry', untrustedZip.text, '返回首页');
       const untrustedPrepare = await fetch(`${untrusted.url}/folders.zip/docs/?download=zip&prepare=1`);
       check.eq('untrusted archive folder zip prepare forbidden', untrustedPrepare.status, 403);
       const untrustedNestedMd = await fetchText(`${untrusted.url}/nested.zip/inner.zip/note.md`);
@@ -569,6 +573,180 @@ export default async function run(check) {
       } finally {
         await deeper.stop();
       }
+    }
+
+    // #219: 从真实目录进入压缩包/嵌套压缩包/包内条目，或从包内返回父虚拟目录时，
+    // 浏览器返回与面包屑返回都要恢复滚动位置并短暂高亮原行。来源记录以 pathname
+    // 为键：真实目录与虚拟目录（以及各嵌套层）互不覆盖。
+    const returnPage = await browser.openPage();
+    try {
+      await returnPage.setViewport(1440, 620);
+      const clearReturn = () => returnPage.evaluate(`sessionStorage.removeItem('mirador:dir-return')`);
+      const storedReturn = () => returnPage.evaluate(`(() => { try { return JSON.parse(sessionStorage.getItem('mirador:dir-return') || '[]'); } catch { return null; } })()`);
+      const rowState = (selector) => returnPage.evaluate(`(() => {
+        const row = document.querySelector(${JSON.stringify(selector)});
+        const card = document.querySelector('.content-card');
+        const rect = row?.getBoundingClientRect();
+        return { exists: !!row, ret: !!row && row.classList.contains('is-return'), y: Math.round(card?.scrollTop ?? -1), visible: !!rect && rect.top >= 0 && rect.bottom <= window.innerHeight + 1 };
+      })()`);
+      const clickRow = (selector) => returnPage.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+
+      // (a) 长真实目录 → 压缩包 → 浏览器返回：恢复滚动并短暂高亮压缩包行。
+      await returnPage.goto(`${server.url}/`);
+      await clearReturn();
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
+      const scrolled = await returnPage.evaluate(`(() => {
+        const row = document.querySelector('.dir-row[data-file="sample.zip"]');
+        row.scrollIntoView({ block: 'center' });
+        return new Promise((resolve) => requestAnimationFrame(() => {
+          const card = document.querySelector('.content-card');
+          const rect = row.getBoundingClientRect();
+          resolve({ y: Math.round(card.scrollTop), max: card.scrollHeight - card.clientHeight, visible: rect.top >= 0 && rect.bottom <= window.innerHeight });
+        }));
+      })()`);
+      check.eq('long archive directory scrolls before the archive row is clicked', scrolled.y > 100 && scrolled.max > 100 && scrolled.visible, true, JSON.stringify(scrolled));
+      await clickRow('.dir-row[data-file="sample.zip"] a.nm');
+      check.eq('clicking the archive row opens the archive virtual root', await returnPage.waitFor(`location.pathname === '/sample.zip/' && document.readyState === 'complete'`, 6000), true);
+      check.eq('the archive virtual root does not consume the real directory record', await returnPage.evaluate(`document.querySelectorAll('.dir-row.is-return').length === 0 && JSON.parse(sessionStorage.getItem('mirador:dir-return') || '[]').some((entry) => entry.dir === '/' && entry.file === 'sample.zip')`), true);
+      await returnPage.evaluate(`history.back()`);
+      check.eq('browser back returns from the archive to the real directory', await returnPage.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-file="sample.zip"]')?.classList.contains('is-return')`, 2000);
+      const afterArchiveBack = await rowState('.dir-row[data-file="sample.zip"]');
+      check.eq('browser back restores the real directory scroll offset and highlights the archive row', afterArchiveBack.ret && Math.abs(afterArchiveBack.y - scrolled.y) <= 2 && afterArchiveBack.visible, true, JSON.stringify({ scrolled, afterArchiveBack }));
+      await new Promise((resolve) => setTimeout(resolve, 2400));
+      check.eq('the archive row highlight is temporary', await returnPage.evaluate(`document.querySelectorAll('.dir-row.is-return').length === 0`), true);
+
+      // (b) 真实目录 → 压缩包 → 包内目录 → 面包屑回真实根：记录仍在，定位原行。
+      await clearReturn();
+      await returnPage.goto(`${server.url}/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
+      const crumbScroll = await returnPage.evaluate(`(() => {
+        const row = document.querySelector('.dir-row[data-file="sample.zip"]');
+        row.scrollIntoView({ block: 'center' });
+        return new Promise((resolve) => requestAnimationFrame(() => resolve(Math.round(document.querySelector('.content-card').scrollTop))));
+      })()`);
+      await clickRow('.dir-row[data-file="sample.zip"] a.nm');
+      await returnPage.waitFor(`location.pathname === '/sample.zip/' && document.readyState === 'complete'`, 6000);
+      await clickRow('.dir-row[data-name="docs"] a.nm');
+      check.eq('entering an archive inner directory lands on the virtual path', await returnPage.waitFor(`location.pathname === '/sample.zip/docs/' && document.readyState === 'complete'`, 6000), true);
+      const virtualStored = await storedReturn();
+      check.eq('real and virtual directories keep separate source records', Array.isArray(virtualStored) && virtualStored.some((entry) => entry.dir === '/' && entry.file === 'sample.zip') && virtualStored.some((entry) => entry.dir === '/sample.zip/' && entry.file === 'docs'), true, JSON.stringify(virtualStored));
+      await returnPage.evaluate(`document.querySelector('.crumbs a[href="/"]').click()`);
+      check.eq('breadcrumb from inside an archive returns to the real directory', await returnPage.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-file="sample.zip"]')?.classList.contains('is-return')`, 2000);
+      const afterCrumbReturn = await rowState('.dir-row[data-file="sample.zip"]');
+      check.eq('breadcrumb return restores the real directory scroll offset and highlights the archive row', afterCrumbReturn.ret && Math.abs(afterCrumbReturn.y - crumbScroll) <= 2 && afterCrumbReturn.visible, true, JSON.stringify({ crumbScroll, afterCrumbReturn }));
+
+      // (c) 嵌套压缩包：/nested.zip/ → inner.zip → 浏览器返回高亮 inner.zip 行。
+      await clearReturn();
+      await returnPage.goto(`${server.url}/nested.zip/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
+      await clickRow('.dir-row[data-file="inner.zip"] a.nm');
+      check.eq('nested archive row opens the inner virtual root', await returnPage.waitFor(`location.pathname === '/nested.zip/inner.zip/' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.evaluate(`history.back()`);
+      check.eq('browser back returns from the nested archive to its outer virtual directory', await returnPage.waitFor(`location.pathname === '/nested.zip/' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-file="inner.zip"]')?.classList.contains('is-return')`, 2000);
+      const nestedBack = await rowState('.dir-row[data-file="inner.zip"]');
+      check.eq('nested archive return highlights the inner archive row', nestedBack.ret, true, JSON.stringify(nestedBack));
+
+      // (c2) 包内文件：浏览器返回与面包屑都回到父虚拟目录并高亮文件行。
+      await clearReturn();
+      await returnPage.goto(`${server.url}/nested.zip/inner.zip/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
+      await clickRow('.dir-row[data-file="note.md"] a.nm');
+      check.eq('archive inner markdown opens', await returnPage.waitFor(`location.pathname === '/nested.zip/inner.zip/note.md' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.evaluate(`history.back()`);
+      check.eq('browser back from an archive file returns to its virtual directory', await returnPage.waitFor(`location.pathname === '/nested.zip/inner.zip/' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-file="note.md"]')?.classList.contains('is-return')`, 2000);
+      check.eq('browser back from an archive file highlights its row', await returnPage.evaluate(`document.querySelector('.dir-row[data-file="note.md"]')?.classList.contains('is-return') === true`), true);
+      await clickRow('.dir-row[data-file="note.md"] a.nm');
+      await returnPage.waitFor(`location.pathname === '/nested.zip/inner.zip/note.md' && document.readyState === 'complete'`, 6000);
+      await returnPage.evaluate(`(() => { const links = Array.from(document.querySelectorAll('.gap-crumb .crumbs a')); links[links.length - 1].click(); })()`);
+      check.eq('archive file breadcrumb returns to the parent virtual directory', await returnPage.waitFor(`location.pathname === '/nested.zip/inner.zip/' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-file="note.md"]')?.classList.contains('is-return')`, 2000);
+      check.eq('archive file breadcrumb highlights the source row', await returnPage.evaluate(`document.querySelector('.dir-row[data-file="note.md"]')?.classList.contains('is-return') === true`), true);
+
+      // (d) 包内目录：浏览器返回父虚拟目录 / 面包屑回包内根都定位原行。
+      await clearReturn();
+      await returnPage.goto(`${server.url}/nested.zip/inner.zip/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
+      await clickRow('.dir-row[data-name="docs"] a.nm');
+      await returnPage.waitFor(`location.pathname === '/nested.zip/inner.zip/docs/' && document.readyState === 'complete'`, 6000);
+      await clickRow('.dir-row[data-name="sub"] a.nm');
+      check.eq('an archive inner folder opens its virtual subdirectory', await returnPage.waitFor(`location.pathname === '/nested.zip/inner.zip/docs/sub/' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.evaluate(`history.back()`);
+      check.eq('browser back returns to the parent virtual directory', await returnPage.waitFor(`location.pathname === '/nested.zip/inner.zip/docs/' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-name="sub"]')?.classList.contains('is-return')`, 2000);
+      check.eq('browser back to the parent virtual directory highlights the folder row', await returnPage.evaluate(`document.querySelector('.dir-row[data-name="sub"]').classList.contains('is-return')`), true);
+      await returnPage.evaluate(`document.querySelector('.crumbs a[href="/nested.zip/inner.zip/"]').click()`);
+      check.eq('breadcrumb returns to the parent archive virtual root', await returnPage.waitFor(`location.pathname === '/nested.zip/inner.zip/' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-name="docs"]')?.classList.contains('is-return')`, 2000);
+      check.eq('breadcrumb back to the archive virtual root highlights the folder row', await returnPage.evaluate(`document.querySelector('.dir-row[data-name="docs"]').classList.contains('is-return')`), true);
+
+      // (e) 真实 /docs/ 与虚拟 /sample.zip/docs/ 同名条目互不串。
+      await clearReturn();
+      await returnPage.goto(`${server.url}/docs/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
+      await clickRow('.dir-row[data-file="a.md"] a.nm');
+      check.eq('real docs directory file opens', await returnPage.waitFor(`location.pathname === '/docs/a.md' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.goto(`${server.url}/sample.zip/docs/`);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      check.eq('a real directory record never applies to the same-named virtual directory', await returnPage.evaluate(`document.querySelectorAll('.dir-row.is-return').length === 0 && JSON.parse(sessionStorage.getItem('mirador:dir-return') || '[]').some((entry) => entry.dir === '/docs/' && entry.file === 'a.md')`), true);
+      await clickRow('.dir-row[data-file="page.html"] a.nm');
+      await returnPage.waitFor(`location.pathname === '/sample.zip/docs/page.html' && document.readyState === 'complete'`, 6000);
+      await returnPage.evaluate(`history.back()`);
+      check.eq('browser back returns to the virtual docs directory', await returnPage.waitFor(`location.pathname === '/sample.zip/docs/' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-file="page.html"]')?.classList.contains('is-return')`, 2000);
+      check.eq('only the virtual directory row is highlighted, not the real directory target', await returnPage.evaluate(`document.querySelectorAll('.dir-row.is-return').length === 1 && document.querySelector('.dir-row.is-return')?.dataset.file === 'page.html' && JSON.parse(sessionStorage.getItem('mirador:dir-return') || '[]').some((entry) => entry.dir === '/docs/' && entry.file === 'a.md')`), true);
+      await returnPage.goto(`${server.url}/docs/`);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-file="a.md"]')?.classList.contains('is-return')`, 2000);
+      check.eq('the preserved real directory record applies only when returning to the real directory', await returnPage.evaluate(`document.querySelectorAll('.dir-row.is-return').length === 1 && document.querySelector('.dir-row.is-return')?.dataset.file === 'a.md'`), true);
+
+      // (g) 真实目录 → 压缩包 → 包内目录 → 包内文件 → 连续浏览器返回：逐层定位，
+      // 最后回到真实目录仍恢复原滚动并高亮压缩包行。
+      await clearReturn();
+      await returnPage.goto(`${server.url}/`);
+      await returnPage.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
+      const deepScroll = await returnPage.evaluate(`(() => {
+        const row = document.querySelector('.dir-row[data-file="sample.zip"]');
+        row.scrollIntoView({ block: 'center' });
+        return new Promise((resolve) => requestAnimationFrame(() => resolve(Math.round(document.querySelector('.content-card').scrollTop))));
+      })()`);
+      await clickRow('.dir-row[data-file="sample.zip"] a.nm');
+      await returnPage.waitFor(`location.pathname === '/sample.zip/' && document.readyState === 'complete'`, 6000);
+      await clickRow('.dir-row[data-name="docs"] a.nm');
+      await returnPage.waitFor(`location.pathname === '/sample.zip/docs/' && document.readyState === 'complete'`, 6000);
+      await clickRow('.dir-row[data-file="a.md"] a.nm');
+      check.eq('deep archive file opens from the virtual directory', await returnPage.waitFor(`location.pathname === '/sample.zip/docs/a.md' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.evaluate(`history.back()`);
+      await returnPage.waitFor(`location.pathname === '/sample.zip/docs/' && document.readyState === 'complete'`, 6000);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-file="a.md"]')?.classList.contains('is-return')`, 2000);
+      check.eq('first browser back locates the archive file row', await returnPage.evaluate(`document.querySelector('.dir-row[data-file="a.md"]')?.classList.contains('is-return') === true`), true);
+      await returnPage.evaluate(`history.back()`);
+      check.eq('second browser back returns to the archive virtual root', await returnPage.waitFor(`location.pathname === '/sample.zip/' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-name="docs"]')?.classList.contains('is-return')`, 2000);
+      check.eq('second browser back highlights the archive folder row', await returnPage.evaluate(`document.querySelector('.dir-row[data-name="docs"]')?.classList.contains('is-return') === true`), true);
+      await returnPage.evaluate(`history.back()`);
+      check.eq('third browser back returns to the real directory', await returnPage.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 6000), true);
+      await returnPage.waitFor(`document.querySelector('.dir-row[data-file="sample.zip"]')?.classList.contains('is-return')`, 2000);
+      const deepBack = await rowState('.dir-row[data-file="sample.zip"]');
+      check.eq('multi-level browser back restores the real directory scroll and archive row', deepBack.ret && Math.abs(deepBack.y - deepScroll) <= 2, true, JSON.stringify({ deepScroll, deepBack }));
+    } finally {
+      await returnPage.close();
+    }
+
+    // (f) 无 JS：真实目录 → 压缩包 → 面包屑回到目录的原生链接仍可用。
+    const noJsReturn = await browser.openPage();
+    try {
+      await noJsReturn.send('Emulation.setScriptExecutionDisabled', { value: true });
+      await noJsReturn.goto(`${server.url}/`);
+      check.eq('no-JS directory keeps real archive links', await noJsReturn.evaluate(`!!document.querySelector('.dir-row a.nm[href="/sample.zip"]') && document.documentElement.classList.contains('no-js')`), true);
+      await noJsReturn.evaluate(`document.querySelector('.dir-row a.nm[href="/sample.zip"]').click()`);
+      check.eq('no-JS archive entry still navigates to the virtual root', await noJsReturn.waitFor(`location.pathname === '/sample.zip/' && document.readyState === 'complete'`, 6000), true);
+      await noJsReturn.evaluate(`document.querySelector('.crumbs a[href="/"]').click()`);
+      check.eq('no-JS breadcrumb still returns to the real directory', await noJsReturn.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 6000), true);
+    } finally {
+      await noJsReturn.close();
     }
     await page.close();
   } finally {
