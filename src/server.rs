@@ -5286,8 +5286,9 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(String::from_utf8(body).unwrap().contains("inner-evil.zip"));
 
-        // Skip/symlink policy applies per layer and the notice aggregates.
-        let (status, _, body) = call(app.clone(), Method::GET, "/nested-links.zip/").await;
+        // Untrusted roots skip links per layer and aggregate the skip counts.
+        let untrusted = self::app(state_untrusted(dir.path(), false, 0, 0));
+        let (status, _, body) = call(untrusted.clone(), Method::GET, "/nested-links.zip/").await;
         assert_eq!(status, StatusCode::OK);
         let outer = String::from_utf8(body).unwrap();
         assert!(
@@ -5295,7 +5296,7 @@ mod tests {
             "{outer}"
         );
         let (status, _, body) = call(
-            app.clone(),
+            untrusted.clone(),
             Method::GET,
             "/nested-links.zip/inner-links.zip/",
         )
@@ -5311,8 +5312,58 @@ mod tests {
             "/nested-links.zip/inner-links.zip/leak",
             "/nested-links.zip/inner-links.zip/pipe",
         ] {
-            let (status, _, _) = call(app.clone(), Method::GET, uri).await;
+            let (status, _, _) = call(untrusted.clone(), Method::GET, uri).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        }
+
+        // Trusted roots materialize the symlinks; the followed counts and the
+        // still-skipped FIFO count both aggregate across nested layers.
+        #[cfg(unix)]
+        {
+            let (status, _, body) = call(app.clone(), Method::GET, "/nested-links.zip/").await;
+            assert_eq!(status, StatusCode::OK);
+            let outer = String::from_utf8(body).unwrap();
+            assert!(
+                outer.contains("Trust 模式已解压 1 个链接条目（软链接 1）"),
+                "{outer}"
+            );
+            assert_eq!(
+                call(app.clone(), Method::GET, "/nested-links.zip/outer-link")
+                    .await
+                    .0,
+                StatusCode::OK
+            );
+            let (status, _, body) = call(
+                app.clone(),
+                Method::GET,
+                "/nested-links.zip/inner-links.zip/",
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            let inner = String::from_utf8(body).unwrap();
+            assert!(
+                inner.contains("Trust 模式已解压 2 个链接条目（软链接 2）"),
+                "{inner}"
+            );
+            assert!(
+                inner.contains("已跳过 1 个无法处理的链接或设备条目（设备/FIFO 1）"),
+                "{inner}"
+            );
+            let (status, _, body) = call(
+                app.clone(),
+                Method::GET,
+                "/nested-links.zip/inner-links.zip/leak",
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(String::from_utf8(body).unwrap().contains("root:"));
+            let (status, _, _) = call(
+                app.clone(),
+                Method::GET,
+                "/nested-links.zip/inner-links.zip/pipe",
+            )
+            .await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
         }
         let (status, _, body) = call(
             app.clone(),
