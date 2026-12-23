@@ -474,22 +474,58 @@ fn directory_parent_href(rel: &str) -> Option<String> {
 fn empty_state_html(rel: &str, filtered: usize, safe: bool) -> String {
     let filtered_out = filtered > 0;
     let kind = if filtered_out { "filtered" } else { "empty" };
-    let (title, description) = if filtered_out {
-        let description = if safe {
-            "这个目录里有内容，但当前为安全模式，没有可显示的文件或目录。"
-        } else {
-            "这个目录里有内容，但都被隐藏或跳过了（隐藏目录与跳过目录不会显示）。"
-        };
-        ("没有可显示的内容", description)
+    let root = rel.trim_matches('/').is_empty();
+    let parent_href = directory_parent_href(rel);
+    // Five mutually exclusive presentations: true-empty root / shallow / deep,
+    // and filtered / safe. Root is an extra attribute so a filtered root keeps
+    // its "no parent link" guarantee without a sixth state.
+    let state = if filtered_out {
+        if safe { "safe" } else { "filtered" }
+    } else if root {
+        "root"
+    } else if parent_href.as_deref() == Some("/") {
+        "shallow"
     } else {
-        ("这个目录是空的", "这里还没有文件或子目录。")
+        "deep"
+    };
+    // Formal, concise product copy: no colloquial phrasing and no internal
+    // filtering details (hidden directory names, skip rules, allow-lists).
+    let (title, description) = match state {
+        "filtered" => ("目录内容未显示", "该目录中暂无可显示的内容。"),
+        "safe" => (
+            "安全模式已隐藏部分内容",
+            "当前仅显示安全模式允许访问的内容。",
+        ),
+        "root" => (
+            "根目录为空",
+            "根目录中暂无文件或子目录，添加文件或文件夹后刷新页面即可查看。",
+        ),
+        _ => ("此目录为空", "该目录中暂无文件或子目录。"),
+    };
+    let chip = if filtered_out {
+        let (safe_class, icon_name, label) = if safe {
+            (
+                " is-safe",
+                "lock",
+                format!("安全模式 · {filtered} 项未显示"),
+            )
+        } else {
+            ("", "info", format!("{filtered} 项未显示"))
+        };
+        format!(
+            "<div class=\"empty-chip-row\"><span class=\"empty-chip{safe_class}\">\
+             {icon}<span>{label}</span></span></div>",
+            icon = icon(icon_name)
+        )
+    } else {
+        String::new()
     };
     let mut actions = String::new();
-    if let Some(href) = directory_parent_href(rel) {
+    if let Some(href) = parent_href.as_deref() {
         actions.push_str(&format!(
             "<a class=\"action primary\" href=\"{href}\" data-empty-action=\"parent\">\
              {icon}<span>返回上一级</span></a>",
-            href = escape_html(&href),
+            href = escape_html(href),
             icon = icon("arrow-left")
         ));
         if href != "/" {
@@ -505,16 +541,42 @@ fn empty_state_html(rel: &str, filtered: usize, safe: bool) -> String {
     } else {
         format!("<div class=\"page-actions\">{actions}</div>")
     };
-    let root_attr = if rel.trim_matches('/').is_empty() {
-        " data-empty-root=\"1\""
+    let root_attr = if root { " data-empty-root=\"1\"" } else { "" };
+    format!(
+        "<section class=\"empty-state empty-a\" data-empty-kind=\"{kind}\" \
+         data-empty-filtered=\"{filtered}\" data-empty-state=\"{state}\"{root_attr} \
+         aria-labelledby=\"empty-title\">\
+         <div class=\"empty-icon\" aria-hidden=\"true\">{folder}</div>{chip}\
+         <h1 id=\"empty-title\">{title}</h1><p class=\"empty-desc\">{description}</p>{actions_html}</section>",
+        folder = icon("folder")
+    )
+}
+
+/// Directory island body: rows when present, otherwise the direction A empty
+/// state. `content-card--empty` lets the shell center the state vertically on
+/// desktop while keeping an archive island head at the top.
+fn dir_content_html(
+    island_head: Option<&str>,
+    notice: &str,
+    rows: &str,
+    rel: &str,
+    filtered: usize,
+    safe: bool,
+) -> String {
+    let empty = rows.is_empty();
+    let sections = if empty {
+        empty_state_html(rel, filtered, safe)
     } else {
-        ""
+        format!("<div class=\"dir-list\">{DIR_HEAD_HTML}{rows}</div>")
+    };
+    let card_class = if empty {
+        "content-card content-card--empty"
+    } else {
+        "content-card"
     };
     format!(
-        "<div class=\"empty-state\" data-empty-kind=\"{kind}\" data-empty-filtered=\"{filtered}\"{root_attr}>\
-         <div class=\"trust-icon empty-icon\">{folder}</div>\
-         <h1>{title}</h1><p>{description}</p>{actions_html}</div>",
-        folder = icon("folder")
+        "<div class=\"{card_class}\">{island_head}{notice}{sections}</div>",
+        island_head = island_head.unwrap_or_default(),
     )
 }
 
@@ -731,11 +793,6 @@ async fn list_dir_with(
             rows.push_str(&file_row_html(state, rel, name, metadata));
         }
     }
-    let sections = if rows.is_empty() {
-        empty_state_html(rel, filtered, state.safe)
-    } else {
-        format!("<div class=\"dir-list\">{DIR_HEAD_HTML}{rows}</div>")
-    };
     let dir_name = if rel.is_empty() {
         root_name(state)
     } else {
@@ -763,11 +820,13 @@ async fn list_dir_with(
     if archive_at_limit {
         notice.push_str(&archive_depth_notice_html(state.archive_max_depth));
     }
-    let body = format!(
-        "<div class=\"content-card\">{island_head}{notice}{sections}</div>",
-        island_head = island_head.as_deref().unwrap_or_default(),
-        notice = notice,
-        sections = sections
+    let body = dir_content_html(
+        island_head.as_deref(),
+        &notice,
+        &rows,
+        rel,
+        filtered,
+        state.safe,
     );
     html_page(
         state,

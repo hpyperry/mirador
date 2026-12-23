@@ -9,7 +9,7 @@
     "tests/features/settings.test.mjs": 1802,
     "web/src/islands/export.ts": 2395,
     "web/src/islands/settings.ts": 1113,
-    "web/src/styles/app.css": 4964
+    "web/src/styles/app.css": 5048
   },
   "functions": {
     "src/offline.rs::build_zip": 259,
