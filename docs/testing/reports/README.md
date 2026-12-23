@@ -6,8 +6,10 @@
 
 | 日期 | 主题 | 报告 | 夹具/模块 |
 |---|---|---|---|
+| 2026-12-24 | 代码规模门禁清零（#226；P0–P4 全部拆分，baseline files/functions 均为空，门禁无豁免通过） | [`2026-12-24-code-size-baseline-cleanup.md`](2026-12-24-code-size-baseline-cleanup.md) | 纯结构拆分；证据 `docs/testing/evidence/2026-12-24/code-size-cleanup/` |
 | 2026-12-24 | 错误页按钮图标被空态大图标规则放大（#228 引入；CSS 选择器收窄 + layout 回归断言，全量 2631 项） | [`2026-12-24-empty-action-icons.md`](2026-12-24-empty-action-icons.md) | `tests/fixtures/layout/`、`tests/features/layout.test.mjs`；证据 `docs/testing/evidence/2026-12-24/empty-action-icons/` |
 | 2026-12-23 | Trust 与局域网暴露入口补充后果说明（#162；TTY 询问、CLI 帮助、设置页、README/install 文档） | [`2026-12-23-trust-host-warnings.md`](2026-12-23-trust-host-warnings.md) | `tests/fixtures/security/README.md`、`tests/features/security.test.mjs`、`tests/trust-tty.sh`；证据 `docs/testing/evidence/2026-12-23/trust-host-warnings/` |
+| 2026-12-23 | 代码规模门禁 P0：单元测试迁出并收紧基线（#226；文件 11→10 项，`instance.rs` 退出基线） | [`2026-12-23-code-size-p0.md`](2026-12-23-code-size-p0.md) | 纯测试迁移（`src/*/tests.rs`、`src/server/tests/*.rs`）；证据 `docs/testing/evidence/2026-12-23/code-size-p0/` |
 | 2026-12-23 | 4.2.0 反馈批次集成 QA（#215–#225；集成 90 项断言、全量 2630 项、复用空态/hover/loading 证据） | [`2026-12-23-4.2.0-feedback.md`](2026-12-23-4.2.0-feedback.md) | `tests/fixtures/{archives,html,directory,layout,source,settings,search,export}`；证据 `docs/testing/evidence/2026-12-23/{qa-feedback,empty,hover-format,loading}/` |
 | 2026-12-22 | 4.1.0 反馈批次集成 QA（#197–#210；集成截图 59 项、全量 1791 项、复用 #204/#209 等证据） | [`2026-12-22-4.1.0-feedback.md`](2026-12-22-4.1.0-feedback.md) | `tests/fixtures/search`、`settings`、`source`、`archives`、`layout`、`export`、`directory`；证据 `docs/testing/evidence/2026-12-22/{qa-feedback,instances}/` |
 | 2026-12-22 | 4.0.0 发布批次验收（TOC 真实鼠标修复、默认 tide/显式 fog、全量 1054 项） | [`2026-12-22-4.0.0-shared-foundation.md`](2026-12-22-4.0.0-shared-foundation.md) | `tests/fixtures/layout/root`、全模块 |

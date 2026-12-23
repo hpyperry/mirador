@@ -7,6 +7,8 @@
 use super::document::{DocumentHead, asset_href, document_head};
 use super::*;
 
+pub(super) use super::page_icon::icon;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PageKind {
     Dir,
@@ -25,165 +27,6 @@ pub(super) struct Page {
     pub(super) topbar_title: Option<String>,
     pub(super) gap_crumb: Option<String>,
     pub(super) island_head: Option<String>,
-}
-
-pub(super) fn icon(name: &str) -> &'static str {
-    match name {
-        "search" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"search\" aria-hidden=\"true\"></span>"
-        }
-        "chevron" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"chevron_right\" aria-hidden=\"true\"></span>"
-        }
-        "folder" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"folder\" aria-hidden=\"true\"></span>"
-        }
-        "file" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"draft\" aria-hidden=\"true\"></span>"
-        }
-        "code" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"code\" aria-hidden=\"true\"></span>"
-        }
-        "download" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"download\" aria-hidden=\"true\"></span>"
-        }
-        "image" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"image\" aria-hidden=\"true\"></span>"
-        }
-        "print" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"print\" aria-hidden=\"true\"></span>"
-        }
-        "close" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"close\" aria-hidden=\"true\"></span>"
-        }
-        "copy" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"content_copy\" aria-hidden=\"true\"></span>"
-        }
-        "check" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"check\" aria-hidden=\"true\"></span>"
-        }
-        "more" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"more_vert\" aria-hidden=\"true\"></span>"
-        }
-        "more-horiz" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"more_horiz\" aria-hidden=\"true\"></span>"
-        }
-        "info" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"info\" aria-hidden=\"true\"></span>"
-        }
-        "home" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"home\" aria-hidden=\"true\"></span>"
-        }
-        "panel" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"menu\" aria-hidden=\"true\"></span>"
-        }
-        "palette" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"palette\" aria-hidden=\"true\"></span>"
-        }
-        "sun" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"light_mode\" aria-hidden=\"true\"></span>"
-        }
-        "moon" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"dark_mode\" aria-hidden=\"true\"></span>"
-        }
-        "monitor" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"computer\" aria-hidden=\"true\"></span>"
-        }
-        "arrow-left" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"arrow_back\" aria-hidden=\"true\"></span>"
-        }
-        "book" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"visibility\" aria-hidden=\"true\"></span>"
-        }
-        "lock" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"lock\" aria-hidden=\"true\"></span>"
-        }
-        "file-search" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"find_in_page\" aria-hidden=\"true\"></span>"
-        }
-        "external" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"open_in_new\" aria-hidden=\"true\"></span>"
-        }
-        "shield" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"verified_user\" aria-hidden=\"true\"></span>"
-        }
-        "file-code" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"code_blocks\" aria-hidden=\"true\"></span>"
-        }
-        "description" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"description\" aria-hidden=\"true\"></span>"
-        }
-        "database" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"database\" aria-hidden=\"true\"></span>"
-        }
-        "translate" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"translate\" aria-hidden=\"true\"></span>"
-        }
-        "format_list_numbered" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"format_list_numbered\" aria-hidden=\"true\"></span>"
-        }
-        "format_align_left" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"format_align_left\" aria-hidden=\"true\"></span>"
-        }
-        "format_list_bulleted" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"format_list_bulleted\" aria-hidden=\"true\"></span>"
-        }
-        "schedule" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"schedule\" aria-hidden=\"true\"></span>"
-        }
-        "folder_zip" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"folder_zip\" aria-hidden=\"true\"></span>"
-        }
-        "html" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"html\" aria-hidden=\"true\"></span>"
-        }
-        "css" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"css\" aria-hidden=\"true\"></span>"
-        }
-        "table_chart" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"table_chart\" aria-hidden=\"true\"></span>"
-        }
-        "picture_as_pdf" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"picture_as_pdf\" aria-hidden=\"true\"></span>"
-        }
-        "slideshow" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"slideshow\" aria-hidden=\"true\"></span>"
-        }
-        "data_object" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"data_object\" aria-hidden=\"true\"></span>"
-        }
-        "music_note" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"music_note\" aria-hidden=\"true\"></span>"
-        }
-        "movie" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"movie\" aria-hidden=\"true\"></span>"
-        }
-        "text_fields" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"text_fields\" aria-hidden=\"true\"></span>"
-        }
-        "markdown" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"markdown\" aria-hidden=\"true\"></span>"
-        }
-        "article" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"article\" aria-hidden=\"true\"></span>"
-        }
-        "file_json" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"file_json\" aria-hidden=\"true\"></span>"
-        }
-        "javascript" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"javascript\" aria-hidden=\"true\"></span>"
-        }
-        "terminal" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"terminal\" aria-hidden=\"true\"></span>"
-        }
-        "photo" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"photo\" aria-hidden=\"true\"></span>"
-        }
-        "error" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"error\" aria-hidden=\"true\"></span>"
-        }
-        _ => "",
-    }
 }
 
 pub(super) fn root_display_name(root: &Path) -> String {
@@ -689,46 +532,19 @@ fn topbar_search(query: &str, dir: &str, content_search: bool) -> String {
     )
 }
 
-pub(super) async fn html_page(
-    state: &AppState,
-    status: StatusCode,
-    page: Page,
-    is_head: bool,
-) -> Response {
-    let nonce = random_nonce();
-    let version = crate::assets::asset_version();
-    let search_dir = page_search_dir(&state.root, page.kind, &page.rel);
-    let search = if state.no_search {
-        String::new()
-    } else {
-        topbar_search(
-            &page.query,
-            &search_dir,
-            state.plugins.service(ServiceKind::ContentSearch),
-        )
-    };
-    let is_doc = page.kind == PageKind::Doc;
-    let source_lite = page.kind == PageKind::Source && page.body.contains("data-source-lite=\"1\"");
-    let shell_class = if is_doc { "shell has-toc" } else { "shell" };
-    let toc_rail = if is_doc {
-        "<aside class=\"toc-rail\" id=\"toc-rail\" aria-label=\"本页目录\"></aside>".to_string()
-    } else {
-        String::new()
-    };
-    let page_class = match page.kind {
+fn page_class(kind: PageKind) -> &'static str {
+    match kind {
         PageKind::Dir => "dir",
         PageKind::Doc => "doc",
         PageKind::Source => "source",
         PageKind::Search => "search",
         PageKind::Other => "other",
-    };
-    let has_gap_crumb = page.gap_crumb.is_some();
+    }
+}
+
+/// Island manifest for `body[data-islands]`, in mount order.
+fn page_islands(state: &AppState, page: &Page, is_doc: bool, source_lite: bool) -> String {
     let has_island_head = page.island_head.is_some();
-    let app_class = if has_gap_crumb {
-        "app has-gap-crumb"
-    } else {
-        "app"
-    };
     let mut islands = vec!["appearance", "nav"];
     if !state.no_search {
         islands.push("search");
@@ -779,7 +595,12 @@ pub(super) async fn html_page(
             }
         }
     }
-    let islands = islands.join(" ");
+    islands.join(" ")
+}
+
+/// Fill in the profile location from the runtime record when the instance was
+/// started without a profile argument but the record knows where it lives.
+fn adopt_runtime_profile_location(state: &AppState) {
     if let Some(runtime) = state.runtime.as_ref()
         && let Some(record) = instance::read_runtime_record_unchecked(
             &runtime.instance.base_dir,
@@ -801,7 +622,10 @@ pub(super) async fn html_page(
                 profile: record.profile.clone(),
             });
     }
-    let instance_info = state
+}
+
+fn instance_info_html(state: &AppState) -> String {
+    state
         .runtime
         .as_ref()
         .map(|runtime| {
@@ -838,56 +662,39 @@ pub(super) async fn html_page(
                 profile = escape_html(&profile_value),
             )
         })
-        .unwrap_or_default();
-    let root = escape_html(&root_name(state));
-    let current_path = match page.kind {
-        PageKind::Dir | PageKind::Doc | PageKind::Source => page.rel.as_str(),
-        _ => "",
-    };
-    let current_is_dir = if page.kind == PageKind::Dir { "1" } else { "0" };
-    // highlight.js only matters when the page actually renders code: source
-    // pages always, Markdown pages only when the server-rendered body has a
-    // <pre> block. Directory/search/trust pages skip the 1 MB bundle.
+        .unwrap_or_default()
+}
+
+/// highlight.js only matters when the page actually renders code: source pages
+/// always, Markdown pages only when the server-rendered body has a `<pre>`
+/// block. Directory/search/trust pages skip the 1 MB bundle.
+fn highlight_assets(
+    state: &AppState,
+    page: &Page,
+    source_lite: bool,
+    version: &str,
+    nonce: &str,
+) -> (String, String) {
     let needs_highlight = state.plugins.highlight_enabled()
         && ((page.kind == PageKind::Source && !source_lite)
             || (page.kind == PageKind::Doc && page.body.contains("<pre")));
-    let highlight_css = if needs_highlight {
-        format!(
-            "<link rel=\"stylesheet\" href=\"{}\">",
-            asset_href("highlight.css", version)
-        )
-    } else {
-        String::new()
-    };
-    let highlight_js = if needs_highlight {
-        format!(
-            "<script nonce=\"{nonce}\" src=\"{}\" defer></script>",
-            asset_href("highlight.js", version)
-        )
-    } else {
-        String::new()
-    };
-    let head = document_head(
-        version,
-        &nonce,
-        &DocumentHead {
-            html_class: "no-js",
-            title: &page.title,
-            description: Some("mirador：单文件、零外部请求的离线只读目录与工作区浏览服务器"),
-            noindex: false,
-            style_links: &highlight_css,
-            scripts: &highlight_js,
-        },
+    if !needs_highlight {
+        return (String::new(), String::new());
+    }
+    let css = format!(
+        "<link rel=\"stylesheet\" href=\"{}\">",
+        asset_href("highlight.css", version)
     );
-    let html = format!(
-        "{head}<body data-totop=\"1\" data-page=\"{page_class}\" data-islands=\"{islands}\"{source_lite_attr} \
-         data-current-path=\"{current_path}\" data-current-dir=\"{current_is_dir}\">\
-         <div class=\"{app_class}\"><header class=\"topbar\">\
-         <a class=\"icon-btn brand\" href=\"/\" aria-label=\"返回首页\">{home}</a>\
-         <button class=\"icon-btn nav-toggle\" id=\"nav-toggle\" type=\"button\" aria-label=\"打开全站导航\" \
-         data-tip=\"全站导航\" aria-expanded=\"false\">{panel}</button>\
-         {topbar_title}\
-         <div class=\"topbar-actions\">{search}<div class=\"appearance-wrap\">\
+    let js = format!(
+        "<script nonce=\"{nonce}\" src=\"{}\" defer></script>",
+        asset_href("highlight.js", version)
+    );
+    (css, js)
+}
+
+fn appearance_pop_html(palette_options: &str) -> String {
+    format!(
+        "<div class=\"appearance-wrap\">\
          <button class=\"icon-btn appearance-toggle\" id=\"appearance-toggle\" type=\"button\" \
          aria-label=\"外观：Material 3，跟随系统\" aria-expanded=\"false\" aria-controls=\"appearance-pop\" \
          data-tip=\"Material 3 · 跟随系统\">{palette}</button>\
@@ -911,45 +718,120 @@ pub(super) async fn html_page(
          <button class=\"appearance-opt\" type=\"button\" role=\"radio\" aria-checked=\"false\" \
          data-theme-opt=\"dark\"><span class=\"icon material-symbols-rounded\" data-icon=\"dark_mode\" aria-hidden=\"true\"></span>深色</button></div></div>\
          <span class=\"theme-status\" id=\"appearance-status\" role=\"status\" aria-live=\"polite\"></span>\
-         </div></div>{instance_info}</div>\
-         </header>\
+         </div></div>",
+        palette = icon("palette"),
+    )
+}
+
+fn topbar_html(
+    search: &str,
+    topbar_title: &str,
+    instance_info: &str,
+    palette_options: &str,
+) -> String {
+    format!(
+        "<header class=\"topbar\">\
+         <a class=\"icon-btn brand\" href=\"/\" aria-label=\"返回首页\">{home}</a>\
+         <button class=\"icon-btn nav-toggle\" id=\"nav-toggle\" type=\"button\" aria-label=\"打开全站导航\" \
+         data-tip=\"全站导航\" aria-expanded=\"false\">{panel}</button>\
+         {topbar_title}\
+         <div class=\"topbar-actions\">{search}{appearance}{instance_info}</div>\
+         </header>",
+        home = icon("home"),
+        panel = icon("panel"),
+        appearance = appearance_pop_html(palette_options),
+    )
+}
+
+pub(super) async fn html_page(
+    state: &AppState,
+    status: StatusCode,
+    page: Page,
+    is_head: bool,
+) -> Response {
+    let nonce = random_nonce();
+    let version = crate::assets::asset_version();
+    let search_dir = page_search_dir(&state.root, page.kind, &page.rel);
+    let search = if state.no_search {
+        String::new()
+    } else {
+        topbar_search(
+            &page.query,
+            &search_dir,
+            state.plugins.service(ServiceKind::ContentSearch),
+        )
+    };
+    let is_doc = page.kind == PageKind::Doc;
+    let source_lite = page.kind == PageKind::Source && page.body.contains("data-source-lite=\"1\"");
+    let shell_class = if is_doc { "shell has-toc" } else { "shell" };
+    let toc_rail = if is_doc {
+        "<aside class=\"toc-rail\" id=\"toc-rail\" aria-label=\"本页目录\"></aside>".to_string()
+    } else {
+        String::new()
+    };
+    let page_class = page_class(page.kind);
+    let app_class = if page.gap_crumb.is_some() {
+        "app has-gap-crumb"
+    } else {
+        "app"
+    };
+    let islands = page_islands(state, &page, is_doc, source_lite);
+    adopt_runtime_profile_location(state);
+    let instance_info = instance_info_html(state);
+    let root = escape_html(&root_name(state));
+    let current_path = match page.kind {
+        PageKind::Dir | PageKind::Doc | PageKind::Source => page.rel.as_str(),
+        _ => "",
+    };
+    let current_is_dir = if page.kind == PageKind::Dir { "1" } else { "0" };
+    let (highlight_css, highlight_js) =
+        highlight_assets(state, &page, source_lite, version, &nonce);
+    let head = document_head(
+        version,
+        &nonce,
+        &DocumentHead {
+            html_class: "no-js",
+            title: &page.title,
+            description: Some("mirador：单文件、零外部请求的离线只读目录与工作区浏览服务器"),
+            noindex: false,
+            style_links: &highlight_css,
+            scripts: &highlight_js,
+        },
+    );
+    let topbar = topbar_html(
+        &search,
+        &page
+            .topbar_title
+            .as_deref()
+            .map(|title| {
+                format!(
+                    "<div class=\"topbar-title\"><h1>{}</h1></div>",
+                    escape_html(title)
+                )
+            })
+            .unwrap_or_default(),
+        &instance_info,
+        &crate::theme::palette_options_html(),
+    );
+    let gap_crumb = page
+        .gap_crumb
+        .as_deref()
+        .map(|crumbs| format!("<div class=\"gap-crumb\">{}</div>", crumbs))
+        .unwrap_or_default();
+    let source_lite_attr = if source_lite {
+        " data-source-lite=\"1\""
+    } else {
+        ""
+    };
+    let html = format!(
+        "{head}<body data-totop=\"1\" data-page=\"{page_class}\" data-islands=\"{islands}\"{source_lite_attr} \
+         data-current-path=\"{current_path}\" data-current-dir=\"{current_is_dir}\">\
+         <div class=\"{app_class}\">{topbar}\
          {gap_crumb}\
          <aside class=\"nav-panel\" id=\"nav-panel\" data-root=\"{root}\" aria-label=\"全站导航\" aria-hidden=\"true\"></aside>\
          <div class=\"nav-scrim\" id=\"nav-scrim\"></div>\
          <div class=\"{shell_class}\" id=\"shell\"><main class=\"main\">{body}</main>{toc_rail}</div></div></body></html>",
-        head = head,
-        source_lite_attr = if source_lite {
-            " data-source-lite=\"1\""
-        } else {
-            ""
-        },
-        page_class = page_class,
-        islands = islands,
-        root = root,
         current_path = escape_html(current_path),
-        current_is_dir = current_is_dir,
-        panel = icon("panel"),
-        home = icon("home"),
-        app_class = app_class,
-        gap_crumb = page
-            .gap_crumb
-            .as_deref()
-            .map(|crumbs| format!("<div class=\"gap-crumb\">{}</div>", crumbs))
-            .unwrap_or_default(),
-        topbar_title = page
-            .topbar_title
-            .as_deref()
-            .map(|title| format!(
-                "<div class=\"topbar-title\"><h1>{}</h1></div>",
-                escape_html(title)
-            ))
-            .unwrap_or_default(),
-        search = search,
-        shell_class = shell_class,
-        toc_rail = toc_rail,
-        instance_info = instance_info,
-        palette = icon("palette"),
-        palette_options = crate::theme::palette_options_html(),
         body = page.body
     );
     let mut extra_headers = Vec::new();

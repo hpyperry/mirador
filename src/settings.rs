@@ -430,8 +430,9 @@ pub fn explicit_flags(args: &[String]) -> HashSet<&'static str> {
     flags
 }
 
-/// Apply stored values only where the current invocation did not pass the flag.
-pub fn apply_stored(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&'static str>) {
+/// Apply stored service and preview values only where the current invocation
+/// did not pass the flag.
+fn apply_stored_service(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&'static str>) {
     if !explicit.contains("host")
         && let Some(host) = &stored.host
     {
@@ -485,6 +486,10 @@ pub fn apply_stored(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&
     {
         cli.export_max_depth = export_max_depth;
     }
+}
+
+/// Apply stored resource limits, TLS and runtime flags.
+fn apply_stored_limits(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&'static str>) {
     if !explicit.contains("archive_max_bytes")
         && let Some(value) = &stored.archive_max_bytes
     {
@@ -583,6 +588,11 @@ pub fn apply_stored(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&
     }
 }
 
+/// Apply stored values only where the current invocation did not pass the flag.
+pub fn apply_stored(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&'static str>) {
+    apply_stored_service(cli, stored, explicit);
+    apply_stored_limits(cli, stored, explicit);
+}
 #[cfg(test)]
 mod tests {
     use super::*;
