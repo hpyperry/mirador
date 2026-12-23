@@ -6,29 +6,39 @@ import { isFreshTarget, saveReturnTarget, takeReturnTarget, type ReturnTarget } 
  * actions the trailing ones move into the row's "more" popup.
  */
 const ROW_SLOTS = 2;
+/// 与 `.dir-row.is-return` 配合的短暂高亮时长。
+const RETURN_FLASH_MS = 2200;
 
-function findFileRow(name: string): HTMLElement | null {
+function rowName(row: HTMLElement): string {
+  return row.dataset.name ?? row.dataset.file ?? '';
+}
+
+function findRow(name: string): HTMLElement | null {
   return (
-    Array.from(document.querySelectorAll<HTMLElement>('.dir-row[data-file]')).find(
-      (node) => node.dataset.file === name,
+    Array.from(document.querySelectorAll<HTMLElement>('.dir-row')).find(
+      (node) => rowName(node) === name,
     ) ?? null
   );
 }
 
-function flashRow(row: HTMLElement): void {
+/// 短暂高亮来源行。`y` 存在时恢复原滚动位置（来源行当时就在视口内，不强行
+/// 改变滚动偏移）；没有 `y`（文件页面包屑）时保持原来的居中定位。
+function flashRow(row: HTMLElement, y?: number): void {
   requestAnimationFrame(() => {
-    row.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const card = document.querySelector<HTMLElement>('.content-card');
+    if (typeof y === 'number' && card) card.scrollTop = y;
+    else row.scrollIntoView({ block: 'center', inline: 'nearest' });
     row.classList.add('is-return');
-    window.setTimeout(() => row.classList.remove('is-return'), 2200);
+    window.setTimeout(() => row.classList.remove('is-return'), RETURN_FLASH_MS);
   });
 }
 
 function applyReturnTarget(target: ReturnTarget | null): void {
   if (!target || target.dir !== window.location.pathname || !isFreshTarget(target)) return;
   if (target.file) {
-    const row = findFileRow(target.file);
+    const row = findRow(target.file);
     if (row) {
-      flashRow(row);
+      flashRow(row, typeof target.y === 'number' ? target.y : undefined);
       return;
     }
   }
@@ -42,10 +52,33 @@ function applyReturnTarget(target: ReturnTarget | null): void {
   }
 }
 
-function saveDirectoryPosition(): void {
+/// 点击目录行里会导航的链接（文件、目录、压缩包或包内条目）时记录来源目录、
+/// 行名和滚动位置；返回该目录时恢复滚动并高亮原行。记录以 pathname 为键，
+/// 真实目录与压缩包虚拟目录互不覆盖；下载与媒体预览不离开当前目录，不记录。
+function rememberRowPosition(event: MouseEvent): void {
+  if (event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const target = event.target as Element | null;
+  const anchor = target?.closest<HTMLAnchorElement>('a[href]');
+  const row = anchor?.closest<HTMLElement>('.dir-row');
+  if (!anchor || !row || row.dataset.media) return;
+  if (anchor.hasAttribute('data-zip')) return;
+  const name = rowName(row);
+  if (!name) return;
+  let url: URL;
+  try {
+    url = new URL(anchor.getAttribute('href') ?? '', window.location.href);
+  } catch {
+    return;
+  }
+  if (url.origin !== window.location.origin) return;
+  if (url.searchParams.has('download')) return;
   const card = document.querySelector<HTMLElement>('.content-card');
-  if (!card) return;
-  saveReturnTarget({ dir: window.location.pathname, y: Math.round(card.scrollTop) });
+  saveReturnTarget({
+    dir: window.location.pathname,
+    file: name,
+    y: Math.round(card?.scrollTop ?? 0),
+  });
 }
 
 /// The filename is the only link in a directory row. Tapping the icon,
@@ -198,13 +231,11 @@ function mountDirSort(): void {
 export function mountDirRows(): void {
   mountDirSort();
   mountRowNavigation();
-  applyReturnTarget(takeReturnTarget());
-  for (const link of document.querySelectorAll<HTMLAnchorElement>('.dir-row[data-file] a[href]')) {
-    link.addEventListener('click', saveDirectoryPosition);
-  }
+  applyReturnTarget(takeReturnTarget(window.location.pathname));
+  document.addEventListener('click', rememberRowPosition);
   window.addEventListener('pageshow', (event) => {
     if (!event.persisted) return;
-    applyReturnTarget(takeReturnTarget());
+    applyReturnTarget(takeReturnTarget(window.location.pathname));
   });
   const states: RowState[] = [];
   for (const row of document.querySelectorAll<HTMLElement>('.dir-row')) {

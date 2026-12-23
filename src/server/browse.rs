@@ -557,7 +557,7 @@ fn dir_row_html(rel: &str, name: &str, metadata: &std::fs::Metadata, can_zip: bo
         String::new()
     };
     format!(
-        "<div class=\"dir-row\" data-kind=\"dir\" data-mtime=\"{mtime_secs}\">\
+        "<div class=\"dir-row\" data-kind=\"dir\" data-name=\"{name}\" data-mtime=\"{mtime_secs}\">\
          <span class=\"file-icon folder\">{icon}</span>\
          <a class=\"nm\" href=\"{href}\" title=\"{name}\">{name}</a>\
          <span class=\"meta-size\">—</span>\
