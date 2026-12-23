@@ -1129,7 +1129,7 @@ body[data-page="source"] .source { min-height: 100%; }
 .trust-actions { display: flex; justify-content: center; gap: 10px; margin-top: 18px; }
 .empty-state { padding: 48px 20px; text-align: center; color: var(--muted); font-size: 14px; }
 .empty-state h1 { color: var(--fg); margin: 0 0 8px; font-size: 24px; }
-.empty-state:not([data-empty-kind]) .icon { width: 30px; height: 30px; margin-bottom: 8px; opacity: .6; }
+.empty-state:not([data-empty-kind]) > .icon { width: 30px; height: 30px; margin-bottom: 8px; opacity: .6; }
 .empty-state:not([data-empty-kind]) .action { margin-top: 10px; }
 
 /* image zoom and back to top (unchanged behaviour) */
@@ -2518,7 +2518,7 @@ body[data-page="other"] .content-card { box-shadow: none; }
   color: var(--md-sys-color-on-surface);
   font-family: var(--md-ref-typeface-code); font-size: 13px;
 }
-.empty-state:not([data-empty-kind]) .icon.material-symbols-rounded { width: 48px; height: 48px; font-size: 48px; margin-bottom: 12px; color: var(--md-sys-color-outline); opacity: 1; }
+.empty-state:not([data-empty-kind]) > .icon.material-symbols-rounded { width: 48px; height: 48px; font-size: 48px; margin-bottom: 12px; color: var(--md-sys-color-outline); opacity: 1; }
 .trust-actions { gap: 12px; margin-top: 20px; }
 
 /* 页面头 / 搜索 */
