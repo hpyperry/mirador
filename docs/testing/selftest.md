@@ -10,11 +10,11 @@
 | 项 | 值 |
 |---|---|
 | 日期 | 2026-12-23 |
-| 分支 / commit | `docs/4.2.0-qa-report`（集成 base `5973d62`；含 #215–#225 全部实现与 4.2.0 原型文档；版本号待 release #229 收口） |
+| 分支 / commit | `release/4.2.0`（基于集成 `5007053` + QA 报告；4.2.0 版本与文档收口） |
 | 平台 | macOS 27.2.1 arm64 |
 | Rust / Node | rustc 1.96.0 (ac68faa20 2026-05-25) / Node v22.22.3 |
 | 浏览器 | Chrome for Testing 159.0.8154.112（headless） |
-| 被测二进制 | `/tmp/mirador-420-integration/target/release/mirador`（`mirador 4.1.0`，版本号待 release #229 收口；已含全部 4.2.0 实现；由集成 base 全量构建） |
+| 被测二进制 | `target/release/mirador`（`mirador 4.2.0`，含 #215–#225 全部实现） |
 
 ## 命令与结果
 
@@ -27,11 +27,11 @@ bash tests/run-all.sh
 - 模块 feature 测试：16 个模块，**PASS=2630 FAIL=0**（86.1s）：`archives` 596、`baseline` 3、`directory` 83、
   `encoding` 9、`export` 156、`html` 107、`layout` 298、`limits` 52、`markdown` 20、`media` 25、
   `navigation` 15、`plugins` 137、`search` 77、`security` 21、`settings` 628、`source` 403。
-- 文档链接（**745 checked**）、CSS 基线（3 stylesheets，Chromium 111+）、JS 基线（target chrome111 / API baseline 111+）、
+- 文档链接（**857 checked**）、CSS 基线（3 stylesheets，Chromium 111+）、JS 基线（target chrome111 / API baseline 111+）、
   typecheck、fmt、clippy、代码规模门禁（生产文件 92 个 / 测试文件 41 个 / 生产函数 1659 个；超限文件 11 项、
-  超限函数 24 项，与基线一致）、TTY Trust 10 项、源码页性能 4 项预算（100 KB 142ms、1 MB 83ms、10 MB 160ms、
-  1 MB Rust 108ms；预算 1500/1500/3000/1500ms）、artifact 冒烟 7 项全部通过。
-- 全量命令输出：`ALL LOCAL CHECKS PASSED`（exit 0）；日志 `/tmp/420-runall-3.log`，摘要
+  超限函数 24 项，与基线一致）、TTY Trust 10 项、源码页性能 4 项预算（100 KB 159ms、1 MB 97ms、10 MB 182ms、
+  1 MB Rust 100ms；预算 1500/1500/3000/1500ms）、artifact 冒烟 7 项全部通过。
+- 全量命令输出：`ALL LOCAL CHECKS PASSED`（exit 0）；日志 `/tmp/420-runall-release.log`，摘要
   [`docs/testing/evidence/2026-12-23/qa-feedback/full-run-summary.txt`](evidence/2026-12-23/qa-feedback/full-run-summary.txt)。
 - 全量后集成 QA：`docs/testing/evidence/2026-12-23/qa-feedback/capture.mjs` 用集成二进制 + 真实 headless Chrome
   重跑加密 ZIP/7z、Trust 软链与非 Trust 跳过、xhtml/xht、错误页返回与压缩包回位、表头 hover 对称、
