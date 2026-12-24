@@ -139,7 +139,7 @@ async fn settings_link_reopens_until_replaced_and_lock_clears_session() {
     assert!(html.contains("settings-standalone-card"), "{html}");
     assert!(html.contains("<h1>设置</h1>"), "{html}");
     assert!(html.contains("name=\"csrf\""), "{html}");
-    assert!(html.contains("settings.toml"), "{html}");
+    assert!(html.contains("id=\"settings-profile-name\""), "{html}");
     assert!(html.contains("data-session-ms=\""), "{html}");
     assert!(html.contains("data-islands=\"settings\""), "{html}");
     assert!(!html.contains("class=\"topbar\""), "{html}");

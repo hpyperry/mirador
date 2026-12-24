@@ -1,50 +1,8 @@
 import { FIXTURES, startServer, launchBrowser, fetchText, openSettingsSession, installLoadingRecorder, readLoadingEvents, setNetworkLatency, sleep } from './harness.mjs';
 import { settingsField, settingsFormValues, postSettings, readSettingsPage } from './settings-helpers.mjs';
 import { join } from 'node:path';
-import http from 'node:http';
 import { spawnSync } from 'node:child_process';
-
-// #215: post a password to the internal unlock endpoint (never in the URL).
-async function unlockArchive(base, target, password, cookie) {
-  const headers = {
-    'content-type': 'application/x-www-form-urlencoded',
-    accept: 'application/json',
-  };
-  if (cookie) headers.cookie = cookie;
-  const res = await fetch(`${base}/_archive?__mirador=archive`, {
-    method: 'POST',
-    headers,
-    body: new URLSearchParams({ path: target, query: '', password }),
-  });
-  const text = await res.text();
-  let json = null;
-  try { json = JSON.parse(text); } catch { /* non-JSON error page */ }
-  const setCookie = res.headers.get('set-cookie') || '';
-  return {
-    status: res.status,
-    json,
-    text,
-    res,
-    setCookie,
-    cookie: setCookie ? setCookie.split(';')[0] : cookie || '',
-  };
-}
-
-// WHATWG URL normalizes literal `..` segments before fetch sends them, so use
-// a raw HTTP request to exercise the server's own archive path validation.
-function rawPathStatus(server, path) {
-  return new Promise((resolve, reject) => {
-    const req = http.request(
-      { host: '127.0.0.1', port: server.port, path, method: 'GET' },
-      (res) => {
-        res.resume();
-        res.on('end', () => resolve(res.statusCode));
-      },
-    );
-    req.on('error', reject);
-    req.end();
-  });
-}
+import { unlockArchive, rawPathStatus } from './archives-helpers.mjs';
 
 export default async function run(check) {
   const server = await startServer({ root: join(FIXTURES, 'archives/root') });
@@ -325,16 +283,19 @@ export default async function run(check) {
     // errors, never as a wrong password or a password prompt.
     const multiDisk = await fetchText(`${server.url}/encrypted-multidisk.zip/`);
     check.eq('multi-disk zip is rejected as an archive error', multiDisk.status, 400);
-    check.includes('multi-disk error names the limitation', multiDisk.text, 'Multi-disk ZIP files are not supported');
+    check.includes('multi-disk error names the limitation', multiDisk.text, '暂不支持分卷压缩包');
+    check.includes('multi-disk error tells the reader what to do', multiDisk.text, '合并为一个完整压缩包');
+    check.excludes('multi-disk error hides raw decoder text', multiDisk.text, 'Multi-disk ZIP files are not supported');
     check.excludes('multi-disk error is not reported as wrong password', multiDisk.text, '密码不正确');
     check.excludes('multi-disk error shows no password prompt', multiDisk.text, 'archive-unlock-dialog');
     const multiUnlock = await unlockArchive(server.url, 'encrypted-multidisk.zip/', 'aes-pass');
     check.eq('multi-disk unlock reports a format error', multiUnlock.status, 400);
     check.eq('multi-disk unlock uses the error envelope', multiUnlock.json?.status, 'error');
-    check.includes('multi-disk unlock message names the limitation', multiUnlock.json?.message || '', 'Multi-disk');
+    check.includes('multi-disk unlock message names the limitation', multiUnlock.json?.message || '', '多个分卷组成');
     const corruptEnc = await fetchText(`${server.url}/encrypted-corrupt.zip/`);
     check.eq('corrupt encrypted zip is rejected', corruptEnc.status, 400);
-    check.includes('corrupt encrypted zip reports a ZIP format error', corruptEnc.text, 'ZIP 格式错误');
+    check.includes('corrupt encrypted zip reports a classified corrupt error', corruptEnc.text, '压缩包已损坏或不完整');
+    check.excludes('corrupt encrypted zip hides raw decoder text', corruptEnc.text, 'ZIP 格式错误');
     check.excludes('corrupt encrypted zip is not reported as wrong password', corruptEnc.text, '密码不正确');
     check.excludes('corrupt encrypted zip leaks no content', corruptEnc.text, 'AES ZIP 秘密');
 
@@ -358,7 +319,8 @@ export default async function run(check) {
     const unlockGet = await fetch(`${server.url}/_archive?__mirador=archive`);
     check.eq('unlock endpoint only accepts POST', unlockGet.status, 405);
     const highDict = await fetchText(`${server.url}/high-dict.tar.xz/`);
-    check.includes('high-dict xz rejected', highDict.text, '无法预览');
+    check.includes('high-dict xz rejected', highDict.text, '压缩包超出资源限制');
+    check.excludes('high-dict xz hides raw memory error', highDict.text, 'mem_limit');
     // #208: nested archives are enterable virtual directories. The bare URL
     // redirects into the nested root just like the outer container does.
     const nestedRedirect = await fetch(`${server.url}/sample.zip/inner.zip`, { redirect: 'manual' });
@@ -387,7 +349,7 @@ export default async function run(check) {
     check.includes('nested layer downloads inner archive', richInner.text, 'href="/nested.zip/inner.zip?download=1"');
     check.excludes('nested layer leaves loading overlay to shared module', richInner.text, 'id="zip-overlay"');
     check.includes('nested layer shows depth limit notice', richInner.text, 'archive-depth-notice');
-    check.includes('nested layer notice names configured depth', richInner.text, '最深嵌套层（2 层）');
+    check.includes('nested layer notice names configured depth', richInner.text, '已达到压缩包最大嵌套层数（2 层）');
     const richInnerMd = await fetchText(`${server.url}/nested.zip/inner.zip/note.md`);
     check.eq('nested markdown status', richInnerMd.status, 200);
     check.includes('nested markdown rendered', richInnerMd.text, '<article');
@@ -475,7 +437,8 @@ export default async function run(check) {
     }
     const nestedBudget = await fetchText(`${server.url}/nested-budget.zip/big.tar/`);
     check.eq('nested layer keeps single-entry budget', nestedBudget.status, 413);
-    check.includes('nested budget error explains limit', nestedBudget.text, '压缩包无法预览：压缩包单个条目超过 100 MB 上限');
+    check.includes('nested budget error explains limit', nestedBudget.text, '压缩包超出资源限制');
+    check.includes('nested budget error keeps the concrete size', nestedBudget.text, '压缩包单个条目超过 100 MB 上限');
     check.includes('413 error page offers 返回上一页', nestedBudget.text, 'data-history-back');
     check.includes('413 error page keeps the 返回首页 entry', nestedBudget.text, '返回首页');
     const nestedEvil = await fetchText(`${server.url}/evil-nested.zip/inner-evil.zip/`);
@@ -486,8 +449,8 @@ export default async function run(check) {
     // and the notice spells out the Trust security cost.
     const nestedLinks = await fetchText(`${server.url}/nested-links.zip/inner-links.zip/`);
     check.eq('trusted nested links archive still previews', nestedLinks.status, 200);
-    check.includes('trusted nested links notice aggregates followed symlinks', nestedLinks.text, 'Trust 模式已解压 2 个链接条目（软链接 2）');
-    check.includes('trusted nested links skip notice counts only special', nestedLinks.text, '已跳过 1 个无法处理的链接或设备条目（设备/FIFO 1）');
+    check.includes('trusted nested links notice aggregates followed symlinks', nestedLinks.text, '已在信任模式下处理 2 个链接文件：2 个链接可能指向压缩包以外的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted nested links skip notice counts only special', nestedLinks.text, '已跳过 1 个无法处理的文件（特殊文件 1）；其余内容可正常预览。');
     const nestedOuterLink = await fetchText(`${server.url}/nested-links.zip/outer-link`);
     check.eq('trusted nested outer symlink followed', nestedOuterLink.status, 200);
     check.includes('trusted nested outer symlink reads host target', nestedOuterLink.text, 'root:');
@@ -503,9 +466,9 @@ export default async function run(check) {
     // and only report devices/FIFOs as skipped.
     const trustedTar = await fetchText(`${server.url}/links.tar.gz/`);
     check.eq('trusted tar links archive previews', trustedTar.status, 200);
-    check.includes('trusted tar follows symlink and hardlink notice', trustedTar.text, 'Trust 模式已解压 2 个链接条目（软链接 1、硬链接 1）');
-    check.includes('trusted tar notice explains host-path cost', trustedTar.text, '可指向压缩包外的宿主路径');
-    check.includes('trusted tar skip notice counts devices only', trustedTar.text, '已跳过 3 个无法处理的链接或设备条目（设备/FIFO 3）');
+    check.includes('trusted tar follows symlink and hardlink notice', trustedTar.text, '已在信任模式下处理 2 个链接文件：1 个链接可能指向压缩包以外的文件；1 个链接只指向压缩包内已有的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted tar notice explains host-path cost', trustedTar.text, '1 个链接可能指向压缩包以外的文件');
+    check.includes('trusted tar skip notice counts devices only', trustedTar.text, '已跳过 3 个无法处理的文件（特殊文件 3）；其余内容可正常预览。');
     check.includes('trusted tar lists symlink row', trustedTar.text, 'href="/links.tar.gz/link-sym"');
     check.includes('trusted tar lists hardlink row', trustedTar.text, 'href="/links.tar.gz/link-hard"');
     const trustedTarSym = await fetchText(`${server.url}/links.tar.gz/link-sym`);
@@ -519,14 +482,14 @@ export default async function run(check) {
       check.eq(`trusted tar still skips ${skipped}`, res.status, 404);
     }
     const trustedZip = await fetchText(`${server.url}/links.zip/`);
-    check.includes('trusted zip counts followed symlink', trustedZip.text, 'Trust 模式已解压 1 个链接条目（软链接 1）');
-    check.includes('trusted zip skip notice counts devices only', trustedZip.text, '已跳过 3 个无法处理的链接或设备条目（设备/FIFO 3）');
+    check.includes('trusted zip counts followed symlink', trustedZip.text, '已在信任模式下处理 1 个链接文件：1 个链接可能指向压缩包以外的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted zip skip notice counts devices only', trustedZip.text, '已跳过 3 个无法处理的文件（特殊文件 3）；其余内容可正常预览。');
     const trustedZipSym = await fetchText(`${server.url}/links.zip/link-sym`);
     check.eq('trusted zip symlink followed', trustedZipSym.status, 200);
     check.includes('trusted zip symlink reads host target', trustedZipSym.text, 'root:');
     const trustedSeven = await fetchText(`${server.url}/links.7z/`);
-    check.includes('trusted 7z counts followed symlink', trustedSeven.text, 'Trust 模式已解压 1 个链接条目（软链接 1）');
-    check.includes('trusted 7z skip notice counts FIFO only', trustedSeven.text, '已跳过 1 个无法处理的链接或设备条目（设备/FIFO 1）');
+    check.includes('trusted 7z counts followed symlink', trustedSeven.text, '已在信任模式下处理 1 个链接文件：1 个链接可能指向压缩包以外的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted 7z skip notice counts FIFO only', trustedSeven.text, '已跳过 1 个无法处理的文件（特殊文件 1）；其余内容可正常预览。');
     const trustedSevenLeak = await fetchText(`${server.url}/links.7z/leak`);
     check.eq('trusted 7z symlink followed', trustedSevenLeak.status, 200);
     check.includes('trusted 7z symlink reads host target', trustedSevenLeak.text, 'root:');
@@ -535,8 +498,8 @@ export default async function run(check) {
     // symlinks, in-archive hard links, missing hardlinks and special entries.
     const trustedLinksTar = await fetchText(`${server.url}/trusted-links.tar.gz/`);
     check.eq('trusted-links tar previews', trustedLinksTar.status, 200);
-    check.includes('trusted-links tar followed counts', trustedLinksTar.text, 'Trust 模式已解压 5 个链接条目（软链接 4、硬链接 1）');
-    check.includes('trusted-links tar skipped counts', trustedLinksTar.text, '已跳过 4 个无法处理的链接或设备条目（硬链接 1、设备/FIFO 3）');
+    check.includes('trusted-links tar followed counts', trustedLinksTar.text, '已在信任模式下处理 5 个链接文件：4 个链接可能指向压缩包以外的文件；1 个链接只指向压缩包内已有的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted-links tar skipped counts', trustedLinksTar.text, '已跳过 4 个无法处理的文件（链接文件 1、特殊文件 3）；其余内容可正常预览。');
     check.includes('trusted-links tar lists alias symlink', trustedLinksTar.text, 'href="/trusted-links.tar.gz/alias.md"');
     check.includes('trusted-links tar lists hardlink', trustedLinksTar.text, 'href="/trusted-links.tar.gz/hard-copy.md"');
     const trustedLinksTarDocs = await fetchText(`${server.url}/trusted-links.tar.gz/docs/`);
@@ -566,8 +529,8 @@ export default async function run(check) {
     }
     const trustedLinksZip = await fetchText(`${server.url}/trusted-links.zip/`);
     check.eq('trusted-links zip previews', trustedLinksZip.status, 200);
-    check.includes('trusted-links zip followed counts', trustedLinksZip.text, 'Trust 模式已解压 3 个链接条目（软链接 3）');
-    check.includes('trusted-links zip skipped counts', trustedLinksZip.text, '已跳过 4 个无法处理的链接或设备条目（设备/FIFO 4）');
+    check.includes('trusted-links zip followed counts', trustedLinksZip.text, '已在信任模式下处理 3 个链接文件：3 个链接可能指向压缩包以外的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted-links zip skipped counts', trustedLinksZip.text, '已跳过 4 个无法处理的文件（特殊文件 4）；其余内容可正常预览。');
     const zipAlias = await fetchText(`${server.url}/trusted-links.zip/alias.md`);
     check.eq('trusted zip relative symlink status', zipAlias.status, 200);
     check.includes('trusted zip relative symlink content', zipAlias.text, 'Safe entry');
@@ -583,8 +546,8 @@ export default async function run(check) {
     }
     const trustedLinksSeven = await fetchText(`${server.url}/trusted-links.7z/`);
     check.eq('trusted-links 7z previews', trustedLinksSeven.status, 200);
-    check.includes('trusted-links 7z followed counts', trustedLinksSeven.text, 'Trust 模式已解压 3 个链接条目（软链接 3）');
-    check.includes('trusted-links 7z skipped counts', trustedLinksSeven.text, '已跳过 1 个无法处理的链接或设备条目（设备/FIFO 1）');
+    check.includes('trusted-links 7z followed counts', trustedLinksSeven.text, '已在信任模式下处理 3 个链接文件：3 个链接可能指向压缩包以外的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted-links 7z skipped counts', trustedLinksSeven.text, '已跳过 1 个无法处理的文件（特殊文件 1）；其余内容可正常预览。');
     const sevenAlias = await fetchText(`${server.url}/trusted-links.7z/alias.md`);
     check.eq('trusted 7z relative symlink status', sevenAlias.status, 200);
     check.includes('trusted 7z relative symlink content', sevenAlias.text, 'Safe entry');
@@ -599,6 +562,7 @@ export default async function run(check) {
 
     const cleanArchive = await fetchText(`${server.url}/sample.zip/`);
     check.excludes('clean archive has no skipped-entry notice', cleanArchive.text, 'archive-notice');
+    check.excludes('clean archive renders no notice marker', cleanArchive.text, 'archive-notices');
 
     // #202: virtual archive folders expose the same prepare/token folder zip
     // flow as real directories.
@@ -702,7 +666,48 @@ export default async function run(check) {
       trustedLinkRows.alias && trustedLinkRows.hard,
       true,
     );
-    check.includes('browser trusted archive shows host-path notice', trustedLinkRows.notice, '宿主路径');
+    check.includes('browser trusted archive shows the outside-package link notice', trustedLinkRows.notice, '压缩包以外的文件');
+    const noticeShape = await page.evaluate(`(() => {
+      const details = document.querySelector('.archive-notices');
+      const trigger = details?.querySelector('.archive-notices-trigger');
+      const panel = details?.querySelector('.archive-notices-panel');
+      const head = document.querySelector('.island-head');
+      const list = document.querySelector('.dir-list');
+      if (!details || !trigger || !panel || !head || !list) return null;
+      const t = trigger.getBoundingClientRect();
+      const h = head.getBoundingClientRect();
+      return {
+        titles: Array.from(panel.querySelectorAll('.archive-notice-title')).map((el) => el.textContent),
+        itemCount: panel.querySelectorAll('.archive-notice').length,
+        count: details.querySelector('.archive-notices-count')?.textContent || '',
+        absolute: getComputedStyle(details).position === 'absolute',
+        inHead: details.parentElement === head,
+        topRight: t.right <= h.right && t.top >= h.top && t.bottom <= h.bottom && t.left >= h.left + h.width / 2,
+        panelHidden: getComputedStyle(panel).visibility === 'hidden',
+        belowHead: list.getBoundingClientRect().top >= h.bottom - 1,
+        noOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+      };
+    })()`);
+    check.eq('archive notices merge into one top-right marker', [noticeShape?.absolute, noticeShape?.inHead, noticeShape?.topRight, noticeShape?.noOverflow], [true, true, true, true]);
+    check.eq('archive notice bubble lists both notice kinds', noticeShape?.titles, ['已跳过部分条目', '链接文件已按信任模式处理']);
+    check.eq('archive notice marker count matches the merged items', [noticeShape?.itemCount, noticeShape?.count], [2, '2']);
+    check.eq('archive notice bubble starts closed', noticeShape?.panelHidden, true);
+    check.eq('archive notice marker does not push the directory header', noticeShape?.belowHead, true);
+    const noticePoint = await page.evaluate(`(() => {
+      const rect = document.querySelector('.archive-notices-trigger').getBoundingClientRect();
+      return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+    })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: noticePoint.x, y: noticePoint.y });
+    await sleep(200);
+    check.eq('archive notice bubble opens on hover', await page.evaluate(`(() => { const panel = document.querySelector('.archive-notices-panel'); const style = getComputedStyle(panel); return style.visibility === 'visible' && parseFloat(style.opacity) === 1; })()`), true);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+    await sleep(220);
+    check.eq('archive notice bubble closes after hover leaves', await page.evaluate(`getComputedStyle(document.querySelector('.archive-notices-panel')).visibility === 'hidden'`), true);
+    await page.evaluate(`document.querySelector('.archive-notices-trigger').focus()`);
+    await sleep(150);
+    check.eq('archive notice bubble opens on keyboard focus', await page.evaluate(`getComputedStyle(document.querySelector('.archive-notices-panel')).visibility === 'visible'`), true);
+    await page.evaluate(`document.querySelector('.archive-notices-trigger').blur(); document.querySelector('.archive-notices-trigger').click()`);
+    check.eq('archive notice bubble opens on touch-style click', await page.evaluate(`document.querySelector('.archive-notices').open === true && getComputedStyle(document.querySelector('.archive-notices-panel')).visibility === 'visible'`), true);
     await page.goto(`${server.url}/trusted-links.tar.gz/docs/`);
     check.eq(
       'browser trusted archive exposes directory symlink row',
@@ -879,7 +884,7 @@ export default async function run(check) {
       const g = glyph.getBoundingClientRect();
       return el.dataset.emptyState === 'deep' && el.dataset.emptyKind === 'empty' &&
         el.querySelector('h1')?.textContent === '此目录为空' &&
-        el.querySelector('.empty-desc')?.textContent === '该目录中暂无文件或子目录。' &&
+        el.querySelector('.empty-desc')?.textContent === '暂无文件或子目录。' &&
         glyph.dataset.icon === 'folder' &&
         Math.abs((c.left + c.width / 2) - (g.left + g.width / 2)) <= 0.5 &&
         Math.abs((c.top + c.height / 2) - (g.top + g.height / 2)) <= 0.5 &&
@@ -1097,17 +1102,17 @@ export default async function run(check) {
       for (const [name, notice, skippedPaths] of [
         [
           'links.tar.gz',
-          '已跳过 5 个不支持的链接或设备条目（软链接 1、硬链接 1、设备/FIFO 3）',
+          '已跳过 5 个无法处理的文件（链接文件 2、特殊文件 3）；其余内容可正常预览。',
           ['link-sym', 'link-hard', 'pipe', 'dev-null', 'block-dev'],
         ],
         [
           'links.zip',
-          '已跳过 4 个不支持的链接或设备条目（软链接 1、设备/FIFO 3）',
+          '已跳过 4 个无法处理的文件（链接文件 1、特殊文件 3）；其余内容可正常预览。',
           ['link-sym', 'pipe', 'dev-null', 'block-dev'],
         ],
         [
           'links.7z',
-          '已跳过 2 个不支持的链接或设备条目（软链接 1、设备/FIFO 1）',
+          '已跳过 2 个无法处理的文件（链接文件 1、特殊文件 1）；其余内容可正常预览。',
           ['leak', 'pipe'],
         ],
       ]) {
@@ -1115,7 +1120,7 @@ export default async function run(check) {
         check.eq(`untrusted ${name} with links/devices still previews`, rootPage.status, 200);
         check.includes(`untrusted ${name} shows skipped-entry notice`, rootPage.text, notice);
         check.includes(`untrusted ${name} notice uses archive-notice`, rootPage.text, 'class="archive-notice"');
-        check.excludes(`untrusted ${name} has no Trust link hint`, rootPage.text, 'Trust 模式');
+        check.excludes(`untrusted ${name} has no trust link notice`, rootPage.text, '链接文件已按信任模式处理');
         check.includes(
           `untrusted ${name} keeps normal directory row`,
           rootPage.text,
@@ -1135,31 +1140,31 @@ export default async function run(check) {
       check.includes(
         'untrusted archive nested directory repeats skipped-entry notice',
         nestedNotice.text,
-        '已跳过 5 个不支持的链接或设备条目',
+        '已跳过 5 个无法处理的文件',
       );
       const untrustedNestedLinks = await fetchText(`${untrusted.url}/nested-links.zip/inner-links.zip/`);
       check.eq('untrusted nested links archive still previews', untrustedNestedLinks.status, 200);
-      check.includes('untrusted nested links notice aggregates layers', untrustedNestedLinks.text, '已跳过 3 个不支持的链接或设备条目（软链接 2、设备/FIFO 1）');
+      check.includes('untrusted nested links notice aggregates layers', untrustedNestedLinks.text, '已跳过 3 个无法处理的文件（链接文件 2、特殊文件 1）；其余内容可正常预览。');
       for (const skipped of ['/nested-links.zip/outer-link', '/nested-links.zip/inner-links.zip/leak', '/nested-links.zip/inner-links.zip/pipe']) {
         const res = await fetchText(`${untrusted.url}${skipped}`);
         check.eq(`untrusted nested skipped entry not extracted ${skipped}`, res.status, 404);
       }
       const untrustedLinksTar = await fetchText(`${untrusted.url}/trusted-links.tar.gz/`);
       check.eq('untrusted trusted-links tar previews', untrustedLinksTar.status, 200);
-      check.includes('untrusted trusted-links tar keeps all links skipped', untrustedLinksTar.text, '已跳过 9 个不支持的链接或设备条目（软链接 4、硬链接 2、设备/FIFO 3）');
-      check.excludes('untrusted trusted-links tar has no Trust link hint', untrustedLinksTar.text, 'Trust 模式');
+      check.includes('untrusted trusted-links tar keeps all links skipped', untrustedLinksTar.text, '已跳过 9 个无法处理的文件（链接文件 6、特殊文件 3）；其余内容可正常预览。');
+      check.excludes('untrusted trusted-links tar has no trust link notice', untrustedLinksTar.text, '链接文件已按信任模式处理');
       for (const absent of ['alias.md', 'docs/rel.md', 'docs/sub-link', 'hard-copy.md', 'host-link']) {
         const res = await fetchText(`${untrusted.url}/trusted-links.tar.gz/${absent}`);
         check.eq(`untrusted trusted-links tar ${absent} not extracted`, res.status, 404);
       }
       const untrustedLinksZip = await fetchText(`${untrusted.url}/trusted-links.zip/`);
-      check.includes('untrusted trusted-links zip keeps all links skipped', untrustedLinksZip.text, '已跳过 7 个不支持的链接或设备条目（软链接 3、设备/FIFO 4）');
+      check.includes('untrusted trusted-links zip keeps all links skipped', untrustedLinksZip.text, '已跳过 7 个无法处理的文件（链接文件 3、特殊文件 4）；其余内容可正常预览。');
       for (const absent of ['alias.md', 'docs/sub-link', 'host-link', 'socket']) {
         const res = await fetchText(`${untrusted.url}/trusted-links.zip/${absent}`);
         check.eq(`untrusted trusted-links zip ${absent} not extracted`, res.status, 404);
       }
       const untrustedLinksSeven = await fetchText(`${untrusted.url}/trusted-links.7z/`);
-      check.includes('untrusted trusted-links 7z keeps all links skipped', untrustedLinksSeven.text, '已跳过 4 个不支持的链接或设备条目（软链接 3、设备/FIFO 1）');
+      check.includes('untrusted trusted-links 7z keeps all links skipped', untrustedLinksSeven.text, '已跳过 4 个无法处理的文件（链接文件 3、特殊文件 1）；其余内容可正常预览。');
       for (const absent of ['alias.md', 'docs/sub-link', 'host-link', 'pipe']) {
         const res = await fetchText(`${untrusted.url}/trusted-links.7z/${absent}`);
         check.eq(`untrusted trusted-links 7z ${absent} not extracted`, res.status, 404);
@@ -1256,13 +1261,13 @@ export default async function run(check) {
           const innerEntry = await fetchText(`${deeper.url}/nested.zip/inner.zip/note.md`);
           check.eq('archive-max-depth 1 blocks nested entry', innerEntry.status, 404);
           const outer = await fetchText(`${deeper.url}/nested.zip/`);
-          check.includes('archive-max-depth 1 explains limit on outer root', outer.text, '最深嵌套层（1 层）');
+          check.includes('archive-max-depth 1 explains limit on outer root', outer.text, '已达到压缩包最大嵌套层数（1 层）');
         }
         if (depth === 3) {
           const deepRoot = await fetchText(`${deeper.url}/nested.zip/inner.zip/deep.zip/`);
           check.eq('archive-max-depth 3 enters third layer', deepRoot.status, 200);
           check.includes('archive-max-depth 3 lists deep entries', deepRoot.text, 'deeper.zip');
-          check.includes('archive-max-depth 3 explains boundary', deepRoot.text, '最深嵌套层（3 层）');
+          check.includes('archive-max-depth 3 explains boundary', deepRoot.text, '已达到压缩包最大嵌套层数（3 层）');
           const deepMd = await fetchText(`${deeper.url}/nested.zip/inner.zip/deep.zip/deep.md`);
           check.eq('archive-max-depth 3 renders deep markdown', deepMd.status, 200);
           check.includes('archive-max-depth 3 deep content', deepMd.text, 'Deep markdown');

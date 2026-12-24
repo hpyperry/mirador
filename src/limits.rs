@@ -140,19 +140,19 @@ impl Limits {
     pub fn validate(&self) -> Result<(), String> {
         let archive = &self.archive;
         if archive.max_bytes == 0 {
-            return Err("压缩包最大体积上限必须大于 0（0 不表示不限制）".to_string());
+            return Err("压缩包最大体积上限必须大于 0".to_string());
         }
         if archive.max_extracted_bytes == 0 {
-            return Err("压缩包解压后总量上限必须大于 0（0 不表示不限制）".to_string());
+            return Err("压缩包解压后总量上限必须大于 0".to_string());
         }
         if archive.max_entries == 0 {
-            return Err("压缩包最多条目数必须大于 0（0 不表示不限制）".to_string());
+            return Err("压缩包最多条目数必须大于 0".to_string());
         }
         if archive.max_entry_bytes == 0 {
-            return Err("压缩包单条目大小上限必须大于 0（0 不表示不限制）".to_string());
+            return Err("压缩包单条目大小上限必须大于 0".to_string());
         }
         if archive.cache_bytes == 0 {
-            return Err("压缩包解压缓存上限必须大于 0（0 不表示不限制）".to_string());
+            return Err("压缩包解压缓存上限必须大于 0".to_string());
         }
         let search = &self.search;
         check_range(
@@ -181,14 +181,14 @@ impl Limits {
             "搜索单文件最多条数",
         )?;
         if self.folder_zip.max_bytes == 0 {
-            return Err("文件夹打包临时 zip 上限必须大于 0（0 不表示不限制）".to_string());
+            return Err("文件夹打包临时 zip 上限必须大于 0".to_string());
         }
         let format = &self.format;
         if format.max_upload_bytes == 0 {
-            return Err("格式化器上传上限必须大于 0（0 不表示不限制）".to_string());
+            return Err("格式化器上传上限必须大于 0".to_string());
         }
         if format.max_output_bytes == 0 {
-            return Err("格式化输出上限必须大于 0（0 不表示不限制）".to_string());
+            return Err("格式化输出上限必须大于 0".to_string());
         }
         check_range(
             format.max_concurrency,
@@ -207,7 +207,7 @@ fn check_range<T: PartialOrd + std::fmt::Display>(
     label: &str,
 ) -> Result<(), String> {
     if value < min {
-        return Err(format!("{label}必须大于 0（0 不表示不限制）"));
+        return Err(format!("{label}必须大于 0"));
     }
     if value > max {
         return Err(format!("{label}不能超过 {max}"));
@@ -436,7 +436,7 @@ mod tests {
         for (label, limits) in cases {
             let error = limits.validate().expect_err(label);
             assert!(error.contains("必须大于 0"), "{label}: {error}");
-            assert!(error.contains("0 不表示不限制"), "{label}: {error}");
+            assert!(!error.contains("0 不表示不限制"), "{label}: {error}");
         }
         let output = Limits {
             format: FormatLimits {

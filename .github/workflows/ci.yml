@@ -51,7 +51,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04, windows-latest]
+        # macOS is intentionally omitted from PR CI: the hosted runner has no
+        # capacity for our 15-minute job and times out. Release builds still
+        # cover macOS. Re-enable when #238 is resolved.
+        os: [ubuntu-24.04, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

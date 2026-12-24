@@ -305,8 +305,9 @@ pub(super) fn island_head_html(
     meta: &[PageMeta],
     file_tools: bool,
     find_panel_enabled: bool,
+    notices: &str,
 ) -> Option<String> {
-    if actions.is_empty() && meta.is_empty() {
+    if actions.is_empty() && meta.is_empty() && notices.is_empty() {
         return None;
     }
     let actions_html = actions.iter().map(PageAction::render).collect::<String>();
@@ -349,9 +350,10 @@ pub(super) fn island_head_html(
          aria-label=\"文件信息\" data-tip=\"信息\" aria-expanded=\"false\">{info}\
          <span class=\"more-label\">信息</span></button>\
          <div class=\"more-panel meta-panel\" hidden><div class=\"meta-panel-body\"></div></div></div>\
-         {find_panel}</div>",
+         {notices}{find_panel}</div>",
         more = icon("more-horiz"),
-        info = icon("info")
+        info = icon("info"),
+        notices = notices
     ))
 }
 
@@ -420,7 +422,13 @@ impl PageHead {
         if !self.island_layout {
             return None;
         }
-        island_head_html(&self.actions, &self.meta, self.file_tools, self.find_panel)
+        island_head_html(
+            &self.actions,
+            &self.meta,
+            self.file_tools,
+            self.find_panel,
+            "",
+        )
     }
 
     pub(super) fn render_gap_crumb(&self) -> Option<String> {
@@ -643,8 +651,7 @@ fn instance_info_html(state: &AppState) -> String {
                  <div class=\"instance-pop\" id=\"instance-pop\" hidden role=\"dialog\" aria-label=\"实例信息\" \
                  data-instance-code=\"{code}\" data-instance-kind=\"{kind_key}\">\
                  <div class=\"instance-head\"><span class=\"instance-head-icon\">{info_icon}</span>\
-                 <div class=\"instance-heading\"><span class=\"instance-title\">实例信息</span>\
-                 <span class=\"instance-subtitle\">当前运行的 mirador 实例</span></div></div>\
+                 <div class=\"instance-heading\"><span class=\"instance-title\">实例信息</span></div></div>\
                  <div class=\"instance-rows\">\
                  <div class=\"instance-row\"><span class=\"instance-key\">类型</span>\
                  <span class=\"instance-value\"><span class=\"instance-pill{kind_class}\">{kind_label}</span></span></div>\
@@ -652,7 +659,6 @@ fn instance_info_html(state: &AppState) -> String {
                  <span class=\"instance-value instance-profile\">{profile}</span></div>\
                  <div class=\"instance-row\"><span class=\"instance-key\">运行码</span>\
                  <span class=\"instance-value\"><code class=\"instance-code\">{code}</code></span></div></div>\
-                 <p class=\"instance-hint\">在服务器执行 <code>mirador settings-link {code}</code> 生成设置页链接。</p>\
                  </div></div>",
                 info_icon = info_icon,
                 code = code,
@@ -699,11 +705,6 @@ fn appearance_pop_html(palette_options: &str) -> String {
          aria-label=\"外观：Material 3，跟随系统\" aria-expanded=\"false\" aria-controls=\"appearance-pop\" \
          data-tip=\"Material 3 · 跟随系统\">{palette}</button>\
          <div class=\"appearance-pop\" id=\"appearance-pop\" hidden>\
-         <div class=\"appearance-group\">\
-         <div class=\"appearance-label\" id=\"appearance-style-label\">风格</div>\
-         <div class=\"appearance-options\">\
-         <button class=\"appearance-opt\" type=\"button\" aria-checked=\"true\" disabled>\
-         <span class=\"icon material-symbols-rounded\" data-icon=\"palette\" aria-hidden=\"true\"></span>Material 3</button></div></div>\
          <div class=\"appearance-group\">\
          <div class=\"appearance-label\" id=\"appearance-palette-label\">色板</div>\
          <div class=\"appearance-options palette-options\" role=\"radiogroup\" aria-labelledby=\"appearance-palette-label\">\
@@ -855,17 +856,36 @@ pub(super) async fn error_page(
         status if status.is_server_error() => "服务异常",
         _ => "请求无法处理",
     };
+    error_page_titled(state, status, title, message, "", is_head).await
+}
+
+/// Error page variant with a caller-provided heading and an optional next-step
+/// paragraph (used by classified archive errors, #233).
+pub(super) async fn error_page_titled(
+    state: &AppState,
+    status: StatusCode,
+    title: &str,
+    message: &str,
+    advice: &str,
+    is_head: bool,
+) -> Response {
+    let advice_html = if advice.is_empty() {
+        String::new()
+    } else {
+        format!("<p class=\"error-advice\">{}</p>", escape_html(advice))
+    };
     let body = format!(
         "<div class=\"content-card\"><div class=\"empty-state\" data-error-page=\"1\">\
          <div class=\"trust-icon\">{error_icon}</div><h1>{title}</h1>\
-         <p>{message}</p><div class=\"page-actions\">\
+         <p>{message}</p>{advice_html}<div class=\"page-actions\">\
          <a class=\"action primary\" href=\"/\" data-history-back data-history-fallback=\"/\">{back_icon}<span>返回上一页</span></a>\
          <a class=\"action\" href=\"/\">{home_icon}<span>返回首页</span></a></div></div></div>",
         error_icon = icon("error"),
         back_icon = icon("arrow-left"),
         home_icon = icon("home"),
         title = escape_html(title),
-        message = escape_html(message)
+        message = escape_html(message),
+        advice_html = advice_html
     );
     html_page(
         state,

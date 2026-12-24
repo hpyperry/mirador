@@ -222,6 +222,7 @@ export default async function run(check) {
       await warnPage.evaluate(`document.getElementById('export-single').click()`);
       const dialogShown = await warnPage.waitFor(`document.querySelector('.export-confirm') !== null`, 10000);
       const message = await warnPage.evaluate(`document.querySelector('.export-confirm-message')?.textContent || ''`);
+      const subtitle = await warnPage.evaluate(`document.querySelector('.export-confirm-desc')?.textContent || ''`);
       const title = await warnPage.evaluate(`document.querySelector('.export-confirm-title')?.textContent || ''`);
       const detailsText = await warnPage.evaluate(`document.getElementById('export-confirm-groups')?.textContent || ''`);
       const groupLabels = await warnPage.evaluate(`Array.from(document.querySelectorAll('.export-confirm-group-title')).map((node) => node.textContent || '').join('|')`);
@@ -319,17 +320,17 @@ export default async function run(check) {
       if (decision === 'confirm') output = await waitCapture(warnPage, 10000);
       const capturesAfter = await warnPage.evaluate(`window.__captures.length`);
       const toast = await warnPage.evaluate(`document.getElementById('mirador-toast')?.textContent || ''`);
-      return { dialogShown, message, title, detailsText, groupLabels, pathsCount, info, feedback, feedbackRestored, capturesBefore, progressHidden, focused, dialogClosed, output, capturesAfter, toast };
+      return { dialogShown, message, subtitle, title, detailsText, groupLabels, pathsCount, info, feedback, feedbackRestored, capturesBefore, progressHidden, focused, dialogClosed, output, capturesAfter, toast };
     };
     const mediaCancel = await attemptSingleFrom(`${server.url}/media.md`, 'cancel');
     check.eq('partial export opens confirmation dialog before download', mediaCancel.dialogShown && mediaCancel.title === '部分内容未内嵌', true);
     check.eq('confirmation dialog appears before any download', mediaCancel.capturesBefore === 0 && mediaCancel.progressHidden, true);
     check.eq('confirmation dialog focuses cancel by default', mediaCancel.focused, 'export-confirm-cancel');
-    check.includes('partial export dialog names missing image', mediaCancel.message, '1 张图片');
-    check.includes('partial export dialog names media', mediaCancel.message, '1 个音视频');
+    check.includes('partial export dialog names missing image', mediaCancel.subtitle, '1 张图片');
+    check.includes('partial export dialog names media', mediaCancel.subtitle, '1 个音视频');
     check.includes('partial export dialog explains offline missing', mediaCancel.message, '离线打开会缺失');
-    check.includes('partial export dialog keeps offline package suggestion', mediaCancel.message, '建议改用导出离线包');
-    check.includes('partial export dialog asks to continue', mediaCancel.message, '仍要继续导出单文件 HTML 吗');
+    check.includes('partial export dialog keeps offline package suggestion', mediaCancel.message, '也可改用导出离线包');
+    check.includes('partial export dialog asks to continue', mediaCancel.message, '仍要继续吗');
     check.eq('partial export dialog replaces vague old text', mediaCancel.message.includes('内容较大，建议改用导出离线包'), false);
     check.eq('cancel closes dialog without downloading', mediaCancel.dialogClosed && mediaCancel.capturesAfter === 0, true);
     await warnPage.evaluate(`document.getElementById('export-html').click()`);
@@ -348,8 +349,8 @@ export default async function run(check) {
     try {
       const pageLimit = await attemptSingleFrom(`${pagesServer.url}/doc.md`, 'confirm');
       check.eq('page limit confirmation blocks until confirmed', pageLimit.capturesBefore === 0 && Boolean(pageLimit.output && pageLimit.output.name.endsWith('.html')), true);
-      check.includes('page limit dialog names linked docs', pageLimit.message, '篇链接文档未内嵌');
-      check.includes('page limit dialog states limit reason', pageLimit.message, '超过链接文档页数或深度限制');
+      check.includes('page limit dialog names linked docs', pageLimit.subtitle, '篇链接文档未内嵌');
+      check.includes('page limit dialog states limit reason', pageLimit.subtitle, '超过链接文档页数或深度限制');
       check.includes('page limit details name page setting', pageLimit.detailsText, '导出最大页数：当前 1');
       check.includes('page limit details keep group label', pageLimit.detailsText, '超过单文件页数上限');
       check.includes('page limit details show each skipped path', pageLimit.detailsText, '/sub/child.md');
@@ -366,8 +367,8 @@ export default async function run(check) {
     try {
       const budgetLimit = await attemptSingleFrom(`${budgetServer.url}/doc.md`, 'confirm');
       check.eq('budget limit confirmation still allows export after confirm', budgetLimit.capturesBefore === 0 && Boolean(budgetLimit.output && budgetLimit.output.name.endsWith('.html')), true);
-      check.includes('budget limit dialog names missing items', budgetLimit.message, '未内嵌');
-      check.includes('budget limit dialog states size reason', budgetLimit.message, '超出导出大小上限');
+      check.includes('budget limit dialog names missing items', budgetLimit.subtitle, '未内嵌');
+      check.includes('budget limit dialog states size reason', budgetLimit.subtitle, '超出导出大小上限');
       check.includes('budget limit details name byte setting', budgetLimit.detailsText, '导出资源上限：当前 1 B');
       check.eq('budget limit details list skipped paths', budgetLimit.pathsCount > 0, true);
       const imageBudget = await attemptSingleFrom(`${budgetServer.url}/image-only.md`, 'cancel');
@@ -380,7 +381,7 @@ export default async function run(check) {
 
     const brokenPage = await attemptSingleFrom(`${server.url}/missing-links.md`, 'cancel', true);
     check.eq('broken link export opens the details dialog', brokenPage.dialogShown, true);
-    check.includes('broken link dialog still counts linked docs', brokenPage.message, '2 篇链接文档未内嵌');
+    check.includes('broken link dialog still counts linked docs', brokenPage.subtitle, '2 篇链接文档未内嵌');
     check.includes('broken link details name HTTP status group', brokenPage.detailsText, 'HTTP 404');
     check.includes('broken link details list first path', brokenPage.detailsText, '/missing-a.md');
     check.includes('broken link details list second path', brokenPage.detailsText, '/missing-b.md');

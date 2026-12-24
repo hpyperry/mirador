@@ -77,8 +77,8 @@ use dirzip::{directory_zip, serve_dir_zip_token};
 use mime::*;
 use nav::{nav, nav_path_parts};
 use page::{
-    Page, PageAction, PageHead, PageKind, PageMeta, error_page, gap_crumb_html, html_page, icon,
-    island_head_html, page_crumbs, root_name,
+    Page, PageAction, PageHead, PageKind, PageMeta, error_page, error_page_titled, gap_crumb_html,
+    html_page, icon, island_head_html, page_crumbs, root_name,
 };
 use paths::*;
 use routing::{handle, handle_file, handle_static, html_origin};

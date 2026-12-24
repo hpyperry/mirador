@@ -204,75 +204,52 @@ fn status_row(id: &str, label: &str, value: &str, hint: &str) -> String {
 
 fn status_path_row(id: &str, label: &str, path: &str) -> String {
     format!(
-        "<div class=\"settings-config-row\"><dt>{label}</dt><dd><code class=\"settings-config-path\" id=\"{id}\" title=\"{path}\">{path}</code></dd></div>",
-        path = escape_html(path)
+        "<div class=\"settings-config-row\"><dt>{label}</dt><dd class=\"settings-config-path-row\">\
+         <code class=\"settings-config-path\" id=\"{id}\" title=\"{path}\">{path}</code>\
+         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#{id}\" aria-label=\"复制{label}路径\" title=\"复制{label}路径\">{copy}</button></dd></div>",
+        path = escape_html(path),
+        copy = icon("copy")
     )
 }
 
 /// Left half of the runtime card: what this process actually serves.
-fn running_status_rows(state: &AppState, snapshot: &RuntimeSnapshot) -> String {
+fn running_status_rows(snapshot: &RuntimeSnapshot) -> String {
     let running = &snapshot.running;
     let running_root = running.root.to_string_lossy().to_string();
-    let main_hint = if snapshot.startup.port != running.main_port {
-        format!("由 {} 自动回退", snapshot.startup.port)
-    } else {
-        String::new()
-    };
     let html_value = match running.html_port {
-        Some(port) => {
-            let hint = match snapshot.startup.html_port {
-                None => "自动分配".to_string(),
-                Some(requested) if requested != port => format!("由 {requested} 自动回退"),
-                Some(_) => String::new(),
-            };
-            status_row(
-                "settings-running-html-port",
-                "HTML 第二 origin 端口",
-                &port.to_string(),
-                &hint,
-            )
-        }
-        None => {
-            let reason = if state.safe {
-                "安全模式未启用"
-            } else if state.trust.trusted {
-                "信任根未启用"
-            } else {
-                "未能绑定，未信任 HTML 回退源码页"
-            };
-            status_row(
-                "settings-running-html-port",
-                "HTML 第二 origin 端口",
-                "—",
-                reason,
-            )
-        }
+        Some(port) => status_row(
+            "settings-running-html-port",
+            "HTML 第二 origin 端口",
+            &port.to_string(),
+            "",
+        ),
+        None => status_row(
+            "settings-running-html-port",
+            "HTML 第二 origin 端口",
+            "—",
+            "",
+        ),
     };
     let settings_value = running
         .settings_port
         .map(|port| port.to_string())
         .unwrap_or_else(|| "—".to_string());
-    let settings_hint = match (snapshot.startup.settings_port, running.settings_port) {
-        (None, Some(_)) => "自动分配".to_string(),
-        (Some(requested), Some(port)) if requested != port => format!("由 {requested} 自动回退"),
-        _ => String::new(),
-    };
     format!(
         "{}{}{}{}",
-        status_path_row("settings-running-root", "根目录", &running_root),
         status_row(
             "settings-running-main-port",
             "监听端口",
             &running.main_port.to_string(),
-            &main_hint
+            "",
         ),
         html_value,
         status_row(
             "settings-running-settings-port",
             "设置页端口",
             &settings_value,
-            &settings_hint
+            "",
         ),
+        status_path_row("settings-running-root", "根目录", &running_root),
     )
 }
 
@@ -285,7 +262,7 @@ fn saved_status_section(
     baseline: &crate::settings::StoredSettings,
 ) -> String {
     if !has_saved {
-        return "<dl class=\"settings-config-rows\"><div class=\"settings-config-row\"><dt>状态</dt><dd><span class=\"settings-config-state is-pending\" id=\"settings-saved-state\">尚未保存</span></dd></div></dl><p class=\"settings-config-footnote\" id=\"settings-pending-summary\">保存后写入 Profile，重启后生效；只保存不会改变当前运行。</p>".to_string();
+        return String::new();
     }
     let running = &snapshot.running;
     let saved_root = baseline.root.clone().unwrap_or_default();
@@ -302,11 +279,23 @@ fn saved_status_section(
         .map(|port| port.to_string())
         .unwrap_or_else(|| "自动".to_string());
     let mut pending: Vec<&str> = Vec::new();
+    let mut rows = String::new();
     if saved_root != running.root.to_string_lossy() {
         pending.push("根目录");
+        rows.push_str(&status_path_row(
+            "settings-saved-root",
+            "根目录",
+            &saved_root,
+        ));
     }
     if baseline.port != Some(running.main_port) {
         pending.push("监听端口");
+        rows.push_str(&status_row(
+            "settings-saved-main-port",
+            "监听端口",
+            &saved_main,
+            "",
+        ));
     }
     if baseline.html_port.is_some()
         && baseline.html_port != running.html_port
@@ -314,35 +303,29 @@ fn saved_status_section(
         && !state.trust.trusted
     {
         pending.push("HTML 第二 origin 端口");
-    }
-    if baseline.settings_port.is_some() && baseline.settings_port != running.settings_port {
-        pending.push("设置页端口");
-    }
-    let summary = if pending.is_empty() {
-        "已保存配置与当前运行一致；自动端口按每次启动的实际绑定值分配。".to_string()
-    } else {
-        format!(
-            "已保存待重启：{}。重启前当前实例仍按“当前运行”提供服务。",
-            pending.join("、")
-        )
-    };
-    format!(
-        "<dl class=\"settings-config-rows\">{}{}{}{}</dl><p class=\"settings-config-footnote\" id=\"settings-pending-summary\">{}</p>",
-        status_path_row("settings-saved-root", "根目录", &saved_root),
-        status_row("settings-saved-main-port", "监听端口", &saved_main, ""),
-        status_row(
+        rows.push_str(&status_row(
             "settings-saved-html-port",
             "HTML 第二 origin 端口",
             &saved_html,
-            ""
-        ),
-        status_row(
+            "",
+        ));
+    }
+    if baseline.settings_port.is_some() && baseline.settings_port != running.settings_port {
+        pending.push("设置页端口");
+        rows.push_str(&status_row(
             "settings-saved-settings-port",
             "设置页端口",
             &saved_settings,
-            ""
-        ),
-        escape_html(&summary)
+            "",
+        ));
+    }
+    if pending.is_empty() {
+        return String::new();
+    }
+    format!(
+        "<section class=\"settings-config-section\"><div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">已保存待重启</h2></div>\
+         <dl class=\"settings-config-rows\">{rows}</dl></section>",
+        rows = rows,
     )
 }
 
@@ -355,20 +338,25 @@ pub(super) fn runtime_status_html(
     has_saved: bool,
     baseline: &crate::settings::StoredSettings,
 ) -> String {
+    let saved_section = saved_status_section(state, snapshot, has_saved, baseline);
+    let grid_class = if saved_section.is_empty() {
+        "settings-config-grid is-single"
+    } else {
+        "settings-config-grid"
+    };
     format!(
         "<section class=\"settings-config-banner\" id=\"settings-runtime-banner\">\
          <div class=\"settings-config-head\"><span class=\"settings-config-icon\">{icon}</span>\
-         <div class=\"settings-config-heading\"><span class=\"settings-config-title\">运行状态</span>\
-         <span class=\"settings-config-footnote\">端口显示当前实例启动时的实际绑定值（含自动回退/自动分配）；只保存不会改变当前运行。</span></div></div>\
-         <div class=\"settings-config-grid\">\
-         <section class=\"settings-config-section\"><div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">当前运行</h2><span class=\"settings-config-note\">重启前保持不变</span></div>\
+         <div class=\"settings-config-heading\"><span class=\"settings-config-title\">运行状态</span></div></div>\
+         <div class=\"{grid_class}\">\
+         <section class=\"settings-config-section\">\
          <dl class=\"settings-config-rows\">{running_rows}</dl></section>\
-         <section class=\"settings-config-section\"><div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">已保存待重启</h2><span class=\"settings-config-state is-saved\">Profile</span></div>\
-         {saved_section}</section>\
+         {saved_section}\
          </div></section>",
         icon = icon("info"),
-        running_rows = running_status_rows(state, snapshot),
-        saved_section = saved_status_section(state, snapshot, has_saved, baseline),
+        grid_class = grid_class,
+        running_rows = running_status_rows(snapshot),
+        saved_section = saved_section,
     )
 }
 

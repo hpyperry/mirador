@@ -9,7 +9,7 @@ pub(super) fn plugin() -> Box<dyn Plugin> {
             PluginKind::Builtin,
             &["core.fs"],
             &["search.content"],
-            "扫描可识别文本与 Markdown 正文、按检测编码解码并返回行命中；关闭后基础搜索只匹配文件名",
+            "搜索文本与 Markdown 正文并定位到行；关闭后只按文件名搜索。",
         ),
         vec![Contribution::Service(ServiceKind::ContentSearch)],
     )

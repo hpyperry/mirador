@@ -1,0 +1,17 @@
+bash tests/run-all.sh  (2026-12-24, fix/233-format-and-archive-feedback @ 0e8afd3)
+ALL LOCAL CHECKS PASSED (exit 0)
+test result: ok. 240 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.39s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 138 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.56s
+doc links: ok (857 checked)
+css baseline: ok (12 stylesheets, Chromium 111+)
+js baseline: ok (target chrome111, API baseline 111+)
+code standards: ok（生产文件140个、测试文件42个、生产函数1840个；超限文件0项、超限函数0项，与基线一致）
+FEATURE SUITES: 16 modules, PASS=2672, FAIL=0 (266.7s)
+PASS=11 FAIL=0
+performance budgets passed
+PASS=7 FAIL=0

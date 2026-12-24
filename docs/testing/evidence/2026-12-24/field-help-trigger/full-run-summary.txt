@@ -1,0 +1,19 @@
+bash tests/run-all.sh  (2026-12-24, fix/232-field-help-trigger @ d9bb1cb)
+ALL LOCAL CHECKS PASSED (exit 0)
+test result: ok. 239 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.59s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 138 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+doc links: ok (857 checked)
+css baseline: ok (11 stylesheets, Chromium 111+)
+js baseline: ok (target chrome111, API baseline 111+)
+code standards: ok（生产文件140个、测试文件42个、生产函数1821个；超限文件0项、超限函数0项，与基线一致）
+FEATURE SUITES: 16 modules, PASS=2639, FAIL=0 (348.1s)
+PASS=11 FAIL=0
+performance budgets passed
+PASS=7 FAIL=0

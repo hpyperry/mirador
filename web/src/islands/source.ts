@@ -1,18 +1,29 @@
 import {
   hasExplicitLanguage,
   languageOf,
-  showToast,
   whenHljsReady,
 } from "../utils";
-import { formatInWorker, formatOnServer } from "../format";
+import { formatInWorker, formatOnServer, type FormatFailureInfo } from "../format";
 import { conservativeFormat } from "../format/conservative";
 import { preservesContent } from "../format/content";
 import { highlightInWorker } from "../worker-highlight";
 import { showLoading, type LoadingHandle } from "../ui/loading";
+import { initSoftWrap } from "./source-softwrap";
 
 const CHUNK_MARGIN = 1500;
-const LINE_HEIGHT = 21;
 const MAX_HIGHLIGHT_CHARS = 256 * 1024;
+
+/** Center ordinary line anchors; a soft-wrapped line taller than the viewport
+ *  must align to its start instead, or its first row would scroll offscreen. */
+function scrollAnchorIntoView(anchor: HTMLElement): void {
+  const card = document.querySelector<HTMLElement>(".content-card");
+  const viewport =
+    card && getComputedStyle(card).overflowY === "auto"
+      ? card.clientHeight
+      : window.innerHeight;
+  const block = anchor.getBoundingClientRect().height > viewport ? "start" : "center";
+  anchor.scrollIntoView({ block });
+}
 
 function markHighlighted(code: HTMLElement): void {
   code.dispatchEvent(new CustomEvent("mirador:highlighted", { bubbles: true }));
@@ -87,16 +98,17 @@ function mountSmallLineTarget(source: HTMLElement): void {
     if (!next || !lines || !gutter) return;
     const lineOverlay = document.createElement("div");
     lineOverlay.className = "source-target-line";
-    lineOverlay.style.top = `${14 + (line - 1) * LINE_HEIGHT}px`;
+    const sourceBox = lines.getBoundingClientRect();
+    const anchorBox = next.getBoundingClientRect();
+    lineOverlay.style.top = `${anchorBox.top - sourceBox.top}px`;
+    lineOverlay.style.height = `${anchorBox.height}px`;
     lineOverlay.style.left = `${gutter.offsetWidth}px`;
     lineOverlay.style.right = "0";
     lines.appendChild(lineOverlay);
     next.classList.add("target");
     anchor = next;
     overlay = lineOverlay;
-    window.requestAnimationFrame(() =>
-      next.scrollIntoView({ block: "center" }),
-    );
+    window.requestAnimationFrame(() => scrollAnchorIntoView(next));
   }
 
   apply();
@@ -442,6 +454,7 @@ class FormatController {
   private overlay: LoadingHandle | null = null;
   private cleanupHighlight: (() => void) | null = null;
   private originalAnchors: Array<{ element: HTMLElement; id: string }> = [];
+  private failureDialog: HTMLDialogElement | null = null;
 
   constructor(
     source: HTMLElement,
@@ -510,9 +523,13 @@ class FormatController {
   }
 
   /** Run the candidates through the content-preservation gate. */
-  private async requestFormat(): Promise<string | null> {
+  private async requestFormat(): Promise<
+    | { ok: true; text: string }
+    | { ok: false; failure: FormatFailureInfo }
+  > {
     const text = sourceText(this.source);
     let contentRejected: FormatCandidate | null = null;
+    let firstFailure: FormatFailureInfo | null = null;
     for (const candidate of this.candidates) {
       const result =
         candidate.engine === "system"
@@ -528,16 +545,32 @@ class FormatController {
               candidate.worker,
               formattingTimeout(text.length, false),
             );
-      if (result == null) continue;
+      if (!result.ok) {
+        firstFailure ??= result.failure;
+        continue;
+      }
       // 所有候选（含系统工具）都过同一道内容保持门：只要改写了非空白内容就
       // 丢弃该候选，继续降级；绝不把改过注释/引号/分号的结果交给用户。
-      if (preservesContent(text, result, candidate.language)) return result;
+      if (preservesContent(text, result.text, candidate.language)) {
+        return { ok: true, text: result.text };
+      }
       contentRejected = candidate;
     }
     // 有候选产出但都改写了内容：用内容保持的保守排版兜底（其内部仍会校验，
     // 不通过时返回原文）。
-    if (contentRejected != null) return conservativeFormat(text, contentRejected.language);
-    return null;
+    if (contentRejected != null) {
+      return { ok: true, text: conservativeFormat(text, contentRejected.language) };
+    }
+    return {
+      ok: false,
+      failure:
+        firstFailure ??
+        {
+          kind: "unknown",
+          message: "格式化器没有返回结果。",
+          hint: "可在设置页检查工具配置。",
+        },
+    };
   }
 
   private toggleOff(): void {
@@ -574,16 +607,71 @@ class FormatController {
           this.busy = false;
           button.removeAttribute("aria-disabled");
           this.finishOverlay();
-          if (result == null) {
-            showToast("格式化失败或超时，已保留原文");
+          if (!result.ok) {
             this.paint(false);
+            this.showFailure(result.failure);
             return;
           }
-          this.formatted = result;
-          this.show(result);
+          this.formatted = result.text;
+          this.show(result.text);
         });
       }, 0);
     });
+  }
+
+  /** Short failure dialog: message as subtitle, with no body copy. */
+  private showFailure(failure: FormatFailureInfo): void {
+    this.failureDialog?.remove();
+    const text = sourceText(this.source);
+    const language = this.candidates[0]?.language || "";
+    const conservative = conservativeFormat(text, language);
+    const canConservative = conservative !== text;
+    const dialog = document.createElement("dialog");
+    dialog.className = "format-failure-dialog";
+    dialog.id = "format-failure-dialog";
+    dialog.setAttribute("aria-labelledby", "format-failure-title");
+    dialog.innerHTML =
+      '<div class="format-failure-form">' +
+      '<div class="format-failure-head">' +
+      '<span class="format-failure-icon" aria-hidden="true"><span class="icon material-symbols-rounded" data-icon="error"></span></span>' +
+      '<div class="format-failure-heading">' +
+      '<h2 class="format-failure-title" id="format-failure-title">格式化未完成</h2>' +
+      '<p class="format-failure-desc" id="format-failure-desc"></p>' +
+      "</div></div>" +
+      '<div class="format-failure-actions">' +
+      '<button type="button" class="action" data-format-failure="keep">确定</button>' +
+      (canConservative
+        ? '<button type="button" class="action primary" data-format-failure="conservative">简单格式化</button>'
+        : "") +
+      "</div></div>";
+    dialog.querySelector("#format-failure-desc")!.textContent = failure.message;
+    dialog.addEventListener("close", () => {
+      if (this.failureDialog === dialog) this.failureDialog = null;
+      dialog.remove();
+      // The browser's native dialog close restores focus after this event;
+      // defer once so the trigger wins that handoff.
+      window.setTimeout(() => {
+        if (this.button.isConnected) this.button.focus();
+      }, 0);
+    });
+    dialog.querySelector('[data-format-failure="keep"]')?.addEventListener("click", () => {
+      dialog.close();
+    });
+    dialog.querySelector('[data-format-failure="conservative"]')?.addEventListener("click", () => {
+      dialog.close();
+      this.formatted = conservative;
+      this.show(conservative);
+    });
+    document.body.appendChild(dialog);
+    this.failureDialog = dialog;
+    dialog.showModal();
+    dialog
+      .querySelector<HTMLElement>(
+        canConservative
+          ? '[data-format-failure="conservative"]'
+          : '[data-format-failure="keep"]',
+      )
+      ?.focus();
   }
 
   bind(): void {
@@ -625,6 +713,7 @@ export function mountSource(): void {
   const source = document.querySelector<HTMLElement>(".source-wrap");
   if (!source || source.hasAttribute("data-source-lite")) return;
   setupFormat(source);
+  if (source.dataset.softWrap === "1") initSoftWrap(source);
   const card = document.querySelector<HTMLElement>(".content-card");
   const wrap = source.classList.contains("source-chunked")
     ? source
@@ -803,15 +892,16 @@ function mountChunkedSource(wrap: HTMLElement, card: HTMLElement | null): void {
     if (offset >= 0 && offset < rows) {
       const overlay = document.createElement("div");
       overlay.className = "source-target-line";
-      overlay.style.top = `${14 + offset * LINE_HEIGHT}px`;
+      const chunkBox = chunk.getBoundingClientRect();
+      const anchorBox = anchor.getBoundingClientRect();
+      overlay.style.top = `${anchorBox.top - chunkBox.top}px`;
+      overlay.style.height = `${anchorBox.height}px`;
       chunk.appendChild(overlay);
       targetOverlay = overlay;
     }
     anchor.classList.add("target");
     targetAnchor = anchor;
-    window.requestAnimationFrame(() =>
-      anchor.scrollIntoView({ block: "center" }),
-    );
+    window.requestAnimationFrame(() => scrollAnchorIntoView(anchor));
   }
 
   function enhanceVisible(): void {

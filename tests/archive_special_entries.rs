@@ -127,12 +127,9 @@ fn tar_links_and_devices_are_skipped_and_counted() {
     assert_special_entries_absent(&extracted.root);
     let notice = extracted.skipped.notice().expect("notice");
     assert!(
-        notice.contains("已跳过 5 个不支持的链接或设备条目"),
+        notice.contains("已跳过 5 个无法处理的文件（链接文件 2、特殊文件 3）"),
         "{notice}"
     );
-    assert!(notice.contains("软链接 1"), "{notice}");
-    assert!(notice.contains("硬链接 1"), "{notice}");
-    assert!(notice.contains("设备/FIFO 3"), "{notice}");
 }
 
 #[test]
@@ -437,18 +434,20 @@ fn trusted_tar_follows_symlinks_and_in_archive_hardlinks() {
     }
     let followed = extracted.followed.notice().expect("trusted link notice");
     assert!(
-        followed.contains("Trust 模式已解压 3 个链接条目"),
+        followed.contains("已在信任模式下处理 3 个链接文件"),
         "{followed}"
     );
-    assert!(followed.contains("软链接 2"), "{followed}");
-    assert!(followed.contains("硬链接 1"), "{followed}");
-    assert!(followed.contains("宿主路径"), "{followed}");
-    let skipped = extracted
-        .skipped
-        .notice_for(LinkPolicy::Trusted)
-        .expect("trusted skip notice");
     assert!(
-        skipped.contains("已跳过 5 个无法处理的链接或设备条目（硬链接 2、设备/FIFO 3）"),
+        followed.contains("2 个链接可能指向压缩包以外的文件"),
+        "{followed}"
+    );
+    assert!(
+        followed.contains("1 个链接只指向压缩包内已有的文件"),
+        "{followed}"
+    );
+    let skipped = extracted.skipped.notice().expect("trusted skip notice");
+    assert!(
+        skipped.contains("已跳过 5 个无法处理的文件（链接文件 2、特殊文件 3）"),
         "{skipped}"
     );
     assert!(
@@ -456,7 +455,7 @@ fn trusted_tar_follows_symlinks_and_in_archive_hardlinks() {
             .skipped
             .notice()
             .unwrap()
-            .contains("已跳过 5 个不支持的链接或设备条目")
+            .contains("已跳过 5 个无法处理的文件")
     );
 }
 
@@ -696,14 +695,14 @@ fn trusted_policy_materializes_links_and_does_not_share_skip_cache() {
             .followed
             .notice()
             .unwrap()
-            .contains("Trust 模式已解压 2 个链接条目")
+            .contains("已在信任模式下处理 2 个链接文件")
     );
     assert!(
         trusted
             .skipped
-            .notice_for(LinkPolicy::Trusted)
+            .notice()
             .unwrap()
-            .contains("已跳过 1 个无法处理的链接或设备条目")
+            .contains("已跳过 1 个无法处理的文件（特殊文件 1）")
     );
     let again = store
         .get_with_policy(&request, LinkPolicy::Trusted)

@@ -209,7 +209,7 @@ export default async function run(check) {
         return el.classList.contains('empty-a') && el.dataset.emptyKind === 'empty' &&
           el.dataset.emptyFiltered === '0' && el.dataset.emptyState === 'shallow' &&
           el.querySelector('h1')?.textContent === '此目录为空' &&
-          el.querySelector('.empty-desc')?.textContent === '该目录中暂无文件或子目录。' &&
+          el.querySelector('.empty-desc')?.textContent === '暂无文件或子目录。' &&
           el.querySelector('.empty-icon .icon')?.dataset.icon === 'folder' &&
           !el.querySelector('.trust-icon') &&
           !document.querySelector('.dir-list') && !document.querySelector('.dir-head');
@@ -241,7 +241,7 @@ export default async function run(check) {
         return parent?.getAttribute('href') === '/parent/' && home?.getAttribute('href') === '/' &&
           el?.dataset.emptyState === 'deep' && el?.dataset.emptyRoot === undefined &&
           el.querySelector('h1')?.textContent === '此目录为空' &&
-          el.querySelector('.empty-desc')?.textContent === '该目录中暂无文件或子目录。';
+          el.querySelector('.empty-desc')?.textContent === '暂无文件或子目录。';
       })()`), true);
       check.eq('deep empty state exposes a filled primary and a text secondary action', await page.evaluate(`(() => {
         const parent = document.querySelector('[data-empty-action="parent"]');
@@ -263,7 +263,7 @@ export default async function run(check) {
         const text = el?.textContent || '';
         return el?.dataset.emptyKind === 'filtered' && el.dataset.emptyState === 'filtered' && n >= 1 &&
           el.querySelector('h1')?.textContent === '目录内容未显示' &&
-          el.querySelector('.empty-desc')?.textContent === '该目录中暂无可显示的内容。' &&
+          el.querySelector('.empty-desc')?.textContent === '暂无可显示的内容。' &&
           el.querySelector('.empty-chip')?.textContent.trim() === n + ' 项未显示' &&
           !text.includes('隐藏或跳过') && !text.includes('node_modules') && !text.includes('被过滤') &&
           !text.includes('这个目录是空的') && !text.includes('这里还是空的') &&
@@ -289,7 +289,7 @@ export default async function run(check) {
         return el?.dataset.emptyKind === 'empty' && el.dataset.emptyState === 'root' &&
           el.dataset.emptyRoot === '1' && el.classList.contains('empty-a') &&
           el.querySelector('h1')?.textContent === '根目录为空' &&
-          el.querySelector('.empty-desc')?.textContent === '根目录中暂无文件或子目录，添加文件或文件夹后刷新页面即可查看。' &&
+          el.querySelector('.empty-desc')?.textContent === '暂无文件或子目录。添加后刷新页面即可查看。' &&
           document.querySelector('[data-empty-action]') === null &&
           !document.querySelector('.dir-list') && document.querySelectorAll('.empty-state .page-actions').length === 0;
       })()`), true);
@@ -303,7 +303,7 @@ export default async function run(check) {
         return el?.dataset.emptyKind === 'filtered' && el?.dataset.emptyState === 'safe' &&
           Number(el.dataset.emptyFiltered) >= 1 &&
           el.querySelector('h1')?.textContent === '安全模式已隐藏部分内容' &&
-          el.querySelector('.empty-desc')?.textContent === '当前仅显示安全模式允许访问的内容。' &&
+          el.querySelector('.empty-desc')?.textContent === '仅显示允许访问的内容。' &&
           chip?.classList.contains('is-safe') && chip.textContent.trim() === '安全模式 · ' + el.dataset.emptyFiltered + ' 项未显示' &&
           chip.querySelector('.icon')?.dataset.icon === 'lock' &&
           !text.includes('node_modules') && !text.includes('隐藏或跳过') && !text.includes('Markdown') &&

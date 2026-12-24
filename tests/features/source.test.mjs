@@ -1,4 +1,4 @@
-import { FIXTURES, startServer, launchBrowser, withTempRoot, fetchText } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, withTempRoot, fetchText, sleep } from './harness.mjs';
 import { join } from 'node:path';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -641,6 +641,11 @@ export default async function run(check) {
     const lines = Array.from({ length: 8000 }, (_, i) => `line ${i + 1} the quick brown fox jumps over the lazy dog`);
     await writeFile(join(root, 'large.txt'), lines.join('\n') + '\nlast-line-marker\n');
     await writeFile(join(root, 'oversized.txt'), 'x'.repeat(4096) + '\n');
+    const longLine = JSON.stringify(
+      Array.from({ length: 80000 }, (_, i) => ({ i, name: `row-${i}`, value: i * 3 })),
+    );
+    await writeFile(join(root, 'longline.json'), longLine);
+    await writeFile(join(root, 'mixed-long.txt'), 'x'.repeat(5000) + '\nsecond\nthird');
   });
   const largeServer = await startServer({ root: temp.root, extraArgs: ['--max-preview', '1K'] });
   try {
@@ -657,6 +662,63 @@ export default async function run(check) {
     const chunk = await fetchText(`${chunkServer.url}/large.txt`);
     check.includes('large source chunked', chunk.text, 'class="source-chunk"');
     check.includes('large source full text retained', chunk.text, 'last-line-marker');
+
+    // #233: Chromium caps a line box at 16.7M px. A multi-megabyte single
+    // line previously painted nothing; the source island now wraps the
+    // highlighted lines into block spans and keeps gutter heights in sync.
+    const longBrowser = await launchBrowser();
+    try {
+      const page = await longBrowser.openPage();
+      await page.setViewport(1440, 900);
+      await page.goto(`${chunkServer.url}/longline.json#L1`);
+      check.eq('long single line advertises soft wrap', await page.waitFor(`document.querySelector('.source-wrap')?.dataset.softWrap === '1'`, 3000), true);
+      check.eq('long single line is wrapped and reaches a highlight outcome', await page.waitFor(`(() => { const code = document.querySelector('.source .code code'); return document.querySelectorAll('.source-text-line').length > 0 && !!code && (code.classList.contains('hljs') || code.dataset.highlightSkipped === '1'); })()`, 8000), true);
+      await sleep(200);
+      const longLineView = await page.evaluate(`(() => {
+        const code = document.querySelector('.source .code code');
+        const lines = Array.from(code.querySelectorAll(':scope > .source-text-line'));
+        const anchor = document.querySelector('.source .gutter a');
+        return {
+          firstHeight: Math.round(lines[0]?.getBoundingClientRect().height || 0),
+          anchorHeight: Math.round(anchor?.getBoundingClientRect().height || 0),
+          firstTop: Math.round(lines[0]?.getBoundingClientRect().top || 0),
+          textMatches: code.textContent === ${JSON.stringify(JSON.stringify(Array.from({ length: 80000 }, (_, i) => ({ i, name: `row-${i}`, value: i * 3 }))))} + '\\n',
+          noDocOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+          hasTargetOverlay: document.querySelector('.source-target-line') !== null,
+        };
+      })()`);
+      check.eq('long single line paints a tall but visible first line', longLineView.firstHeight > 1000 && longLineView.firstTop > 0 && longLineView.firstTop < 900, true);
+      check.eq('long single line gutter follows the wrapped height', longLineView.anchorHeight === longLineView.firstHeight, true);
+      check.eq('long single line keeps its exact text', longLineView.textMatches, true);
+      check.eq('long single line does not overflow the document', longLineView.noDocOverflow, true);
+      check.eq('long single line keeps the L1 target overlay', longLineView.hasTargetOverlay, true);
+      const scrolled = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); card.scrollTop = 50000; return card.scrollTop; })()`);
+      check.eq('long single line can scroll through its wrapped height', scrolled > 1000, true);
+      await page.evaluate(`document.getElementById('find-open')?.click()`);
+      await page.evaluate(`(() => { const input = document.getElementById('find-input'); input.value = 'row-79999'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      check.eq('long single line stays searchable', await page.waitFor(`document.getElementById('find-count')?.textContent !== '0/0'`, 5000), true);
+
+      await page.goto(`${chunkServer.url}/mixed-long.txt#L2`);
+      await page.waitFor(`document.querySelector('.source-wrap')?.dataset.softWrap === '1' && document.querySelectorAll('.source-text-line').length > 3`, 4000);
+      await sleep(200);
+      const mixed = await page.evaluate(`(() => {
+        const code = document.querySelector('.source .code code');
+        const lines = Array.from(code.querySelectorAll(':scope > .source-text-line'));
+        const anchors = Array.from(document.querySelectorAll('.source .gutter a'));
+        const overlay = document.querySelector('.source-target-line');
+        return {
+          aligns: anchors.every((anchor, i) => Math.abs(anchor.getBoundingClientRect().top - lines[i].getBoundingClientRect().top) <= 1 && Math.abs(anchor.getBoundingClientRect().height - lines[i].getBoundingClientRect().height) <= 1),
+          firstWrapped: lines[0].getBoundingClientRect().height > 100,
+          overlayAligned: overlay !== null && Math.abs(overlay.getBoundingClientRect().top - anchors[1].getBoundingClientRect().top) <= 1,
+        };
+      })()`);
+      check.eq('mixed long lines keep every gutter number aligned', mixed.aligns, true);
+      check.eq('mixed long line actually wraps', mixed.firstWrapped, true);
+      check.eq('mixed long line L2 overlay follows the wrapped line', mixed.overlayAligned, true);
+      await page.close();
+    } finally {
+      await longBrowser.close();
+    }
   } finally {
     await chunkServer.stop();
     await temp.cleanup();

@@ -22,7 +22,8 @@ cargo build --release
    `schema.xsd` 类型徽标为 `XSD`、按 XML 高亮并可格式化为多行；`legacy.dtd`（`DTD`、XML 高亮）与 `script.bat`/`helper.cmd`（`BAT`、DOS 高亮）不显示格式化按钮，也不显示“无内置格式化器/请安装 shfmt”等页面提示；`deploy.sh` 在没有 `shfmt` 的 PATH 下同样不显示按钮与提示（支持矩阵见 `docs/manual/README.md`）。
    **内容保持硬规则**：格式化只允许改变空白/缩进/换行；注释原文、字符串/数字字面量原文（引号、转义、`.aspx` 长 URL、YAML 单双引号、块标量缩进）以及非空白 token 必须逐字一致。Prettier 候选按原文风格选项生成，过不了统一内容保持门就丢弃；仍不通过时走保守排版（只重排空白），否则保留原文。`no-semi.js`、`mixed-quotes.js`、`mixed.yaml`、`long.properties` 分别覆盖无分号单引号 JS、混合引号 JS、YAML 单双引号/块标量与 properties 长注释 URL；`normal.css` 验证正常 CSS 仍走 Prettier。格式化视图不再把 Prettier 结尾换行显示成多一行，行号、分块与代码文本保持一致。
 3. 打开 `/plain.txt`、`/notes`、`/mdx.mdx` 确认源码页头与编码/行数信息；`?raw=1` 查看 Markdown 源码。320px 下打开 `/minimap.rs` 确认“更多”“信息”按钮同一行对齐，点击“信息”能看到类型/大小/编码/行数/修改时间全部字段，滚动时圆角滚动条在主岛右缘内。
-4. 自动测试会在临时副本生成 >256KB 且 >500 行文件与 >20MiB 文件，分别验证分块懒加载与 `data-source-lite` 轻量模式。
+4. 自动测试会在临时副本生成 >256KB 且 >500 行文件与 >20MiB 文件，分别验证分块懒加载与 `data-source-lite` 轻量模式。另生成 3.6MB 单行 JSON 与 5000 字符长行混合文本：长行自动软换行、首屏可见、行号随换行高度对齐、`#L<n>` 定位与页内查找仍可用。
+5. 格式化失败时弹出 M3 弹窗（图标、标题“格式化未完成”、副标题原因、「确定」/「简单格式化」；不再显示旧提示、尝试次数或设置命令）；不把 `Broken pipe`、语法版本错误等原始 stderr 展示给用户。系统 rustfmt 先试 edition 2024 再回退 2021；tombi 以 `TOMBI_OFFLINE=true` 强制离线。
 
 ## 清理
 

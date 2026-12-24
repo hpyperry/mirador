@@ -74,7 +74,7 @@ timeout_ms = 5000
     check.eq('formatter cards do not show provider count chip', await page.evaluate(`Array.from(document.querySelectorAll('.plugin-card')).every((card) => !/个格式化器/.test(card.textContent || ''))`), true);
     check.eq('prettier help describes handled file types', await page.evaluate(`(() => {
       const text = document.getElementById('settings-help-plugin-format-prettier')?.textContent || '';
-      return text.includes('JSON') && text.includes('TypeScript') && text.includes('Markdown') && text.includes('.editorconfig') && text.includes('.env');
+      return text.includes('JSON') && text.includes('JavaScript/TypeScript') && text.includes('Markdown') && text.includes('常见格式');
     })()`), true);
     check.eq('system formatter help describes handled languages and extensions', await page.evaluate(`(() => {
       const text = (id) => document.getElementById('settings-help-' + id)?.textContent || '';
@@ -129,9 +129,8 @@ timeout_ms = 5000
       const body = document.querySelector('input[name="formatter_path_biome"]')?.closest('.plugin-config-body');
       const label = body?.querySelector('.settings-field > span');
       const input = body?.querySelector('.path-picker-input');
-      const help = body?.querySelector('.settings-path');
       const px = (el) => parseFloat(getComputedStyle(el).fontSize);
-      return px(label) <= 12 && px(input) <= 12 && px(help) <= 11;
+      return px(label) <= 12 && px(input) <= 12;
     })()`), true);
     await page.evaluate(`(() => { const details = document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config'); if (details) details.open = false; })()`);
     check.eq('all formatter titles match capability group title size', await page.evaluate(`(() => { const size = (el) => getComputedStyle(el).fontSize; const group = size(document.querySelector('#settings-plugins .plugin-group-title')); const title = size(document.querySelector('.plugin-card.fmt-card .fmt-card-title .plugin-name')); const pathTitle = size(document.querySelector('.plugin-card.fmt-card .plugin-config-label')); const alertTitle = size(document.querySelector('.plugin-card.fmt-card .fmt-card-alert-title')); return group === '14px' && title === group && pathTitle === group && alertTitle === group; })()`), true);
@@ -207,7 +206,10 @@ timeout_ms = 5000
       body: JSON.stringify({ provider: 'plugin-badfmt', filename: 'demo.bad', content: '<?php echo 1; ?>' }),
     });
     check.eq('failing formatter returns error status', failed.status, 422);
-    check.includes('failing formatter error body', await failed.text(), 'formatter exploded');
+    const failedBody = await failed.json();
+    check.eq('failing formatter returns a classified failure', failedBody.kind, 'unknown');
+    check.includes('failing formatter explains itself in product language', failedBody.message, '格式化器没有返回结果');
+    check.eq('failing formatter hides raw stderr', JSON.stringify(failedBody).includes('formatter exploded'), false);
     check.eq('unmarked _format is a file path', await fetchStatus(`${server.url}/_format`), 404);
     check.eq('unknown provider rejected', (await fetch(`${server.url}/_format?__mirador=format`, {
       method: 'POST',
@@ -230,7 +232,7 @@ timeout_ms = 5000
     check.eq('save confirmation dialog opens for page edits', await page.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000), true);
     check.eq('confirmation dialog lists page edits', await page.evaluate(`document.querySelectorAll('#settings-confirm-changes-list .settings-confirm-item').length >= 2`), true);
     await page.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
-    check.eq('settings save-and-restart invalidates page immediately', await page.waitFor(`location.search === '?__mirador=settings' && document.body.innerText.includes('设置会话已失效或服务已重启')`, 3000), true);
+    check.eq('settings save-and-restart invalidates page immediately', await page.waitFor(`location.search === '?__mirador=settings' && document.body.innerText.includes('设置链接已失效')`, 3000), true);
     check.eq('invalidated restart page hides settings form', await page.evaluate(`document.getElementById('settings-config-banner') === null && document.getElementById('settings-form') === null`), true);
     await sleep(700);
     check.eq('server answers after plugin restart', await waitHttp(`${server.url}/`, 8000), true);
@@ -382,7 +384,7 @@ core-fs = false
       await page4.evaluate(`(() => { const input = document.getElementById('settings-profile-input'); input.value = 'configured-main'; input.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('settings-profile-confirm').click(); })()`);
       await page4.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
       await page4.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
-      check.eq('formatter path save invalidates page for restart', await page4.waitFor(`location.search === '?__mirador=settings' && document.body.innerText.includes('设置会话已失效或服务已重启')`, 3000), true);
+      check.eq('formatter path save invalidates page for restart', await page4.waitFor(`location.search === '?__mirador=settings' && document.body.innerText.includes('设置链接已失效')`, 3000), true);
       await sleep(700);
       check.eq('server answers after formatter path restart', await waitHttp(`${configuredServer.url}/`, 8000), true);
       const saved = await readFile(join(configuredServer.configDir, 'plugins.toml'), 'utf8');
@@ -494,9 +496,18 @@ core-fs = false
       await page8.goto(`${allFailServer.url}/demo.rs`);
       check.eq('unsupported fallback chain candidate list only has external probe', await page8.evaluate(`(() => { const list = JSON.parse(document.querySelector('.source-wrap')?.dataset.formatCandidates || '[]'); return list.map((item) => item.provider).join(','); })()`), 'system-rustfmt');
       await page8.evaluate(`document.getElementById('format-toggle').click()`);
-      check.eq('all formatter fallbacks failing keeps original and reports error', await page8.waitFor(`document.getElementById('mirador-toast')?.textContent.includes('格式化失败或超时，已保留原文')`, 8000), true);
+      check.eq('all formatter fallbacks failing opens the failure dialog', await page8.waitFor(`document.getElementById('format-failure-dialog')?.open === true && document.getElementById('format-failure-title')?.textContent.includes('格式化未完成')`, 8000), true);
+      check.eq('failure dialog explains the reason without raw stderr', await page8.evaluate(`(() => { const dialog = document.getElementById('format-failure-dialog'); const text = dialog.textContent || ''; return text.includes('格式化器没有返回结果') && text.includes('确定') && text.includes('简单格式化') && !text.includes('可以保留原文') && !text.includes('rustfmt exploded'); })()`), true);
+      check.eq('failure dialog keeps the original source untouched', await page8.evaluate(`document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap')?.hidden !== true`), true);
+      check.eq('failure dialog omits the old settings command and hint', await page8.evaluate(`(() => { const dialog = document.getElementById('format-failure-dialog'); return !dialog.querySelector('[data-format-failure="settings"]') && !dialog.querySelector('.format-failure-hint') && !dialog.querySelector('.format-failure-command'); })()`), true);
+      await page8.evaluate(`document.getElementById('format-failure-dialog').querySelector('[data-format-failure="keep"]').click()`);
+      check.eq('failure dialog closes on keep', await page8.waitFor(`document.getElementById('format-failure-dialog') === null`, 1500), true);
       check.eq('all formatter fallbacks failing leaves original source visible', await page8.evaluate(`document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap')?.hidden !== true`), true);
       check.eq('failed formatter keeps no missing-formatter notice', await page8.evaluate(`document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器')`), true);
+      await page8.evaluate(`document.getElementById('format-toggle').click()`);
+      check.eq('failure dialog offers and applies conservative layout', await page8.waitFor(`document.getElementById('format-failure-dialog')?.open === true && !!document.querySelector('[data-format-failure="conservative"]')`, 8000), true);
+      await page8.evaluate(`document.querySelector('[data-format-failure="conservative"]').click()`);
+      check.eq('conservative layout action renders a formatted view', await page8.waitFor(`document.body.dataset.sourceFormatted === '1' && document.querySelector('.source-format-view') !== null`, 3000), true);
       await page8.close();
     } finally {
       await allFailServer.stop();

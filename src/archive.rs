@@ -209,6 +209,91 @@ impl fmt::Display for ArchiveError {
 
 impl std::error::Error for ArchiveError {}
 
+/// User-facing copy for an archive failure: a short heading, an explanation,
+/// and one actionable next step. Raw library stderr never appears here.
+#[derive(Debug, Clone)]
+pub struct ArchiveErrorCopy {
+    pub title: &'static str,
+    pub message: String,
+    pub advice: &'static str,
+}
+
+impl ArchiveError {
+    pub fn copy(&self) -> ArchiveErrorCopy {
+        let message = self.message.as_str();
+        let lower = message.to_ascii_lowercase();
+        let memory_limit = lower.contains("mem_limit") || message.contains("内存超过");
+        let is_limit = self.kind == ArchiveErrorKind::TooLarge
+            || (message.contains("超过") && message.contains("上限"))
+            || memory_limit;
+        if is_limit {
+            let detail = if memory_limit {
+                "压缩包解压所需的内存超过了当前限制。".to_string()
+            } else {
+                self.message.clone()
+            };
+            return ArchiveErrorCopy {
+                title: "压缩包超出资源限制",
+                message: detail,
+                advice: "请换一个更小的压缩包，或在设置页「资源限制」调高上限。",
+            };
+        }
+        if self.kind == ArchiveErrorKind::BadPassword {
+            return ArchiveErrorCopy {
+                title: "密码不正确",
+                message: "密码不正确，或加密数据已损坏。".to_string(),
+                advice: "请重新输入密码；如果仍然失败，压缩包可能已经损坏。",
+            };
+        }
+        if lower.contains("multi-disk") || message.contains("多卷") || message.contains("分卷")
+        {
+            return ArchiveErrorCopy {
+                title: "暂不支持分卷压缩包",
+                message: "这个压缩包由多个分卷组成，当前只能预览单个完整压缩包。".to_string(),
+                advice: "请将全部分卷合并为一个完整压缩包后再打开。",
+            };
+        }
+        if message.contains("越界路径")
+            || message.contains("非法路径")
+            || message.contains("空路径")
+            || message.contains("重复路径")
+            || message.contains("经过软链接的路径")
+        {
+            return ArchiveErrorCopy {
+                title: "压缩包内路径不安全",
+                message: self.message.clone(),
+                advice: "请确认压缩包来源，或重新打包后再试。",
+            };
+        }
+        if lower.contains("unsupported") || message.contains("不支持") {
+            return ArchiveErrorCopy {
+                title: "暂不支持这种压缩格式",
+                message: "这个压缩包使用了当前不支持的格式或压缩方式。".to_string(),
+                advice: "请改用 ZIP、tar 或 7z 格式后重试。",
+            };
+        }
+        if lower.contains("invalid")
+            || lower.contains("corrupt")
+            || lower.contains("unexpected eof")
+            || lower.contains("failed to fill")
+            || lower.contains("truncated")
+            || message.contains("格式错误")
+            || message.contains("无法解析")
+        {
+            return ArchiveErrorCopy {
+                title: "压缩包已损坏或不完整",
+                message: "压缩包的目录或数据不完整，无法读取。".to_string(),
+                advice: "请重新下载或重新打包后再试。",
+            };
+        }
+        ArchiveErrorCopy {
+            title: "无法预览压缩包",
+            message: "解压或读取这个压缩包时遇到了问题。".to_string(),
+            advice: "请确认压缩包可以正常打开；如果问题持续，请重新打包后再试。",
+        }
+    }
+}
+
 /// How link-like archive entries are treated while extracting.
 ///
 /// `Skip` is the safety default for untrusted roots: nothing is written and
@@ -255,35 +340,22 @@ impl SkippedEntries {
         }
     }
 
-    /// User-visible skipped-entry notice for the default (untrusted) policy.
-    pub fn notice(self) -> Option<String> {
-        self.notice_for(LinkPolicy::Skip)
-    }
-
     /// User-visible skipped-entry notice rendered on archive directory pages.
-    /// `None` when nothing was skipped, so ordinary archives stay silent. The
-    /// trusted wording no longer calls links unsupported because trusted
-    /// symlinks and in-archive hard links are followed instead.
-    pub fn notice_for(self, links: LinkPolicy) -> Option<String> {
+    /// `None` when nothing was skipped, so ordinary archives stay silent.
+    pub fn notice(self) -> Option<String> {
         if self.is_empty() {
             return None;
         }
         let mut parts = Vec::new();
-        if self.symlinks > 0 {
-            parts.push(format!("软链接 {}", self.symlinks));
-        }
-        if self.hardlinks > 0 {
-            parts.push(format!("硬链接 {}", self.hardlinks));
+        let links = self.symlinks + self.hardlinks;
+        if links > 0 {
+            parts.push(format!("链接文件 {links}"));
         }
         if self.special > 0 {
-            parts.push(format!("设备/FIFO {}", self.special));
+            parts.push(format!("特殊文件 {}", self.special));
         }
-        let what = match links {
-            LinkPolicy::Skip => "不支持的链接或设备条目",
-            LinkPolicy::Trusted => "无法处理的链接或设备条目",
-        };
         Some(format!(
-            "已跳过 {} 个{what}（{}）；这些条目不会被解压写出，其余内容可正常预览。",
+            "已跳过 {} 个无法处理的文件（{}）；其余内容可正常预览。",
             self.total(),
             parts.join("、")
         ))
@@ -322,20 +394,16 @@ impl FollowedLinks {
         if self.is_empty() {
             return None;
         }
-        let mut parts = Vec::new();
         let mut effects = Vec::new();
         if self.symlinks > 0 {
-            parts.push(format!("软链接 {}", self.symlinks));
-            effects.push("软链接按 Linux tar/unzip 语义跟随，可指向压缩包外的宿主路径");
+            effects.push(format!("{} 个链接可能指向压缩包以外的文件", self.symlinks));
         }
         if self.hardlinks > 0 {
-            parts.push(format!("硬链接 {}", self.hardlinks));
-            effects.push("硬链接仅指向包内已有条目");
+            effects.push(format!("{} 个链接只指向压缩包内已有的文件", self.hardlinks));
         }
         Some(format!(
-            "Trust 模式已解压 {} 个链接条目（{}）：{}。请只信任来源可靠的压缩包。",
+            "已在信任模式下处理 {} 个链接文件：{}。请只信任来源可靠的压缩包。",
             self.total(),
-            parts.join("、"),
             effects.join("；")
         ))
     }

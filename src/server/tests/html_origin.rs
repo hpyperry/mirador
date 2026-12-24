@@ -247,7 +247,7 @@ async fn html_second_origin_unavailable_falls_back_to_source() {
         "text/html; charset=utf-8"
     );
     let html = String::from_utf8(body).unwrap();
-    assert!(html.contains("HTML 第二 origin 未启动"), "{html}");
+    assert!(html.contains("HTML 独立端口未启动"), "{html}");
     assert!(html.contains("<h1>page.html</h1>"), "{html}");
     assert!(!html.contains("<iframe"), "{html}");
 }
@@ -546,7 +546,7 @@ async fn xhtml_preview_follows_html_trust_and_second_origin() {
     let (status, _, body) = call(fallback, Method::GET, "/page.xhtml").await;
     assert_eq!(status, StatusCode::OK);
     let html = String::from_utf8(body).unwrap();
-    assert!(html.contains("HTML 第二 origin 未启动"), "{html}");
+    assert!(html.contains("HTML 独立端口未启动"), "{html}");
     assert!(html.contains("class=\"source-wrap\""), "{html}");
 }
 

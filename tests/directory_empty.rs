@@ -60,7 +60,7 @@ async fn empty_subdirectory_shows_empty_state_and_parent_actions() {
         html.contains("<h1 id=\"empty-title\">此目录为空</h1>"),
         "{html}"
     );
-    assert!(html.contains("该目录中暂无文件或子目录。"), "{html}");
+    assert!(html.contains("暂无文件或子目录。"), "{html}");
     assert!(
         html.contains("<div class=\"empty-icon\" aria-hidden=\"true\">"),
         "{html}"
@@ -114,7 +114,7 @@ async fn empty_root_has_no_parent_or_home_action() {
         "{html}"
     );
     assert!(
-        html.contains("根目录中暂无文件或子目录，添加文件或文件夹后刷新页面即可查看。"),
+        html.contains("暂无文件或子目录。添加后刷新页面即可查看。"),
         "{html}"
     );
     assert!(!html.contains("data-empty-action"), "{html}");
@@ -156,7 +156,7 @@ async fn filtered_empty_directory_is_distinguished_from_true_empty() {
             html.contains("<h1 id=\"empty-title\">目录内容未显示</h1>"),
             "{uri}: {html}"
         );
-        assert!(html.contains("该目录中暂无可显示的内容。"), "{uri}: {html}");
+        assert!(html.contains("暂无可显示的内容。"), "{uri}: {html}");
         assert!(html.contains("1 项未显示"), "{uri}: {html}");
         assert!(html.contains("data-icon=\"info\""), "{uri}: {html}");
         // Never expose internal filter rules or claim the directory is empty.
@@ -205,10 +205,7 @@ async fn filtered_empty_directory_is_distinguished_from_true_empty() {
         html.contains("<h1 id=\"empty-title\">安全模式已隐藏部分内容</h1>"),
         "{html}"
     );
-    assert!(
-        html.contains("当前仅显示安全模式允许访问的内容。"),
-        "{html}"
-    );
+    assert!(html.contains("仅显示允许访问的内容。"), "{html}");
     assert!(html.contains("安全模式 · 1 项未显示"), "{html}");
     assert!(html.contains("empty-chip is-safe"), "{html}");
     assert!(html.contains("data-icon=\"lock\""), "{html}");

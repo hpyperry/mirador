@@ -62,14 +62,14 @@ pub(crate) fn plugins() -> Vec<Box<dyn Plugin>> {
         Box::new(PrettierPlugin {
             id: "format-prettier",
             name: "Prettier 格式化",
-            description: "处理 JSON/JSON5/JSONC、JavaScript/JSX、TypeScript/TSX、CSS/SCSS/Less、HTML、Vue、Svelte、Markdown/MDX、YAML/YML、GraphQL/GQL、XML/XSD、INI/CFG/CONF（含 .editorconfig）、.properties/.env；不含 Shell/DTD/BAT/CMD（Shell 需本机 shfmt，DTD/BAT/CMD 无内置格式化器）",
+            description: "支持 JSON、JavaScript/TypeScript、CSS、HTML、Markdown、YAML 等常见格式；不含 Shell、DTD、BAT、CMD。",
             worker: "core",
             specs: core::SPECS,
         }),
         Box::new(PrettierPlugin {
             id: "format-prettier-java",
             name: "Prettier Java 格式化",
-            description: "处理 Java 源码（.java）；内置 prettier-plugin-java 2.12.0 + tree-sitter WASM",
+            description: "支持 Java 源码（.java）。",
             worker: "java",
             specs: java::SPECS,
         }),

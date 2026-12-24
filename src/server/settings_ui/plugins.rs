@@ -391,7 +391,6 @@ pub(super) fn plugin_path_config_html(
          <label class=\"path-picker-button\" title=\"选择本机可执行文件上传\"><span class=\"path-picker-label\">选择文件</span>\
          <input class=\"path-picker-file\" type=\"file\" name=\"formatter_file_{command}\" aria-label=\"上传 {command} 可执行文件\"></label>\
          </div></div>{help_panel}\
-         <p class=\"settings-path\">填写服务器上的工具路径，或点击“选择文件”上传；上传的文件会保存到全局 <code>tools/</code> 目录并自动填入路径，优先于手动填写。留空时会从系统 PATH 自动查找同名工具；找不到或无法使用时改用内置 Prettier。</p>\
          </div></details>",
         open_attr = open_attr,
         summary = escape_html(&summary_text),
@@ -547,7 +546,7 @@ pub(super) fn plugin_summary_html(
     }
     let core_html = plugin_group_html(
         "核心能力",
-        "文件树、原始文件打开/下载、导航、文件名搜索、主题设置与安全外壳。核心服务始终内嵌，不可关闭。",
+        "文件树、原始文件打开/下载、导航、文件名搜索、主题设置与安全外壳；核心能力不可关闭。",
         &core,
         form,
         &overrides,
@@ -558,7 +557,7 @@ pub(super) fn plugin_summary_html(
     );
     let content_html = plugin_group_html(
         "内容与预览",
-        "对文件内容做理解、渲染和操作的内置扩展。关闭后回落到基础行为：浏览器直接打开原文件，或搜索只匹配文件名。",
+        "文件内容渲染与预览扩展；关闭后回落到基础行为。",
         &content,
         form,
         &overrides,
@@ -578,7 +577,7 @@ pub(super) fn plugin_summary_html(
     );
     let format_html = plugin_group_html(
         "格式化器",
-        "为源码页提供临时格式化的能力。Prettier 随程序内置；外部工具优先读取每个插件的路径配置，留空则按 PATH 探测，不可用时回落内置 Prettier。",
+        "源码页临时格式化；Prettier 内置，外部工具按路径配置 → PATH → 内置回退。",
         &formatters,
         form,
         &overrides,
@@ -591,10 +590,9 @@ pub(super) fn plugin_summary_html(
     format!(
         "<details class=\"settings-group settings-disclosure settings-plugins\" id=\"settings-plugins\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">插件与能力</span>\
-         <span class=\"settings-summary-desc\">核心能力、内容与预览、格式化器的启用状态与开关</span></span>\
+         <span class=\"settings-summary-desc\">核心能力、内容与预览、格式化器开关</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
-         <p class=\"settings-path\">插件开关随设置一起写入，点击“保存”或“保存并重启”后生效；核心能力不可关闭。</p>\
          {core_html}{content_html}{format_html}\
          <div class=\"plugin-footnote\"><p class=\"settings-path\">插件目录：<br>{dirs_lines}</p>{diagnostics}</div>\
          <input type=\"hidden\" name=\"plugins_form\" value=\"1\"></div></details>",

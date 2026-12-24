@@ -433,7 +433,7 @@ export abstract class SettingsSession {
     if (number === "0") {
       return ZERO_ALLOWED_SIZE_FIELDS.has(name)
         ? ""
-        : `${label}必须大于 0（0 不表示不限制）`;
+        : `${label}必须大于 0`;
     }
     const multiplier =
       unit === "B"

@@ -1,0 +1,38 @@
+/* ---- Temporary formatting failure dialog (#233) ---- */
+.format-failure-dialog {
+  width: min(440px, calc(100vw - 32px));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 20px;
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-3);
+}
+.format-failure-dialog[open] {
+  animation: m3-pop-in var(--md-sys-motion-duration-medium-1) var(--md-sys-motion-easing-emphasized-decelerate);
+}
+.format-failure-dialog::backdrop { background: rgba(0, 0, 0, 0.42); }
+.format-failure-form { display: grid; gap: 14px; padding: 22px 24px 20px; }
+.format-failure-head { display: flex; align-items: flex-start; gap: 12px; }
+.format-failure-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; flex: 0 0 auto; border-radius: 50%;
+  background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container);
+}
+.format-failure-icon .icon.material-symbols-rounded { width: 22px; height: 22px; font-size: 22px; }
+.format-failure-heading { display: grid; gap: 4px; min-width: 0; }
+.format-failure-title {
+  margin: 0; padding: 0; border-bottom: 0; color: var(--md-sys-color-on-surface);
+  font: var(--md-sys-typescale-title-large);
+}
+.format-failure-desc {
+  margin: 0; color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-body-small); line-height: 1.55;
+}
+.format-failure-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+@media (max-width: 640px) {
+  .format-failure-form { padding: 18px 18px 16px; }
+  .format-failure-actions { flex-direction: column-reverse; }
+  .format-failure-actions .action { justify-content: center; }
+}

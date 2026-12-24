@@ -674,7 +674,7 @@ pub(super) async fn require_settings_session(
 ) -> Result<(String, u64), Response> {
     let Some((session_token, session_ms)) = settings_session_state(runtime, headers) else {
         let message = format!(
-            "设置会话已过期，本次保存未执行；请重新运行 mirador settings-link {} 生成新链接。",
+            "设置链接已失效，本次保存未执行；请重新运行 mirador settings-link {} 生成新链接。",
             runtime.instance.code
         );
         if wants_json {

@@ -79,23 +79,23 @@ pub struct Cli {
     )]
     pub archive_max_depth: u32,
 
-    /// 压缩包文件大小上限；支持 K/M/G；必须大于 0（0 不表示不限制）
+    /// 压缩包文件大小上限；支持 K/M/G；必须大于 0
     #[arg(long = "archive-max-bytes", default_value = TEXT_ARCHIVE_MAX_BYTES)]
     pub archive_max_bytes: String,
 
-    /// 压缩包解压后总量上限；支持 K/M/G；必须大于 0（0 不表示不限制）
+    /// 压缩包解压后总量上限；支持 K/M/G；必须大于 0
     #[arg(long = "archive-max-extracted-bytes", default_value = TEXT_ARCHIVE_MAX_EXTRACTED_BYTES)]
     pub archive_max_extracted_bytes: String,
 
-    /// 压缩包最多条目数；必须大于 0（0 不表示不限制）
+    /// 压缩包最多条目数；必须大于 0
     #[arg(long = "archive-max-entries", default_value_t = 20000)]
     pub archive_max_entries: usize,
 
-    /// 压缩包单条目大小上限；支持 K/M/G；必须大于 0（0 不表示不限制）
+    /// 压缩包单条目大小上限；支持 K/M/G；必须大于 0
     #[arg(long = "archive-max-entry-bytes", default_value = TEXT_ARCHIVE_MAX_ENTRY_BYTES)]
     pub archive_max_entry_bytes: String,
 
-    /// 压缩包解压缓存总量上限；支持 K/M/G；必须大于 0（0 不表示不限制）
+    /// 压缩包解压缓存总量上限；支持 K/M/G；必须大于 0
     #[arg(long = "archive-cache-bytes", default_value = TEXT_ARCHIVE_CACHE_BYTES)]
     pub archive_cache_bytes: String,
 
@@ -119,7 +119,7 @@ pub struct Cli {
     #[arg(long = "search-hits-per-file", default_value_t = 5)]
     pub search_hits_per_file: usize,
 
-    /// 文件夹打包下载的临时 zip 上限；支持 K/M/G；必须大于 0（0 不表示不限制）
+    /// 文件夹打包下载的临时 zip 上限；支持 K/M/G；必须大于 0
     #[arg(long = "folder-zip-max-bytes", default_value = TEXT_FOLDER_ZIP_MAX_BYTES)]
     pub folder_zip_max_bytes: String,
 
@@ -127,7 +127,7 @@ pub struct Cli {
     #[arg(long = "format-max-upload-bytes", default_value = TEXT_FORMAT_MAX_UPLOAD_BYTES)]
     pub format_max_upload_bytes: String,
 
-    /// 系统格式化器的输出上限；支持 K/M/G；必须大于 0（0 不表示不限制）
+    /// 系统格式化器的输出上限；支持 K/M/G；必须大于 0
     #[arg(long = "format-max-output-bytes", default_value = TEXT_FORMAT_MAX_OUTPUT_BYTES)]
     pub format_max_output_bytes: String,
 
@@ -147,7 +147,7 @@ pub struct Cli {
     #[arg(long, conflicts_with = "trust")]
     pub untrusted: bool,
 
-    /// VS Code 预览安全级别：0 Strict / 1 HTTP / 2 Disable / 3 localhost HTTP
+    /// 安全级别：0 Strict / 1 HTTP / 2 Disable / 3 localhost HTTP
     #[arg(long = "security-level", value_parser = clap::value_parser!(u8).range(0..=3))]
     pub security_level: Option<u8>,
 

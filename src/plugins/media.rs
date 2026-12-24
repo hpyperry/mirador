@@ -11,7 +11,7 @@ pub(super) fn plugin() -> Box<dyn Plugin> {
             PluginKind::Builtin,
             &["core.fs", "page.islands"],
             &["ext.media"],
-            "图片/音视频目录标记、混合播放列表、图片缩放旋转与全屏预览岛",
+            "预览图片与音视频；支持缩放、旋转和全屏。",
         ),
         vec![
             Contribution::Preview(PreviewKind::Media, 600),

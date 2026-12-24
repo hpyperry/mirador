@@ -596,7 +596,7 @@ pub(super) fn resource_limits_fields_html(
         limit_count_field_html(form, displays, field, label, &fallback)
     };
     format!(
-        "<p class=\"settings-path\">以下资源上限都必须是大于 0 的整数（0 不表示不限制）；大小类字段用数值 + B/K/M/G 单位填写。保存后需重启才生效。</p>\
+        "
          <h3 class=\"settings-subgroup\">压缩包</h3>\
          {}{}{}{}{}\
          <h3 class=\"settings-subgroup\">搜索</h3>\
