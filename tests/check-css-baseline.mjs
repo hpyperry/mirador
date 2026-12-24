@@ -69,7 +69,12 @@ for (const file of styleFiles()) {
 
 // The two dark palettes are written out twice (system preference and manual
 // toggle). They must stay token-for-token identical or one path silently drifts.
-const appCss = readFileSync(join(ROOT, 'web/src/styles/app.css'), 'utf8');
+// Styles are split across web/src/styles/*.css; the palette checks need the
+// whole bundle text in the same cascade order the app imports it.
+const styleOrder = [...readFileSync(join(ROOT, 'web/src/app.ts'), 'utf8')
+  .matchAll(/import '\.\/styles\/([\w-]+)\.css';/g)]
+  .map((match) => join(ROOT, 'web/src/styles', `${match[1]}.css`));
+const appCss = styleOrder.map((file) => readFileSync(file, 'utf8')).join('\n');
 
 // content-visibility: auto without intrinsic sizing collapses skipped chunks
 // to a zero-size placeholder. Chromium 111 supports the intrinsic longhands,
@@ -80,7 +85,7 @@ if (/content-visibility\s*:\s*auto/.test(appCssText)) {
     /@supports\s*\(contain-intrinsic-width:\s*none\)\s*and\s*\(contain-intrinsic-height:\s*1px\)/;
   if (!gate.test(appCssText)) {
     violations.push({
-      file: 'web/src/styles/app.css',
+      file: 'web/src/styles',
       line: 1,
       message:
         'content-visibility: auto must be gated by @supports (contain-intrinsic-width: none) and (contain-intrinsic-height: 1px)',

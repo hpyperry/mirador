@@ -23,7 +23,7 @@ pub const DEFAULT_ARCHIVE_MAX_DEPTH: u32 = 2;
     about = "单文件离线只读目录与工作区浏览服务器"
 )]
 pub struct Cli {
-    /// 监听地址；默认只监听本机，局域网访问时显式设为 0.0.0.0
+    /// 监听地址；默认只监听本机，局域网访问设为 0.0.0.0（无认证，整个 root 可读）
     #[arg(long, default_value = "127.0.0.1")]
     pub host: String,
 
@@ -139,7 +139,7 @@ pub struct Cli {
     #[arg(long = "no-search")]
     pub no_search: bool,
 
-    /// 本次运行强制信任根目录
+    /// 本次运行强制信任根目录（允许该目录 HTML 在主站点无 CSP、以同源脚本运行）
     #[arg(long, conflicts_with = "untrusted")]
     pub trust: bool,
 

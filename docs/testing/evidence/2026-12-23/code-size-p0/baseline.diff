@@ -1,0 +1,19 @@
+diff --git c/tests/code-size-baseline.json w/tests/code-size-baseline.json
+index d4827ca..3ce7bb7 100644
+--- c/tests/code-size-baseline.json
++++ w/tests/code-size-baseline.json
+@@ -1,10 +1,9 @@
+ {
+   "files": {
+-    "src/archive.rs": 2290,
+-    "src/instance.rs": 1013,
+-    "src/offline.rs": 1579,
+-    "src/plugin.rs": 1941,
+-    "src/server.rs": 7477,
++    "src/archive.rs": 1488,
++    "src/offline.rs": 1334,
++    "src/plugin.rs": 1498,
++    "src/server.rs": 2797,
+     "src/server/page.rs": 1004,
+     "src/server/settings_ui.rs": 3914,
+     "tests/features/settings.test.mjs": 2004,

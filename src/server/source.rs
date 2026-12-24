@@ -83,6 +83,198 @@ fn source_chunked(text: &str, chunk_lines: usize, code_class: &str) -> (String, 
     (out, number)
 }
 
+/// Preview target for HTML source pages: trusted origin, archive hand-off
+/// through the main origin, or the second origin.
+async fn source_preview_href(
+    state: &AppState,
+    info: &FileInfo,
+    rel: &str,
+    headers: &HeaderMap,
+) -> Option<String> {
+    if info.kind != Kind::Html || state.safe {
+        return None;
+    }
+    if state.trust.trusted {
+        Some(format!("/{}", encode_path(rel)))
+    } else if archive::detect(&state.root, rel).await.is_some() {
+        // HTML inside an archive hands off through the main origin first:
+        // the unlock gate validates the session and passes a one-shot
+        // entry token across the port boundary to the second origin.
+        Some(format!("/{}", encode_path(rel)))
+    } else {
+        html_origin(state, headers).map(|origin| format!("{origin}/{}", encode_path(rel)))
+    }
+}
+
+/// One-line notice shown when the file exceeds `--max-preview`.
+fn source_lite_notice(info: &FileInfo, size: usize, source_lite: bool) -> String {
+    if !source_lite {
+        return String::new();
+    }
+    let message = if info.kind == Kind::Markdown {
+        format!(
+            "文件超过预览上限（{}），已直接显示源码（轻量模式：关闭语法高亮、缩略图、页内搜索和行锚点）。",
+            format_size(size as u64)
+        )
+    } else {
+        format!(
+            "文件超过预览上限（{}），已启用轻量源码模式：关闭语法高亮、缩略图、页内搜索和行锚点。",
+            format_size(size as u64)
+        )
+    };
+    format!(
+        "<p class=\"source-note source-notice source-lite-notice\">{}</p>",
+        escape_html(&message)
+    )
+}
+
+/// Inputs for the source page island head.
+struct SourceHeadInputs<'a> {
+    state: &'a AppState,
+    path: &'a Path,
+    rel: &'a str,
+    name: &'a str,
+    info: &'a FileInfo,
+    mtime: SystemTime,
+    encoding_label: &'a str,
+    charset: &'a str,
+    line_count: usize,
+    source_lite: bool,
+    format_provider: bool,
+    preview_href: Option<&'a str>,
+    size: u64,
+}
+
+fn source_page_head(input: SourceHeadInputs<'_>) -> PageHead {
+    let crumbs = page_crumbs(input.state, input.rel, PageKind::Source);
+    let kind_label = source_language_label(input.path, input.info);
+    let mtime_label = format_mtime(input.mtime);
+    let mut head = PageHead::new("source-head", &crumbs, input.name)
+        .meta(
+            PageMeta::with_icon(
+                if input.info.kind == Kind::Markdown {
+                    "description"
+                } else {
+                    "code"
+                },
+                kind_label,
+            )
+            .class("source-kind"),
+        )
+        .meta(PageMeta::with_icon("database", format_size(input.size)))
+        .meta(
+            PageMeta::with_icon("translate", input.encoding_label.to_string())
+                .class("source-encoding")
+                .title(format!("检测编码：{}", input.encoding_label)),
+        )
+        .meta(PageMeta::with_icon(
+            "format_list_numbered",
+            format!("{} 行", input.line_count),
+        ))
+        .meta(PageMeta::with_icon("schedule", mtime_label.clone()));
+    // Order: search, copy, then the remaining actions. Source pages keep the
+    // ?download=1 route but do not render a download action (F-29).
+    if !input.source_lite {
+        head = head.action(PageAction::button("find-open", "搜索", "search").aria("在文件中搜索"));
+    }
+    if input.format_provider {
+        head = head.action(
+            PageAction::button("format-toggle", "格式化", "format_align_left")
+                .aria("临时格式化代码"),
+        );
+    }
+    head = head.action(
+        PageAction::button("copy-file", "复制", "copy")
+            .aria("复制全文")
+            .data("charset", input.charset.to_string()),
+    );
+    if input.source_lite {
+        head = head.action(PageAction::link(
+            format!("/{}?download=1", encode_path(input.rel)),
+            "下载",
+            "download",
+        ));
+    }
+    if input.info.kind == Kind::Markdown {
+        if !input.source_lite {
+            head = head.action(PageAction::link(
+                format!("/{}", encode_path(input.rel)),
+                "预览",
+                "book",
+            ));
+        }
+    } else if let Some(href) = input.preview_href {
+        head = head.action(PageAction::link(href, "预览", "book"));
+    }
+    head = head.topbar_title().island().file_tools();
+    if input.source_lite {
+        head = head.no_find();
+    }
+    head
+}
+
+/// Source body markup: chunked, lightweight or fully highlighted.
+struct SourceView<'a> {
+    text: &'a str,
+    source_lite: bool,
+    chunked_mode: bool,
+    total_lines: usize,
+    code_class: &'a str,
+    lite_attr: &'a str,
+    format_attr: &'a str,
+    size: usize,
+}
+
+impl SourceView<'_> {
+    fn markup(&self) -> (String, usize) {
+        if self.chunked_mode {
+            let (chunks, total) = source_chunked(self.text, SOURCE_CHUNK_LINES, self.code_class);
+            let gutter_digits = self.total_lines.to_string().len();
+            (
+                format!(
+                    "<div class=\"source-wrap source-chunked\" style=\"--gutter-width: calc(26px + {gutter_digits}ch)\"{lite_attr}{format_attr} data-source-lines=\"{total}\" \
+                     data-chunk-lines=\"{chunk_lines}\">{chunks}</div>\
+                     <p class=\"source-note\">文件较大（{size} · {total} 行），已分块加载完整内容。</p>",
+                    total = total,
+                    chunk_lines = SOURCE_CHUNK_LINES,
+                    chunks = chunks,
+                    size = format_size(self.size as u64),
+                    lite_attr = self.lite_attr,
+                    format_attr = self.format_attr
+                ),
+                total,
+            )
+        } else if self.source_lite {
+            let (gutter, code, shown) = source_lines_plain(self.text);
+            (
+                format!(
+                    "<div class=\"source-wrap\"{lite_attr}><div class=\"source\">\
+                     <pre class=\"gutter\">{gutter}</pre>\
+                     <pre class=\"code\"><code>{code}</code></pre></div></div>",
+                    gutter = gutter,
+                    code = code,
+                    lite_attr = self.lite_attr
+                ),
+                shown,
+            )
+        } else {
+            let (gutter, code, shown) = source_lines(self.text, usize::MAX);
+            (
+                format!(
+                    "<div class=\"source-wrap\"{format_attr}><div class=\"source\">\
+                     <pre class=\"gutter\">{gutter}</pre>\
+                     <pre class=\"code\"><code{code_class}>{code}</code></pre></div></div>",
+                    gutter = gutter,
+                    code_class = self.code_class,
+                    code = code,
+                    format_attr = self.format_attr
+                ),
+                shown,
+            )
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn source_page(
     state: &AppState,
@@ -124,20 +316,7 @@ pub(super) async fn source_page(
     let total_lines = text.split('\n').count();
     let chunked_mode = size as u64 > CHUNKED_SOURCE_THRESHOLD && total_lines > SOURCE_CHUNK_LINES;
     let name = path.file_name().and_then(OsStr::to_str).unwrap_or("文件");
-    let preview_href = if info.kind == Kind::Html && !state.safe {
-        if state.trust.trusted {
-            Some(format!("/{}", encode_path(rel)))
-        } else if archive::detect(&state.root, rel).await.is_some() {
-            // HTML inside an archive hands off through the main origin first:
-            // the unlock gate validates the session and passes a one-shot
-            // entry token across the port boundary to the second origin.
-            Some(format!("/{}", encode_path(rel)))
-        } else {
-            html_origin(state, headers).map(|origin| format!("{origin}/{}", encode_path(rel)))
-        }
-    } else {
-        None
-    };
+    let preview_href = source_preview_href(state, info, rel, headers).await;
     let notice_html = notice
         .map(|text| {
             format!(
@@ -172,132 +351,33 @@ pub(super) async fn source_page(
     } else {
         format_attrs(path, &format_providers)
     };
-    let (source_markup, line_count) = if chunked_mode {
-        let (chunks, total) = source_chunked(&text, SOURCE_CHUNK_LINES, &code_class);
-        let gutter_digits = total_lines.to_string().len();
-        (
-            format!(
-                "<div class=\"source-wrap source-chunked\" style=\"--gutter-width: calc(26px + {gutter_digits}ch)\"{lite_attr}{format_attr} data-source-lines=\"{total}\" \
-                 data-chunk-lines=\"{chunk_lines}\">{chunks}</div>\
-                 <p class=\"source-note\">文件较大（{size} · {total} 行），已分块加载完整内容。</p>",
-                total = total,
-                chunk_lines = SOURCE_CHUNK_LINES,
-                chunks = chunks,
-                size = format_size(size as u64)
-            ),
-            total,
-        )
-    } else if source_lite {
-        let (gutter, code, shown) = source_lines_plain(&text);
-        (
-            format!(
-                "<div class=\"source-wrap\"{lite_attr}><div class=\"source\">\
-                 <pre class=\"gutter\">{gutter}</pre>\
-                 <pre class=\"code\"><code>{code}</code></pre></div></div>",
-                gutter = gutter,
-                code = code
-            ),
-            shown,
-        )
-    } else {
-        let (gutter, code, shown) = source_lines(&text, usize::MAX);
-        (
-            format!(
-                "<div class=\"source-wrap\"{format_attr}><div class=\"source\">\
-                 <pre class=\"gutter\">{gutter}</pre>\
-                 <pre class=\"code\"><code{code_class}>{code}</code></pre></div></div>",
-                gutter = gutter,
-                code_class = code_class,
-                code = code
-            ),
-            shown,
-        )
+    let view = SourceView {
+        text: &text,
+        source_lite,
+        chunked_mode,
+        total_lines,
+        code_class: &code_class,
+        lite_attr,
+        format_attr: &format_attr,
+        size,
     };
-    let lite_notice = if source_lite {
-        let message = if info.kind == Kind::Markdown {
-            format!(
-                "文件超过预览上限（{}），已直接显示源码（轻量模式：关闭语法高亮、缩略图、页内搜索和行锚点）。",
-                format_size(size as u64)
-            )
-        } else {
-            format!(
-                "文件超过预览上限（{}），已启用轻量源码模式：关闭语法高亮、缩略图、页内搜索和行锚点。",
-                format_size(size as u64)
-            )
-        };
-        format!(
-            "<p class=\"source-note source-notice source-lite-notice\">{}</p>",
-            escape_html(&message)
-        )
-    } else {
-        String::new()
-    };
-    let crumbs = page_crumbs(state, rel, PageKind::Source);
-    let kind_label = source_language_label(path, info);
-    let mtime_label = format_mtime(mtime);
-    let mut head = PageHead::new("source-head", &crumbs, name)
-        .meta(
-            PageMeta::with_icon(
-                if info.kind == Kind::Markdown {
-                    "description"
-                } else {
-                    "code"
-                },
-                kind_label,
-            )
-            .class("source-kind"),
-        )
-        .meta(PageMeta::with_icon("database", format_size(size as u64)))
-        .meta(
-            PageMeta::with_icon("translate", encoding_label.clone())
-                .class("source-encoding")
-                .title(format!("检测编码：{encoding_label}")),
-        )
-        .meta(PageMeta::with_icon(
-            "format_list_numbered",
-            format!("{line_count} 行"),
-        ))
-        .meta(PageMeta::with_icon("schedule", mtime_label.clone()));
-    // Order: search, copy, then the remaining actions. Source pages keep the
-    // ?download=1 route but do not render a download action (F-29).
-    head = if source_lite {
-        head
-    } else {
-        head.action(PageAction::button("find-open", "搜索", "search").aria("在文件中搜索"))
-    };
-    if format_provider.is_some() {
-        head = head.action(
-            PageAction::button("format-toggle", "格式化", "format_align_left")
-                .aria("临时格式化代码"),
-        );
-    }
-    head = head.action(
-        PageAction::button("copy-file", "复制", "copy")
-            .aria("复制全文")
-            .data("charset", charset.clone()),
-    );
-    if source_lite {
-        head = head.action(PageAction::link(
-            format!("/{}?download=1", encode_path(rel)),
-            "下载",
-            "download",
-        ));
-    }
-    if info.kind == Kind::Markdown {
-        if !source_lite {
-            head = head.action(PageAction::link(
-                format!("/{}", encode_path(rel)),
-                "预览",
-                "book",
-            ));
-        }
-    } else if let Some(href) = preview_href {
-        head = head.action(PageAction::link(href, "预览", "book"));
-    }
-    head = head.topbar_title().island().file_tools();
-    if source_lite {
-        head = head.no_find();
-    }
+    let (source_markup, line_count) = view.markup();
+    let lite_notice = source_lite_notice(info, size, source_lite);
+    let head = source_page_head(SourceHeadInputs {
+        state,
+        path,
+        rel,
+        name,
+        info,
+        mtime,
+        encoding_label: &encoding_label,
+        charset: &charset,
+        line_count,
+        source_lite,
+        format_provider: format_provider.is_some(),
+        preview_href: preview_href.as_deref(),
+        size: size as u64,
+    });
     let island_head = head.render_island_head();
     let gap_crumb = head.render_gap_crumb();
     let body = format!(

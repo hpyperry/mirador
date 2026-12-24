@@ -1,4 +1,4 @@
-import { FIXTURES, startServer, launchBrowser, fetchText, withTempRoot } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, fetchText, withTempRoot, newSettingsLink, openSettingsLink } from './harness.mjs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { symlink, writeFile } from 'node:fs/promises';
@@ -43,6 +43,23 @@ export default async function run(check) {
     check.includes('page csp nonce script renders', await page.html(), 'markdown-body');
     await page.goto(`${trusted.url}/evil.svg`);
     check.eq('direct svg script blocked', await page.waitFor(`document.documentElement.dataset.x === undefined`, 500), true);
+
+    const helpOut = spawnSync(trusted.binary, ['--help'], { encoding: 'utf8' });
+    check.eq('cli help succeeds', helpOut.status, 0);
+    check.includes('cli help warns 0.0.0.0 has no auth and exposes root', helpOut.stdout, '无认证，整个 root 可读');
+    check.includes('cli help warns trust runs same-origin html scripts', helpOut.stdout, '同源脚本');
+
+    const link = newSettingsLink(trusted);
+    const opened = await openSettingsLink(link);
+    const settingsOrigin = new URL(link).origin;
+    const settingsHtml = (await fetchText(`${settingsOrigin}/settings?__mirador=settings`, { headers: { cookie: opened.cookie } })).text;
+    check.includes('settings page warns 0.0.0.0 exposes entire root without auth', settingsHtml, '对外开放（0.0.0.0）无登录认证，局域网设备可直接读取整个根目录');
+    check.includes('settings page warns trust allows same-origin html scripts', settingsHtml, '信任将允许该目录下的 HTML 在主站点无 CSP、以同源脚本运行');
+    await page.goto(link);
+    check.eq('settings browser page renders trust and host consequence notes', await page.evaluate(`(() => {
+      const body = document.body.textContent || '';
+      return body.includes('以同源脚本运行') && body.includes('无登录认证，局域网设备可直接读取整个根目录');
+    })()`), true);
     await page.close();
 
     // F-60: FIFO/symlink filesystem boundaries must not block or escape.

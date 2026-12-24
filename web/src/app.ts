@@ -1,4 +1,12 @@
-import './styles/app.css';
+import './styles/tokens.css';
+import './styles/base.css';
+import './styles/shell.css';
+import './styles/m3.css';
+import './styles/m3-components.css';
+import './styles/settings.css';
+import './styles/palettes-dark.css';
+import './styles/loading.css';
+import './styles/settings-help.css';
 import { islands } from './islands';
 import type { IslandDefinition } from './types';
 import { installNavigationLoading } from './ui/loading';

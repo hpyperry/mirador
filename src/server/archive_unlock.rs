@@ -561,6 +561,175 @@ async fn unlock_form_error(
 /// layer of `path`. JSON (`Accept: application/json`) yields
 /// `{status: ready|need|error}` for the modal island; a native form POST gets
 /// a 303 back to the target on success and a re-rendered prompt on error.
+/// Read and validate the unlock form. Every failure is already mapped to the
+/// rendered JSON/HTML error response.
+async fn read_unlock_form(
+    state: &AppState,
+    want_json: bool,
+    body: axum::body::Body,
+) -> Result<(UnlockForm, String, String), Response> {
+    let bytes = match axum::body::to_bytes(body, MAX_UNLOCK_BODY_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return Err(unlock_form_error(
+                state,
+                want_json,
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "请求体过大",
+            )
+            .await);
+        }
+    };
+    let form = match parse_unlock_form(&bytes) {
+        Ok(form) => form,
+        Err(message) => {
+            return Err(
+                unlock_form_error(state, want_json, StatusCode::BAD_REQUEST, message).await,
+            );
+        }
+    };
+    let target_rel = match normalize_target(&form.path) {
+        Ok(target) => target,
+        Err(message) => {
+            return Err(
+                unlock_form_error(state, want_json, StatusCode::BAD_REQUEST, message).await,
+            );
+        }
+    };
+    let target_query = match normalize_query(&form.query) {
+        Ok(query) => query,
+        Err(message) => {
+            return Err(
+                unlock_form_error(state, want_json, StatusCode::BAD_REQUEST, message).await,
+            );
+        }
+    };
+    Ok((form, target_rel, target_query))
+}
+
+/// Validate the submitted password against the next locked layer and build the
+/// JSON or HTML response, keeping the unlock cookie attached.
+async fn unlock_response(
+    state: &AppState,
+    want_json: bool,
+    headers: &HeaderMap,
+    form: UnlockForm,
+    target_rel: &str,
+    target_query: &str,
+    outer_request: ArchiveRequest,
+) -> Response {
+    let raw_path = format!("/{}", encode_path(target_rel));
+    let query_map = parse_query_map(target_query);
+    let mut access = ArchiveAccess::from_request(state, headers, &raw_path, Some(target_query));
+    access.set_outer_archive(&outer_request.archive_rel);
+    let prompt = access.prompt_for(&outer_request);
+    if form.password.is_empty() || form.password.len() > MAX_PASSWORD_BYTES {
+        let message = if form.password.is_empty() {
+            "请输入密码"
+        } else {
+            "密码过长"
+        };
+        access.pending = Some(prompt.clone());
+        let mut response = if want_json {
+            json_response(
+                StatusCode::BAD_REQUEST,
+                serde_json::json!({ "status": "error", "message": message }),
+            )
+        } else {
+            unlock_page(state, &access, Some(message), false).await
+        };
+        access.apply_cookie(&mut response);
+        return response;
+    }
+    access = access.with_candidate(form.password);
+    let attempt = unlock_attempt(state, &outer_request, &raw_path, &query_map, &mut access).await;
+    let mut response = match attempt {
+        Ok(()) => {
+            access.set_entry_pass();
+            if want_json {
+                json_response(
+                    StatusCode::OK,
+                    serde_json::json!({
+                        "status": "ready",
+                        "redirect": target_location(target_rel, target_query),
+                    }),
+                )
+            } else {
+                see_other(&target_location(target_rel, target_query))
+            }
+        }
+        Err(page) => unlock_attempt_error(state, want_json, &access, prompt, page).await,
+    };
+    access.apply_cookie(&mut response);
+    response
+}
+
+/// Render the failed-attempt branch: bad password, next locked layer, or the
+/// page/JSON error.
+async fn unlock_attempt_error(
+    state: &AppState,
+    want_json: bool,
+    access: &ArchiveAccess,
+    prompt: ArchivePrompt,
+    page: Response,
+) -> Response {
+    if let Some(error) = access.bad_password.clone() {
+        let prompt = access.pending.clone().unwrap_or(prompt);
+        if want_json {
+            json_response(
+                StatusCode::UNAUTHORIZED,
+                serde_json::json!({
+                    "status": "error",
+                    "message": error.message,
+                    "layer": prompt.label,
+                    "archive": prompt.archive_rel,
+                }),
+            )
+        } else {
+            unlock_page(state, access, Some(&error.message), false).await
+        }
+    } else if let Some(prompt) = access.pending.clone() {
+        if want_json {
+            json_response(
+                StatusCode::OK,
+                serde_json::json!({
+                    "status": "need",
+                    "layer": prompt.label,
+                    "archive": prompt.archive_rel,
+                    "message": "这个压缩包也已加密，请继续输入它的密码。",
+                }),
+            )
+        } else {
+            unlock_page(state, access, None, false).await
+        }
+    } else if want_json {
+        let status = if access
+            .last_error
+            .as_ref()
+            .is_some_and(archive::ArchiveError::is_too_large)
+        {
+            StatusCode::PAYLOAD_TOO_LARGE
+        } else if page.status() == StatusCode::NOT_FOUND {
+            StatusCode::NOT_FOUND
+        } else {
+            StatusCode::BAD_REQUEST
+        };
+        json_response(
+            status,
+            serde_json::json!({
+                "status": "error",
+                "message": access
+                    .last_error
+                    .as_ref()
+                    .map(|error| error.message.clone())
+                    .unwrap_or_else(|| "压缩包无法预览".to_string()),
+            }),
+        )
+    } else {
+        page
+    }
+}
+
 pub(super) async fn archive_unlock_route(
     State(state): State<AppState>,
     Query(query): Query<HashMap<String, String>>,
@@ -584,35 +753,9 @@ pub(super) async fn archive_unlock_route(
         .get(header::ACCEPT)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.contains("application/json"));
-    let bytes = match axum::body::to_bytes(body, MAX_UNLOCK_BODY_BYTES).await {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            return unlock_form_error(
-                &state,
-                want_json,
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "请求体过大",
-            )
-            .await;
-        }
-    };
-    let form = match parse_unlock_form(&bytes) {
-        Ok(form) => form,
-        Err(message) => {
-            return unlock_form_error(&state, want_json, StatusCode::BAD_REQUEST, message).await;
-        }
-    };
-    let target_rel = match normalize_target(&form.path) {
-        Ok(target) => target,
-        Err(message) => {
-            return unlock_form_error(&state, want_json, StatusCode::BAD_REQUEST, message).await;
-        }
-    };
-    let target_query = match normalize_query(&form.query) {
-        Ok(query) => query,
-        Err(message) => {
-            return unlock_form_error(&state, want_json, StatusCode::BAD_REQUEST, message).await;
-        }
+    let (form, target_rel, target_query) = match read_unlock_form(&state, want_json, body).await {
+        Ok(parsed) => parsed,
+        Err(response) => return response,
     };
     let Some(outer_request) = archive::detect(&state.root, target_rel.trim_end_matches('/')).await
     else {
@@ -624,106 +767,16 @@ pub(super) async fn archive_unlock_route(
         )
         .await;
     };
-    let raw_path = format!("/{}", encode_path(&target_rel));
-    let query_map = parse_query_map(&target_query);
-    let mut access = ArchiveAccess::from_request(&state, &headers, &raw_path, Some(&target_query));
-    access.set_outer_archive(&outer_request.archive_rel);
-    let prompt = access.prompt_for(&outer_request);
-    if form.password.is_empty() || form.password.len() > MAX_PASSWORD_BYTES {
-        let message = if form.password.is_empty() {
-            "请输入密码"
-        } else {
-            "密码过长"
-        };
-        access.pending = Some(prompt.clone());
-        let mut response = if want_json {
-            json_response(
-                StatusCode::BAD_REQUEST,
-                serde_json::json!({ "status": "error", "message": message }),
-            )
-        } else {
-            unlock_page(&state, &access, Some(message), false).await
-        };
-        access.apply_cookie(&mut response);
-        return response;
-    }
-    access = access.with_candidate(form.password);
-    let attempt = unlock_attempt(&state, &outer_request, &raw_path, &query_map, &mut access).await;
-    let mut response = match attempt {
-        Ok(()) => {
-            access.set_entry_pass();
-            if want_json {
-                json_response(
-                    StatusCode::OK,
-                    serde_json::json!({
-                        "status": "ready",
-                        "redirect": target_location(&target_rel, &target_query),
-                    }),
-                )
-            } else {
-                see_other(&target_location(&target_rel, &target_query))
-            }
-        }
-        Err(page) => {
-            if let Some(error) = access.bad_password.clone() {
-                let prompt = access.pending.clone().unwrap_or(prompt);
-                if want_json {
-                    json_response(
-                        StatusCode::UNAUTHORIZED,
-                        serde_json::json!({
-                            "status": "error",
-                            "message": error.message,
-                            "layer": prompt.label,
-                            "archive": prompt.archive_rel,
-                        }),
-                    )
-                } else {
-                    unlock_page(&state, &access, Some(&error.message), false).await
-                }
-            } else if let Some(prompt) = access.pending.clone() {
-                if want_json {
-                    json_response(
-                        StatusCode::OK,
-                        serde_json::json!({
-                            "status": "need",
-                            "layer": prompt.label,
-                            "archive": prompt.archive_rel,
-                            "message": "这个压缩包也已加密，请继续输入它的密码。",
-                        }),
-                    )
-                } else {
-                    unlock_page(&state, &access, None, false).await
-                }
-            } else if want_json {
-                let status = if access
-                    .last_error
-                    .as_ref()
-                    .is_some_and(archive::ArchiveError::is_too_large)
-                {
-                    StatusCode::PAYLOAD_TOO_LARGE
-                } else if page.status() == StatusCode::NOT_FOUND {
-                    StatusCode::NOT_FOUND
-                } else {
-                    StatusCode::BAD_REQUEST
-                };
-                json_response(
-                    status,
-                    serde_json::json!({
-                        "status": "error",
-                        "message": access
-                            .last_error
-                            .as_ref()
-                            .map(|error| error.message.clone())
-                            .unwrap_or_else(|| "压缩包无法预览".to_string()),
-                    }),
-                )
-            } else {
-                page
-            }
-        }
-    };
-    access.apply_cookie(&mut response);
-    response
+    unlock_response(
+        &state,
+        want_json,
+        &headers,
+        form,
+        &target_rel,
+        &target_query,
+        outer_request,
+    )
+    .await
 }
 
 /// Walk to the target using the session grants plus the single candidate
