@@ -474,6 +474,11 @@ export default async function run(check) {
     check.eq('help triggers expose dialog semantics and accessible names', helpCoverage.badLabels, 0);
     check.eq('every settings group exposes `?` triggers for its fields', helpCoverage.sectionCounts, { '服务': 6, '内容与预览': 6, '导出': 3, '资源限制': 14, 'TLS 与诊断': 3, '插件与能力': 35 });
     check.eq('every plugin card and formatter path field has `?` help', [helpCoverage.cardsWithHelp, helpCoverage.pluginCards, helpCoverage.pathsWithHelp, helpCoverage.pathFields], [26, 26, 9, 9]);
+    const helpTriggerLook = await page.evaluate(`(() => {
+      const style = getComputedStyle(document.querySelector('#settings-page .field-help-trigger'));
+      return [style.width === '22px' && style.height === '22px', style.borderTopLeftRadius === '50%' || parseFloat(style.borderTopLeftRadius) >= 11, style.borderTopWidth === '1px' && style.borderTopStyle === 'solid', style.backgroundColor === 'rgba(0, 0, 0, 0)', style.fontWeight === '600' && style.fontSize === '12px'];
+    })()`);
+    check.eq('`?` triggers keep the round 22px help-button styling', helpTriggerLook, [true, true, true, true, true]);
     const helpCopy = await page.evaluate(`(() => {
       const panels = Array.from(document.querySelectorAll('#settings-page .field-help'));
       const text = panels.map((panel) => panel.textContent || '').join('\\n');
@@ -589,6 +594,7 @@ export default async function run(check) {
     // Narrow screens expand the same panel inline below the field.
     await page.setViewport(390, 844);
     await page.evaluate(`window.scrollTo(0, 0)`);
+    check.eq('narrow screens keep the larger `?` hit target', await page.evaluate(`(() => { const style = getComputedStyle(document.querySelector('[data-help-trigger="archive_max_bytes"]')); return style.width === '28px' && style.height === '28px'; })()`), true);
     const mobileBefore = await page.evaluate(`document.documentElement.scrollHeight`);
     const mobilePoint = await helpPoint('archive_max_bytes');
     await helpClick(mobilePoint);

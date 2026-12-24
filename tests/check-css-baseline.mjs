@@ -49,11 +49,81 @@ function lineAt(text, index) {
   return text.slice(0, index).split('\n').length;
 }
 
+// Each stylesheet is parsed on its own before esbuild concatenates the bundle.
+// A split that leaves an unclosed selector at the end of one file and its
+// declarations at the top of the next emits a naked declaration block that the
+// browser drops wholesale (see #232). Reject unbalanced braces and top-level
+// declarations; at depth 0 only at-statements may end with `;`.
+function structureProblems(text) {
+  const problems = [];
+  const openLines = [];
+  let depth = 0;
+  let line = 1;
+  let segmentStart = 0;
+  let quote = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '\n') line += 1;
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === '{') {
+      if (depth === 0) openLines.push(line);
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth < 0) {
+        problems.push({ line, message: 'unbalanced closing brace (rule split across stylesheets?)' });
+        depth = 0;
+      } else if (depth === 0) {
+        openLines.pop();
+        segmentStart = i + 1;
+      }
+    } else if (ch === ';' && depth === 0) {
+      const snippet = text.slice(segmentStart, i);
+      const preamble = snippet.trim();
+      if (preamble && !preamble.startsWith('@')) {
+        const first = snippet.search(/\S/);
+        problems.push({
+          line: lineAt(text, segmentStart + first),
+          message: `top-level declaration without a selector (rule split across stylesheets?): ${preamble.slice(0, 60)}`,
+        });
+      }
+      segmentStart = i + 1;
+    }
+  }
+  if (quote) {
+    problems.push({ line, message: 'unterminated string literal' });
+  }
+  if (depth !== 0) {
+    problems.push({
+      line: openLines.at(-1) ?? line,
+      message: `unbalanced braces: ${depth} unclosed block(s) (rule split across stylesheets?)`,
+    });
+  }
+  if (text.slice(segmentStart).trim()) {
+    problems.push({
+      line: lineAt(text, segmentStart),
+      message: 'dangling top-level content without a rule block',
+    });
+  }
+  return problems;
+}
+
 const violations = [];
 for (const file of styleFiles()) {
   const raw = readFileSync(file, 'utf8');
   const text = stripComments(raw);
   const rel = relative(ROOT, file).replaceAll('\\', '/');
+  for (const problem of structureProblems(text)) {
+    violations.push({ file: rel, line: problem.line, message: problem.message });
+  }
   for (const rule of FORBIDDEN) {
     rule.needle.lastIndex = 0;
     let match;
