@@ -240,6 +240,7 @@ interface ExportIssueGroup {
 }
 
 interface ExportIssueReport {
+  subtitle: string;
   message: string;
   groups: ExportIssueGroup[];
   feedback: string;
@@ -313,17 +314,17 @@ function buildExportLinkIssueGroups(
       label = '超过单文件页数上限';
       hint = `导出最大页数：当前 ${maxPages === 0 ? '不限制' : maxPages}（可在设置页「导出」分组调整）`;
       reason = '为保证导出的单文件可以正常打开，最多内嵌指定数量的链接文档；超出的文档将保留原地址。';
-      advice = '站点管理员可在设置页「导出」分组调整「导出最大页数」后重试；也可改用导出离线包。';
+      advice = '可在设置页「导出」调高「导出最大页数」后重试，或改用导出离线包。';
     } else if (issue.reason === 'depth-limit') {
       label = '超过导出深度上限';
       hint = `导出最大深度：当前 ${maxDepth === 0 ? '不限制' : maxDepth}（可在设置页「导出」分组调整）`;
       reason = '链接文档的嵌套层级超过了导出最大深度，超出的文档将保留原地址。';
-      advice = '站点管理员可在设置页「导出」分组调整「导出最大深度」后重试；也可改用导出离线包。';
+      advice = '可在设置页「导出」调高「导出最大深度」后重试，或改用导出离线包。';
     } else if (issue.reason === 'budget') {
       label = '超出导出资源上限';
       hint = `导出资源上限：当前 ${formatExportLimitBytes(maxBytes)}（可在设置页「导出」分组调整）`;
       reason = '导出时内嵌资源的总大小超过了导出资源上限，超出部分将保留原地址。';
-      advice = '站点管理员可在设置页「导出」分组调整「导出资源上限」后重试；也可改用导出离线包。';
+      advice = '可在设置页「导出」调高「导出资源上限」后重试，或改用导出离线包。';
     }
     let group = groups.get(key);
     if (!group) {
@@ -358,7 +359,7 @@ export function exportIssuesMessage(
       label: '部分资源超出导出资源上限',
       hint: `导出资源上限：当前 ${formatExportLimitBytes(maxBytes)}（可在设置页「导出」分组调整）`,
       reason: '部分图片、样式表、脚本或音视频资源超出导出资源上限，未能内嵌，将保留原地址。',
-      advice: '站点管理员可在设置页「导出」分组调整「导出资源上限」后重试；也可改用导出离线包。',
+      advice: '可在设置页「导出」调高「导出资源上限」后重试，或改用导出离线包。',
       code: '',
       paths: [],
     });
@@ -379,7 +380,8 @@ export function exportIssuesMessage(
     `导出设置：导出资源上限 ${formatExportLimitBytes(maxBytes)}；导出最大页数 ${maxPages === 0 ? '不限制' : maxPages}；导出最大深度 ${maxDepth === 0 ? '不限制' : maxDepth}`,
   ].join('\n');
   return {
-    message: `检测到有 ${parts.join('、')}未内嵌${reason}。继续导出会保留原地址，离线打开会缺失；建议改用导出离线包。仍要继续导出单文件 HTML 吗？`,
+    subtitle: `有 ${parts.join('、')}未内嵌${reason}。`,
+    message: '继续导出会保留原地址，离线打开会缺失；也可改用导出离线包。仍要继续吗？',
     groups,
     feedback,
   };
@@ -415,11 +417,28 @@ export function confirmPartialExport(
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
     dialog.setAttribute('aria-labelledby', 'export-confirm-title');
-    dialog.setAttribute('aria-describedby', 'export-confirm-message');
+    dialog.setAttribute('aria-describedby', 'export-confirm-subtitle export-confirm-message');
+    const head = document.createElement('div');
+    head.className = 'export-confirm-head';
+    const icon = document.createElement('span');
+    icon.className = 'export-confirm-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    const iconGlyph = document.createElement('span');
+    iconGlyph.className = 'icon material-symbols-rounded';
+    iconGlyph.setAttribute('data-icon', 'error');
+    icon.appendChild(iconGlyph);
+    const heading = document.createElement('div');
+    heading.className = 'export-confirm-heading';
     const title = document.createElement('h2');
     title.className = 'export-confirm-title';
     title.id = 'export-confirm-title';
     title.textContent = '部分内容未内嵌';
+    const subtitle = document.createElement('p');
+    subtitle.className = 'export-confirm-desc';
+    subtitle.id = 'export-confirm-subtitle';
+    subtitle.textContent = report.subtitle;
+    heading.append(title, subtitle);
+    head.append(icon, heading);
     const text = document.createElement('p');
     text.className = 'export-confirm-message';
     text.id = 'export-confirm-message';
@@ -495,7 +514,7 @@ export function confirmPartialExport(
     if (report.groups.length > 0) actions.appendChild(feedbackCopyButton(report));
     actions.append(cancel, confirm);
     if (report.groups.length > 0) dialog.classList.add('has-details');
-    dialog.append(title, text);
+    dialog.append(head, text);
     if (report.groups.length > 0) dialog.appendChild(details);
     dialog.appendChild(actions);
     overlay.appendChild(dialog);

@@ -349,7 +349,7 @@ export default async function run(check) {
     check.includes('nested layer downloads inner archive', richInner.text, 'href="/nested.zip/inner.zip?download=1"');
     check.excludes('nested layer leaves loading overlay to shared module', richInner.text, 'id="zip-overlay"');
     check.includes('nested layer shows depth limit notice', richInner.text, 'archive-depth-notice');
-    check.includes('nested layer notice names configured depth', richInner.text, '最深嵌套层（2 层）');
+    check.includes('nested layer notice names configured depth', richInner.text, '已达到压缩包最大嵌套层数（2 层）');
     const richInnerMd = await fetchText(`${server.url}/nested.zip/inner.zip/note.md`);
     check.eq('nested markdown status', richInnerMd.status, 200);
     check.includes('nested markdown rendered', richInnerMd.text, '<article');
@@ -449,8 +449,8 @@ export default async function run(check) {
     // and the notice spells out the Trust security cost.
     const nestedLinks = await fetchText(`${server.url}/nested-links.zip/inner-links.zip/`);
     check.eq('trusted nested links archive still previews', nestedLinks.status, 200);
-    check.includes('trusted nested links notice aggregates followed symlinks', nestedLinks.text, 'Trust 模式已解压 2 个链接条目（软链接 2）');
-    check.includes('trusted nested links skip notice counts only special', nestedLinks.text, '已跳过 1 个无法处理的链接或设备条目（设备/FIFO 1）');
+    check.includes('trusted nested links notice aggregates followed symlinks', nestedLinks.text, '已在信任模式下处理 2 个链接文件：2 个链接可能指向压缩包以外的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted nested links skip notice counts only special', nestedLinks.text, '已跳过 1 个无法处理的文件（特殊文件 1）；其余内容可正常预览。');
     const nestedOuterLink = await fetchText(`${server.url}/nested-links.zip/outer-link`);
     check.eq('trusted nested outer symlink followed', nestedOuterLink.status, 200);
     check.includes('trusted nested outer symlink reads host target', nestedOuterLink.text, 'root:');
@@ -466,9 +466,9 @@ export default async function run(check) {
     // and only report devices/FIFOs as skipped.
     const trustedTar = await fetchText(`${server.url}/links.tar.gz/`);
     check.eq('trusted tar links archive previews', trustedTar.status, 200);
-    check.includes('trusted tar follows symlink and hardlink notice', trustedTar.text, 'Trust 模式已解压 2 个链接条目（软链接 1、硬链接 1）');
-    check.includes('trusted tar notice explains host-path cost', trustedTar.text, '可指向压缩包外的宿主路径');
-    check.includes('trusted tar skip notice counts devices only', trustedTar.text, '已跳过 3 个无法处理的链接或设备条目（设备/FIFO 3）');
+    check.includes('trusted tar follows symlink and hardlink notice', trustedTar.text, '已在信任模式下处理 2 个链接文件：1 个链接可能指向压缩包以外的文件；1 个链接只指向压缩包内已有的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted tar notice explains host-path cost', trustedTar.text, '1 个链接可能指向压缩包以外的文件');
+    check.includes('trusted tar skip notice counts devices only', trustedTar.text, '已跳过 3 个无法处理的文件（特殊文件 3）；其余内容可正常预览。');
     check.includes('trusted tar lists symlink row', trustedTar.text, 'href="/links.tar.gz/link-sym"');
     check.includes('trusted tar lists hardlink row', trustedTar.text, 'href="/links.tar.gz/link-hard"');
     const trustedTarSym = await fetchText(`${server.url}/links.tar.gz/link-sym`);
@@ -482,14 +482,14 @@ export default async function run(check) {
       check.eq(`trusted tar still skips ${skipped}`, res.status, 404);
     }
     const trustedZip = await fetchText(`${server.url}/links.zip/`);
-    check.includes('trusted zip counts followed symlink', trustedZip.text, 'Trust 模式已解压 1 个链接条目（软链接 1）');
-    check.includes('trusted zip skip notice counts devices only', trustedZip.text, '已跳过 3 个无法处理的链接或设备条目（设备/FIFO 3）');
+    check.includes('trusted zip counts followed symlink', trustedZip.text, '已在信任模式下处理 1 个链接文件：1 个链接可能指向压缩包以外的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted zip skip notice counts devices only', trustedZip.text, '已跳过 3 个无法处理的文件（特殊文件 3）；其余内容可正常预览。');
     const trustedZipSym = await fetchText(`${server.url}/links.zip/link-sym`);
     check.eq('trusted zip symlink followed', trustedZipSym.status, 200);
     check.includes('trusted zip symlink reads host target', trustedZipSym.text, 'root:');
     const trustedSeven = await fetchText(`${server.url}/links.7z/`);
-    check.includes('trusted 7z counts followed symlink', trustedSeven.text, 'Trust 模式已解压 1 个链接条目（软链接 1）');
-    check.includes('trusted 7z skip notice counts FIFO only', trustedSeven.text, '已跳过 1 个无法处理的链接或设备条目（设备/FIFO 1）');
+    check.includes('trusted 7z counts followed symlink', trustedSeven.text, '已在信任模式下处理 1 个链接文件：1 个链接可能指向压缩包以外的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted 7z skip notice counts FIFO only', trustedSeven.text, '已跳过 1 个无法处理的文件（特殊文件 1）；其余内容可正常预览。');
     const trustedSevenLeak = await fetchText(`${server.url}/links.7z/leak`);
     check.eq('trusted 7z symlink followed', trustedSevenLeak.status, 200);
     check.includes('trusted 7z symlink reads host target', trustedSevenLeak.text, 'root:');
@@ -498,8 +498,8 @@ export default async function run(check) {
     // symlinks, in-archive hard links, missing hardlinks and special entries.
     const trustedLinksTar = await fetchText(`${server.url}/trusted-links.tar.gz/`);
     check.eq('trusted-links tar previews', trustedLinksTar.status, 200);
-    check.includes('trusted-links tar followed counts', trustedLinksTar.text, 'Trust 模式已解压 5 个链接条目（软链接 4、硬链接 1）');
-    check.includes('trusted-links tar skipped counts', trustedLinksTar.text, '已跳过 4 个无法处理的链接或设备条目（硬链接 1、设备/FIFO 3）');
+    check.includes('trusted-links tar followed counts', trustedLinksTar.text, '已在信任模式下处理 5 个链接文件：4 个链接可能指向压缩包以外的文件；1 个链接只指向压缩包内已有的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted-links tar skipped counts', trustedLinksTar.text, '已跳过 4 个无法处理的文件（链接文件 1、特殊文件 3）；其余内容可正常预览。');
     check.includes('trusted-links tar lists alias symlink', trustedLinksTar.text, 'href="/trusted-links.tar.gz/alias.md"');
     check.includes('trusted-links tar lists hardlink', trustedLinksTar.text, 'href="/trusted-links.tar.gz/hard-copy.md"');
     const trustedLinksTarDocs = await fetchText(`${server.url}/trusted-links.tar.gz/docs/`);
@@ -529,8 +529,8 @@ export default async function run(check) {
     }
     const trustedLinksZip = await fetchText(`${server.url}/trusted-links.zip/`);
     check.eq('trusted-links zip previews', trustedLinksZip.status, 200);
-    check.includes('trusted-links zip followed counts', trustedLinksZip.text, 'Trust 模式已解压 3 个链接条目（软链接 3）');
-    check.includes('trusted-links zip skipped counts', trustedLinksZip.text, '已跳过 4 个无法处理的链接或设备条目（设备/FIFO 4）');
+    check.includes('trusted-links zip followed counts', trustedLinksZip.text, '已在信任模式下处理 3 个链接文件：3 个链接可能指向压缩包以外的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted-links zip skipped counts', trustedLinksZip.text, '已跳过 4 个无法处理的文件（特殊文件 4）；其余内容可正常预览。');
     const zipAlias = await fetchText(`${server.url}/trusted-links.zip/alias.md`);
     check.eq('trusted zip relative symlink status', zipAlias.status, 200);
     check.includes('trusted zip relative symlink content', zipAlias.text, 'Safe entry');
@@ -546,8 +546,8 @@ export default async function run(check) {
     }
     const trustedLinksSeven = await fetchText(`${server.url}/trusted-links.7z/`);
     check.eq('trusted-links 7z previews', trustedLinksSeven.status, 200);
-    check.includes('trusted-links 7z followed counts', trustedLinksSeven.text, 'Trust 模式已解压 3 个链接条目（软链接 3）');
-    check.includes('trusted-links 7z skipped counts', trustedLinksSeven.text, '已跳过 1 个无法处理的链接或设备条目（设备/FIFO 1）');
+    check.includes('trusted-links 7z followed counts', trustedLinksSeven.text, '已在信任模式下处理 3 个链接文件：3 个链接可能指向压缩包以外的文件。请只信任来源可靠的压缩包。');
+    check.includes('trusted-links 7z skipped counts', trustedLinksSeven.text, '已跳过 1 个无法处理的文件（特殊文件 1）；其余内容可正常预览。');
     const sevenAlias = await fetchText(`${server.url}/trusted-links.7z/alias.md`);
     check.eq('trusted 7z relative symlink status', sevenAlias.status, 200);
     check.includes('trusted 7z relative symlink content', sevenAlias.text, 'Safe entry');
@@ -666,7 +666,7 @@ export default async function run(check) {
       trustedLinkRows.alias && trustedLinkRows.hard,
       true,
     );
-    check.includes('browser trusted archive shows host-path notice', trustedLinkRows.notice, '宿主路径');
+    check.includes('browser trusted archive shows the outside-package link notice', trustedLinkRows.notice, '压缩包以外的文件');
     const noticeShape = await page.evaluate(`(() => {
       const details = document.querySelector('.archive-notices');
       const trigger = details?.querySelector('.archive-notices-trigger');
@@ -689,7 +689,7 @@ export default async function run(check) {
       };
     })()`);
     check.eq('archive notices merge into one top-right marker', [noticeShape?.absolute, noticeShape?.inHead, noticeShape?.topRight, noticeShape?.noOverflow], [true, true, true, true]);
-    check.eq('archive notice bubble lists both notice kinds', noticeShape?.titles, ['已跳过部分条目', '链接条目已按 Trust 模式解压']);
+    check.eq('archive notice bubble lists both notice kinds', noticeShape?.titles, ['已跳过部分条目', '链接文件已按信任模式处理']);
     check.eq('archive notice marker count matches the merged items', [noticeShape?.itemCount, noticeShape?.count], [2, '2']);
     check.eq('archive notice bubble starts closed', noticeShape?.panelHidden, true);
     check.eq('archive notice marker does not push the directory header', noticeShape?.belowHead, true);
@@ -884,7 +884,7 @@ export default async function run(check) {
       const g = glyph.getBoundingClientRect();
       return el.dataset.emptyState === 'deep' && el.dataset.emptyKind === 'empty' &&
         el.querySelector('h1')?.textContent === '此目录为空' &&
-        el.querySelector('.empty-desc')?.textContent === '该目录中暂无文件或子目录。' &&
+        el.querySelector('.empty-desc')?.textContent === '暂无文件或子目录。' &&
         glyph.dataset.icon === 'folder' &&
         Math.abs((c.left + c.width / 2) - (g.left + g.width / 2)) <= 0.5 &&
         Math.abs((c.top + c.height / 2) - (g.top + g.height / 2)) <= 0.5 &&
@@ -1102,17 +1102,17 @@ export default async function run(check) {
       for (const [name, notice, skippedPaths] of [
         [
           'links.tar.gz',
-          '已跳过 5 个不支持的链接或设备条目（软链接 1、硬链接 1、设备/FIFO 3）',
+          '已跳过 5 个无法处理的文件（链接文件 2、特殊文件 3）；其余内容可正常预览。',
           ['link-sym', 'link-hard', 'pipe', 'dev-null', 'block-dev'],
         ],
         [
           'links.zip',
-          '已跳过 4 个不支持的链接或设备条目（软链接 1、设备/FIFO 3）',
+          '已跳过 4 个无法处理的文件（链接文件 1、特殊文件 3）；其余内容可正常预览。',
           ['link-sym', 'pipe', 'dev-null', 'block-dev'],
         ],
         [
           'links.7z',
-          '已跳过 2 个不支持的链接或设备条目（软链接 1、设备/FIFO 1）',
+          '已跳过 2 个无法处理的文件（链接文件 1、特殊文件 1）；其余内容可正常预览。',
           ['leak', 'pipe'],
         ],
       ]) {
@@ -1120,7 +1120,7 @@ export default async function run(check) {
         check.eq(`untrusted ${name} with links/devices still previews`, rootPage.status, 200);
         check.includes(`untrusted ${name} shows skipped-entry notice`, rootPage.text, notice);
         check.includes(`untrusted ${name} notice uses archive-notice`, rootPage.text, 'class="archive-notice"');
-        check.excludes(`untrusted ${name} has no Trust link hint`, rootPage.text, 'Trust 模式');
+        check.excludes(`untrusted ${name} has no trust link notice`, rootPage.text, '链接文件已按信任模式处理');
         check.includes(
           `untrusted ${name} keeps normal directory row`,
           rootPage.text,
@@ -1140,31 +1140,31 @@ export default async function run(check) {
       check.includes(
         'untrusted archive nested directory repeats skipped-entry notice',
         nestedNotice.text,
-        '已跳过 5 个不支持的链接或设备条目',
+        '已跳过 5 个无法处理的文件',
       );
       const untrustedNestedLinks = await fetchText(`${untrusted.url}/nested-links.zip/inner-links.zip/`);
       check.eq('untrusted nested links archive still previews', untrustedNestedLinks.status, 200);
-      check.includes('untrusted nested links notice aggregates layers', untrustedNestedLinks.text, '已跳过 3 个不支持的链接或设备条目（软链接 2、设备/FIFO 1）');
+      check.includes('untrusted nested links notice aggregates layers', untrustedNestedLinks.text, '已跳过 3 个无法处理的文件（链接文件 2、特殊文件 1）；其余内容可正常预览。');
       for (const skipped of ['/nested-links.zip/outer-link', '/nested-links.zip/inner-links.zip/leak', '/nested-links.zip/inner-links.zip/pipe']) {
         const res = await fetchText(`${untrusted.url}${skipped}`);
         check.eq(`untrusted nested skipped entry not extracted ${skipped}`, res.status, 404);
       }
       const untrustedLinksTar = await fetchText(`${untrusted.url}/trusted-links.tar.gz/`);
       check.eq('untrusted trusted-links tar previews', untrustedLinksTar.status, 200);
-      check.includes('untrusted trusted-links tar keeps all links skipped', untrustedLinksTar.text, '已跳过 9 个不支持的链接或设备条目（软链接 4、硬链接 2、设备/FIFO 3）');
-      check.excludes('untrusted trusted-links tar has no Trust link hint', untrustedLinksTar.text, 'Trust 模式');
+      check.includes('untrusted trusted-links tar keeps all links skipped', untrustedLinksTar.text, '已跳过 9 个无法处理的文件（链接文件 6、特殊文件 3）；其余内容可正常预览。');
+      check.excludes('untrusted trusted-links tar has no trust link notice', untrustedLinksTar.text, '链接文件已按信任模式处理');
       for (const absent of ['alias.md', 'docs/rel.md', 'docs/sub-link', 'hard-copy.md', 'host-link']) {
         const res = await fetchText(`${untrusted.url}/trusted-links.tar.gz/${absent}`);
         check.eq(`untrusted trusted-links tar ${absent} not extracted`, res.status, 404);
       }
       const untrustedLinksZip = await fetchText(`${untrusted.url}/trusted-links.zip/`);
-      check.includes('untrusted trusted-links zip keeps all links skipped', untrustedLinksZip.text, '已跳过 7 个不支持的链接或设备条目（软链接 3、设备/FIFO 4）');
+      check.includes('untrusted trusted-links zip keeps all links skipped', untrustedLinksZip.text, '已跳过 7 个无法处理的文件（链接文件 3、特殊文件 4）；其余内容可正常预览。');
       for (const absent of ['alias.md', 'docs/sub-link', 'host-link', 'socket']) {
         const res = await fetchText(`${untrusted.url}/trusted-links.zip/${absent}`);
         check.eq(`untrusted trusted-links zip ${absent} not extracted`, res.status, 404);
       }
       const untrustedLinksSeven = await fetchText(`${untrusted.url}/trusted-links.7z/`);
-      check.includes('untrusted trusted-links 7z keeps all links skipped', untrustedLinksSeven.text, '已跳过 4 个不支持的链接或设备条目（软链接 3、设备/FIFO 1）');
+      check.includes('untrusted trusted-links 7z keeps all links skipped', untrustedLinksSeven.text, '已跳过 4 个无法处理的文件（链接文件 3、特殊文件 1）；其余内容可正常预览。');
       for (const absent of ['alias.md', 'docs/sub-link', 'host-link', 'pipe']) {
         const res = await fetchText(`${untrusted.url}/trusted-links.7z/${absent}`);
         check.eq(`untrusted trusted-links 7z ${absent} not extracted`, res.status, 404);
@@ -1261,13 +1261,13 @@ export default async function run(check) {
           const innerEntry = await fetchText(`${deeper.url}/nested.zip/inner.zip/note.md`);
           check.eq('archive-max-depth 1 blocks nested entry', innerEntry.status, 404);
           const outer = await fetchText(`${deeper.url}/nested.zip/`);
-          check.includes('archive-max-depth 1 explains limit on outer root', outer.text, '最深嵌套层（1 层）');
+          check.includes('archive-max-depth 1 explains limit on outer root', outer.text, '已达到压缩包最大嵌套层数（1 层）');
         }
         if (depth === 3) {
           const deepRoot = await fetchText(`${deeper.url}/nested.zip/inner.zip/deep.zip/`);
           check.eq('archive-max-depth 3 enters third layer', deepRoot.status, 200);
           check.includes('archive-max-depth 3 lists deep entries', deepRoot.text, 'deeper.zip');
-          check.includes('archive-max-depth 3 explains boundary', deepRoot.text, '最深嵌套层（3 层）');
+          check.includes('archive-max-depth 3 explains boundary', deepRoot.text, '已达到压缩包最大嵌套层数（3 层）');
           const deepMd = await fetchText(`${deeper.url}/nested.zip/inner.zip/deep.zip/deep.md`);
           check.eq('archive-max-depth 3 renders deep markdown', deepMd.status, 200);
           check.includes('archive-max-depth 3 deep content', deepMd.text, 'Deep markdown');

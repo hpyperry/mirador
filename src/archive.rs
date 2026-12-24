@@ -235,7 +235,7 @@ impl ArchiveError {
             return ArchiveErrorCopy {
                 title: "压缩包超出资源限制",
                 message: detail,
-                advice: "可以增大对应的资源限制后重试，或换一个更小的压缩包。可在设置页的「资源限制」分组调整。",
+                advice: "请换一个更小的压缩包，或在设置页「资源限制」调高上限。",
             };
         }
         if self.kind == ArchiveErrorKind::BadPassword {
@@ -340,35 +340,22 @@ impl SkippedEntries {
         }
     }
 
-    /// User-visible skipped-entry notice for the default (untrusted) policy.
-    pub fn notice(self) -> Option<String> {
-        self.notice_for(LinkPolicy::Skip)
-    }
-
     /// User-visible skipped-entry notice rendered on archive directory pages.
-    /// `None` when nothing was skipped, so ordinary archives stay silent. The
-    /// trusted wording no longer calls links unsupported because trusted
-    /// symlinks and in-archive hard links are followed instead.
-    pub fn notice_for(self, links: LinkPolicy) -> Option<String> {
+    /// `None` when nothing was skipped, so ordinary archives stay silent.
+    pub fn notice(self) -> Option<String> {
         if self.is_empty() {
             return None;
         }
         let mut parts = Vec::new();
-        if self.symlinks > 0 {
-            parts.push(format!("软链接 {}", self.symlinks));
-        }
-        if self.hardlinks > 0 {
-            parts.push(format!("硬链接 {}", self.hardlinks));
+        let links = self.symlinks + self.hardlinks;
+        if links > 0 {
+            parts.push(format!("链接文件 {links}"));
         }
         if self.special > 0 {
-            parts.push(format!("设备/FIFO {}", self.special));
+            parts.push(format!("特殊文件 {}", self.special));
         }
-        let what = match links {
-            LinkPolicy::Skip => "不支持的链接或设备条目",
-            LinkPolicy::Trusted => "无法处理的链接或设备条目",
-        };
         Some(format!(
-            "已跳过 {} 个{what}（{}）；这些条目不会被解压写出，其余内容可正常预览。",
+            "已跳过 {} 个无法处理的文件（{}）；其余内容可正常预览。",
             self.total(),
             parts.join("、")
         ))
@@ -407,20 +394,16 @@ impl FollowedLinks {
         if self.is_empty() {
             return None;
         }
-        let mut parts = Vec::new();
         let mut effects = Vec::new();
         if self.symlinks > 0 {
-            parts.push(format!("软链接 {}", self.symlinks));
-            effects.push("软链接按 Linux tar/unzip 语义跟随，可指向压缩包外的宿主路径");
+            effects.push(format!("{} 个链接可能指向压缩包以外的文件", self.symlinks));
         }
         if self.hardlinks > 0 {
-            parts.push(format!("硬链接 {}", self.hardlinks));
-            effects.push("硬链接仅指向包内已有条目");
+            effects.push(format!("{} 个链接只指向压缩包内已有的文件", self.hardlinks));
         }
         Some(format!(
-            "Trust 模式已解压 {} 个链接条目（{}）：{}。请只信任来源可靠的压缩包。",
+            "已在信任模式下处理 {} 个链接文件：{}。请只信任来源可靠的压缩包。",
             self.total(),
-            parts.join("、"),
             effects.join("；")
         ))
     }

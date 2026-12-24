@@ -9,7 +9,7 @@ pub(super) fn plugin() -> Box<dyn Plugin> {
             PluginKind::Builtin,
             &["ext.source", "assets"],
             &["highlight"],
-            "为源码页和 Markdown 代码块提供 highlight.js 高亮、Worker 与样式；关闭后不加载高亮资产、不输出语言类，源码仍可读",
+            "为源码与 Markdown 代码块提供语法高亮；关闭后显示为纯文本。",
         ),
         vec![
             Contribution::Service(ServiceKind::Highlight),

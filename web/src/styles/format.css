@@ -1,6 +1,6 @@
 /* ---- Temporary formatting failure dialog (#233) ---- */
 .format-failure-dialog {
-  width: min(480px, calc(100vw - 32px));
+  width: min(440px, calc(100vw - 32px));
   margin: auto;
   padding: 0;
   border: 1px solid var(--md-sys-color-outline-variant);
@@ -27,38 +27,12 @@
   font: var(--md-sys-typescale-title-large);
 }
 .format-failure-desc {
-  margin: 0; color: var(--md-sys-color-on-surface);
-  font: var(--md-sys-typescale-body-medium); line-height: 1.5;
-}
-.format-failure-hint {
   margin: 0; color: var(--md-sys-color-on-surface-variant);
   font: var(--md-sys-typescale-body-small); line-height: 1.55;
 }
-.format-failure-attempts {
-  margin: 0; color: var(--md-sys-color-on-surface-variant);
-  font: var(--md-sys-typescale-label-small);
-}
-.format-failure-settings {
-  display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px;
-  border: 1px solid var(--md-sys-color-outline-variant);
-  background: var(--md-sys-color-surface-container-lowest);
-}
-.format-failure-settings[hidden] { display: none; }
-.format-failure-settings-desc {
-  margin: 0; color: var(--md-sys-color-on-surface-variant);
-  font: var(--md-sys-typescale-body-small); line-height: 1.5;
-}
-.format-failure-command {
-  display: block; padding: 8px 10px; border-radius: 8px;
-  background: var(--md-sys-color-surface-container-highest);
-  color: var(--md-sys-color-on-surface);
-  font-family: var(--md-ref-typeface-code); font-size: 12px; line-height: 1.5;
-  overflow-wrap: anywhere; user-select: text;
-}
-.format-failure-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.format-failure-actions .action { height: 36px; min-height: 36px; padding: 0 16px; }
-@media (max-width: 520px) {
-  .format-failure-form { padding: 18px 16px 16px; }
-  .format-failure-actions { justify-content: stretch; }
-  .format-failure-actions .action { flex: 1 1 auto; }
+.format-failure-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+@media (max-width: 640px) {
+  .format-failure-form { padding: 18px 18px 16px; }
+  .format-failure-actions { flex-direction: column-reverse; }
+  .format-failure-actions .action { justify-content: center; }
 }

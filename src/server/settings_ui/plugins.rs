@@ -590,7 +590,7 @@ pub(super) fn plugin_summary_html(
     format!(
         "<details class=\"settings-group settings-disclosure settings-plugins\" id=\"settings-plugins\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">插件与能力</span>\
-         <span class=\"settings-summary-desc\">核心能力、内容与预览、格式化器开关；保存后生效</span></span>\
+         <span class=\"settings-summary-desc\">核心能力、内容与预览、格式化器开关</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
          {core_html}{content_html}{format_html}\

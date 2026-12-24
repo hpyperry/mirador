@@ -25,7 +25,7 @@ impl FormatFailure {
         Self::new(
             "busy",
             "当前有格式化任务正在进行。",
-            "请稍后重试；也可以保留原文。",
+            "请等当前任务完成后再试。",
         )
     }
 
@@ -33,7 +33,7 @@ impl FormatFailure {
         Self::new(
             "timeout",
             format!("格式化超时（{timeout_ms} ms）。"),
-            "文件可能过大，或格式化器没有响应。可以保留原文，或改用保守排版。",
+            "文件可能过大，或格式化器没有响应。",
         )
     }
 
@@ -44,7 +44,7 @@ impl FormatFailure {
                 "格式化输出超过上限（{}）。",
                 crate::limits::size_label(limit as u64)
             ),
-            "可以保留原文，或改用保守排版；也可在设置页调高「格式化输出上限」。",
+            "可在设置页调高「格式化输出上限」。",
         )
     }
 
@@ -52,7 +52,7 @@ impl FormatFailure {
         Self::new(
             "invalid",
             "格式化器返回了无法识别的内容。",
-            "可以保留原文，或改用保守排版；也可在设置页更换格式化器。",
+            "可在设置页更换格式化器。",
         )
     }
 
@@ -67,8 +67,8 @@ impl FormatFailure {
     fn unknown() -> Self {
         Self::new(
             "unknown",
-            "格式化器没有成功完成。",
-            "可以保留原文，或改用保守排版；也可在设置页检查工具配置。",
+            "格式化器没有返回结果。",
+            "可在设置页检查工具配置。",
         )
     }
 
@@ -83,7 +83,7 @@ impl FormatFailure {
             return Self::new(
                 "incompatible",
                 "当前格式化器的语言版本与这个文件不匹配。",
-                "可以改用保守排版，或在设置页选择兼容版本的格式化器。",
+                "可在设置页选择兼容该语言版本的格式化器。",
             );
         }
         if lower.contains("host is not trusted")
@@ -94,7 +94,7 @@ impl FormatFailure {
             return Self::new(
                 "offline",
                 "格式化器尝试联网获取配置，已被阻止。",
-                "请改用离线模式，或在设置页选择不需要联网的格式化器。",
+                "请改用不需要联网的格式化器。",
             );
         }
         if lower.contains("error")
@@ -106,7 +106,7 @@ impl FormatFailure {
             return Self::new(
                 "parse",
                 "当前格式化器无法解析这个文件。",
-                "文件可能使用了它暂不支持的语法或版本。可以改用保守排版，或在设置页选择兼容的格式化器。",
+                "文件可能使用了它暂不支持的语法或版本。",
             );
         }
         Self::unknown()
@@ -215,13 +215,8 @@ pub async fn execute_format_provider(
         .and_then(|value| value.to_str())
         .filter(|value| !value.is_empty())
         .unwrap_or("source.txt");
-    let temp = tempfile::tempdir().map_err(|_| {
-        FormatFailure::new(
-            "unknown",
-            "无法准备格式化环境。",
-            "请稍后重试，或保留原文。",
-        )
-    })?;
+    let temp = tempfile::tempdir()
+        .map_err(|_| FormatFailure::new("unknown", "无法准备格式化环境。", "请稍后重试。"))?;
     let mut first_failure: Option<FormatFailure> = None;
     let mut attempts = 0usize;
     let total = 1 + fallback_args.len();

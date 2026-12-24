@@ -651,8 +651,7 @@ fn instance_info_html(state: &AppState) -> String {
                  <div class=\"instance-pop\" id=\"instance-pop\" hidden role=\"dialog\" aria-label=\"实例信息\" \
                  data-instance-code=\"{code}\" data-instance-kind=\"{kind_key}\">\
                  <div class=\"instance-head\"><span class=\"instance-head-icon\">{info_icon}</span>\
-                 <div class=\"instance-heading\"><span class=\"instance-title\">实例信息</span>\
-                 <span class=\"instance-subtitle\">当前运行的 mirador 实例</span></div></div>\
+                 <div class=\"instance-heading\"><span class=\"instance-title\">实例信息</span></div></div>\
                  <div class=\"instance-rows\">\
                  <div class=\"instance-row\"><span class=\"instance-key\">类型</span>\
                  <span class=\"instance-value\"><span class=\"instance-pill{kind_class}\">{kind_label}</span></span></div>\
@@ -660,7 +659,6 @@ fn instance_info_html(state: &AppState) -> String {
                  <span class=\"instance-value instance-profile\">{profile}</span></div>\
                  <div class=\"instance-row\"><span class=\"instance-key\">运行码</span>\
                  <span class=\"instance-value\"><code class=\"instance-code\">{code}</code></span></div></div>\
-                 <p class=\"instance-hint\">在服务器执行 <code>mirador settings-link {code}</code> 生成设置页链接。</p>\
                  </div></div>",
                 info_icon = info_icon,
                 code = code,
@@ -707,11 +705,6 @@ fn appearance_pop_html(palette_options: &str) -> String {
          aria-label=\"外观：Material 3，跟随系统\" aria-expanded=\"false\" aria-controls=\"appearance-pop\" \
          data-tip=\"Material 3 · 跟随系统\">{palette}</button>\
          <div class=\"appearance-pop\" id=\"appearance-pop\" hidden>\
-         <div class=\"appearance-group\">\
-         <div class=\"appearance-label\" id=\"appearance-style-label\">风格</div>\
-         <div class=\"appearance-options\">\
-         <button class=\"appearance-opt\" type=\"button\" aria-checked=\"true\" disabled>\
-         <span class=\"icon material-symbols-rounded\" data-icon=\"palette\" aria-hidden=\"true\"></span>Material 3</button></div></div>\
          <div class=\"appearance-group\">\
          <div class=\"appearance-label\" id=\"appearance-palette-label\">色板</div>\
          <div class=\"appearance-options palette-options\" role=\"radiogroup\" aria-labelledby=\"appearance-palette-label\">\

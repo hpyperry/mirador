@@ -410,7 +410,7 @@ pub(super) async fn unlock_page(
          <input class=\"archive-lock-input\" id=\"archive-unlock-password\" name=\"password\" type=\"password\" \
          maxlength=\"512\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" \
          aria-required=\"true\" aria-describedby=\"archive-unlock-error\" autofocus></label>\
-         <p class=\"archive-lock-hint\">密码只用于本次解锁，不会写入配置、日志或地址栏；刷新或重新进入时会再次询问。</p>\
+         <p class=\"archive-lock-hint\">密码只用于本次解锁，不会保存；刷新或重新进入时会再次询问。</p>\
          <p class=\"archive-lock-error\" id=\"archive-unlock-error\" role=\"alert\"{error_hidden}>{error_text}</p>\
          <div class=\"archive-lock-actions\"><a class=\"action\" id=\"archive-unlock-cancel\" href=\"{cancel_attr}\">取消</a>\
          <button class=\"action primary\" id=\"archive-unlock-submit\" type=\"submit\">解锁预览</button></div>\

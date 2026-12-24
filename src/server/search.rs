@@ -406,13 +406,13 @@ fn render_search(
     if results.groups.is_empty() {
         if results.more {
             body.push_str(&format!(
-                "<div class=\"empty-state\">{}<div>本批已扫描 {} 个文件，暂未找到；可以继续搜索或换更短的关键词。</div></div>",
+                "<div class=\"empty-state\">{}<div>这一轮搜索了 {} 个文件，暂未找到。请换一个更短的关键词。</div></div>",
                 icon("search"),
                 results.scanned
             ));
         } else {
             body.push_str(&format!(
-                "<div class=\"empty-state\">{}<div>没有找到相关内容。试试更短的关键词。</div></div>",
+                "<div class=\"empty-state\">{}<div>没有找到相关内容。请换一个更短的关键词。</div></div>",
                 icon("search")
             ));
         }
@@ -442,7 +442,7 @@ fn render_search(
         };
         body.push_str(&format!(
             "<div class=\"search-more-wrap\" data-search-more=\"1\"{truncated_attr}>\
-             <p class=\"search-note\">本批已扫描 {} 个文件，还有更多文件尚未搜索。</p>\
+             <p class=\"search-note\">这一轮搜索了 {} 个文件，还有更多文件未搜索。</p>\
              <a class=\"action search-more\" href=\"{}\">{}<span>继续搜索</span></a></div>",
             results.scanned,
             escape_html(&more_href),

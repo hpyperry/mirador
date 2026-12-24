@@ -155,23 +155,36 @@ button.action { font-family: inherit; line-height: 1.2; }
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(0, 0, 0, .32);
+  background: rgba(0, 0, 0, .42);
 }
 .export-confirm {
   width: min(440px, calc(100vw - 32px));
-  padding: 22px 24px 18px;
-  border-radius: var(--md-sys-shape-corner-large);
+  padding: 22px 24px 20px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 20px;
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface);
   box-shadow: var(--md-sys-elevation-3);
 }
-.export-confirm-title { margin: 0 0 10px; font: var(--md-sys-typescale-title-large); font-weight: 500; }
+.export-confirm-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.export-confirm-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; flex: 0 0 auto; border-radius: 50%;
+  background: var(--md-sys-color-warning-container); color: var(--md-sys-color-on-warning-container);
+}
+.export-confirm-icon .icon.material-symbols-rounded { width: 22px; height: 22px; font-size: 22px; }
+.export-confirm-heading { display: grid; gap: 4px; min-width: 0; }
+.export-confirm-title { margin: 0; padding: 0; border-bottom: 0; font: var(--md-sys-typescale-title-large); }
+.export-confirm-desc {
+  margin: 0; color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-body-small); line-height: 1.55;
+}
 .export-confirm-message { margin: 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-medium); line-height: 1.6; }
-.export-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.export-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; padding-top: 4px; }
 .export-confirm.has-details {
   display: flex;
   flex-direction: column;
-  width: min(560px, calc(100vw - 32px));
+  width: min(440px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
 }
 .export-confirm-groups {

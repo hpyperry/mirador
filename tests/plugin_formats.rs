@@ -31,7 +31,7 @@ fn xsd_uses_builtin_xml_prettier_provider() {
 }
 
 #[test]
-fn prettier_plugin_description_names_xsd_and_formatter_limits() {
+fn prettier_plugin_description_lists_supported_formats() {
     let host = PluginHost::builtins();
     let prettier = host
         .records
@@ -39,7 +39,8 @@ fn prettier_plugin_description_names_xsd_and_formatter_limits() {
         .find(|record| record.descriptor.id == "format-prettier")
         .expect("format-prettier plugin record");
     let description = &prettier.descriptor.description;
-    assert!(description.contains("XML/XSD"), "{description}");
-    assert!(description.contains("无内置格式化器"), "{description}");
-    assert!(description.contains("shfmt"), "{description}");
+    assert!(description.contains("JSON"), "{description}");
+    assert!(description.contains("TypeScript"), "{description}");
+    assert!(description.contains("常见格式"), "{description}");
+    assert!(description.contains("不含 Shell"), "{description}");
 }

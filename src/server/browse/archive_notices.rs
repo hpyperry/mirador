@@ -10,11 +10,10 @@ pub(super) fn archive_notices_html(
     view: Option<&ArchiveView>,
     at_limit: bool,
     max_depth: u32,
-    links: archive::LinkPolicy,
 ) -> String {
     let mut items: Vec<(&'static str, &'static str, String)> = Vec::new();
     if let Some(view) = view {
-        if let Some(text) = view.skipped.notice_for(links) {
+        if let Some(text) = view.skipped.notice() {
             items.push(("archive-notice", "已跳过部分条目", text));
         }
         // Trusted archives that materialized links spell out the security cost
@@ -22,7 +21,7 @@ pub(super) fn archive_notices_html(
         if let Some(text) = view.followed.notice() {
             items.push((
                 "archive-notice archive-link-notice",
-                "链接条目已按 Trust 模式解压",
+                "链接文件已按信任模式处理",
                 text,
             ));
         }
@@ -34,7 +33,7 @@ pub(super) fn archive_notices_html(
             "archive-notice archive-depth-notice",
             "已达到最深嵌套层",
             format!(
-                "当前已处于允许的最深嵌套层（{max_depth} 层）：此目录中的压缩包按普通文件提供下载，不再展开。"
+                "已达到压缩包最大嵌套层数（{max_depth} 层）；此目录中的压缩包按普通文件提供下载。"
             ),
         ));
     }

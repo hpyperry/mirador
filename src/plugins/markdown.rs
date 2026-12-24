@@ -15,7 +15,7 @@ pub(super) fn plugin() -> Box<dyn Plugin> {
                 "assets",
             ],
             &["ext.markdown"],
-            "comrak 渲染、URL/协议重写、TOC、代码工具条、行定位、表格与排版增强",
+            "渲染 Markdown：目录、代码高亮、表格、删除线与行定位。",
         ),
         vec![
             Contribution::Preview(PreviewKind::Markdown, 700),

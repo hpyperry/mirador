@@ -121,7 +121,8 @@ export default async function run(check) {
         'resource limits group is a collapsible settings group',
         await page.evaluate(`(() => {
           const group = Array.from(document.querySelectorAll('details.settings-group')).find((item) => item.querySelector('.settings-summary-title')?.textContent === '资源限制');
-          return Boolean(group) && group.open === false && group.querySelector('.settings-summary-desc').textContent.includes('压缩包、搜索、文件夹打包与格式化');
+          const summary = group?.querySelector('.settings-summary-desc')?.textContent || '';
+          return Boolean(group) && group.open === false && summary.includes('压缩包、搜索、文件夹打包与格式化') && summary.includes('数值必须大于 0，0 不表示不限制');
         })()`),
         true,
       );
@@ -145,8 +146,8 @@ export default async function run(check) {
           const bad = panels.filter((panel) => !panel || panel.getAttribute('role') !== 'dialog' || panel.hidden !== true ||
             !panel.querySelector('.field-help__meaning')?.textContent?.trim() ||
             !Array.from(panel.querySelectorAll('.field-help__facts dt')).some((dt) => dt.textContent === '默认') ||
-            !Array.from(panel.querySelectorAll('.field-help__facts dt')).some((dt) => dt.textContent === '建议') ||
-            !panel.querySelector('.field-help__note')?.textContent?.trim());
+            !Array.from(panel.querySelectorAll('.field-help__facts dt')).some((dt) => dt.textContent === '建议'));
+          const emptyNote = panels.filter((panel) => panel.querySelector('.field-help__note') && !panel.querySelector('.field-help__note').textContent.trim()).length;
           const text = panels.map((panel) => panel?.textContent || '').join('\\n');
           const archive = document.getElementById('settings-help-archive_max_bytes')?.textContent || '';
           const time = document.getElementById('settings-help-search_scan_time_ms')?.textContent || '';
@@ -154,18 +155,19 @@ export default async function run(check) {
             count: triggers.length,
             keysMatch: JSON.stringify(keys) === JSON.stringify(expected),
             bad: bad.length,
+            emptyNote,
             leaks: ['LRU', 'TTL', 'token', '例如', '素材包'].filter((word) => text.includes(word)),
-            archive: archive.includes('200 MB – 2 GB') && archive.includes('必须大于 0（0 不表示不限制）'),
+            archive: archive.includes('可提高到 2 GB'),
             time: time.includes('800–2000 毫秒') && time.includes('1200 毫秒'),
           };
         })()`),
-        { count: 14, keysMatch: true, bad: 0, leaks: [], archive: true, time: true },
+        { count: 14, keysMatch: true, bad: 0, emptyNote: 0, leaks: [], archive: true, time: true },
       );
       check.eq(
         'client validates zero resource limit inline',
         await page.evaluate(`(() => {
           const error = document.getElementById('settings-error-archive_max_bytes_value');
-          return error && error.hidden === false && error.textContent.includes('必须大于 0（0 不表示不限制）') && document.querySelector('input[name="archive_max_bytes_value"]').getAttribute('aria-invalid') === 'true';
+          return error && error.hidden === false && error.textContent.includes('必须大于 0') && document.querySelector('input[name="archive_max_bytes_value"]').getAttribute('aria-invalid') === 'true';
         })()`),
         true,
       );
@@ -234,9 +236,9 @@ export default async function run(check) {
       );
 
       const invalidPosts = [
-        [{ archive_max_bytes: '0' }, '压缩包最大体积上限必须大于 0（0 不表示不限制）'],
-        [{ search_max_hits: '0' }, '搜索结果最多条数必须大于 0（0 不表示不限制）'],
-        [{ folder_zip_max_bytes: '0' }, '文件夹打包临时 zip 上限必须大于 0（0 不表示不限制）'],
+        [{ archive_max_bytes: '0' }, '压缩包最大体积上限必须大于 0'],
+        [{ search_max_hits: '0' }, '搜索结果最多条数必须大于 0'],
+        [{ folder_zip_max_bytes: '0' }, '文件夹打包临时 zip 上限必须大于 0'],
         [{ archive_max_entries: 'abc' }, '压缩包最多条目数必须是正整数'],
         [{ search_scan_files: '' }, '搜索单批最多扫描文件数不能为空'],
         [{ format_max_concurrency: '17' }, '格式化并发数不能超过 16'],
@@ -318,7 +320,7 @@ export default async function run(check) {
           && searchAfter.text.includes('已显示 1 个文件')
           && searchAfter.text.includes('已显示 2 条结果')
           && searchAfter.text.includes('data-search-truncated="1"')
-          && searchAfter.text.includes('本批已扫描 1 个文件'),
+          && searchAfter.text.includes('这一轮搜索了 1 个文件'),
         true,
       );
       const archiveAfter = await fetchText(`${settingsServer.url}/sample.zip/`);
@@ -402,7 +404,7 @@ export default async function run(check) {
       check.eq(
         'CLI search limits drive runtime batch size',
         search.status === 200
-          && search.text.includes('本批已扫描 1 个文件')
+          && search.text.includes('这一轮搜索了 1 个文件')
           && search.text.includes('data-search-truncated="1"')
           && search.text.includes('继续搜索'),
         true,

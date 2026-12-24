@@ -427,7 +427,7 @@ pub(super) async fn render_settings_page(
             escape_html(error)
         )
     } else if flash == Some(SettingsFlash::Saved) {
-        "<p class=\"source-note source-notice settings-saved\" id=\"settings-saved-status\" role=\"status\">设置已保存，尚未重启；点击“保存并重启”后生效。</p>".to_string()
+        "<p class=\"source-note source-notice settings-saved\" id=\"settings-saved-status\" role=\"status\">设置已保存。</p>".to_string()
     } else {
         String::new()
     };
@@ -574,7 +574,7 @@ pub(super) async fn settings_page(
             return settings_session_ended_page(
                 &state,
                 &format!(
-                    "设置链接无效或已过期，请重新运行 mirador settings-link {} 生成新链接。",
+                    "设置链接已失效，请重新运行 mirador settings-link {} 生成新链接。",
                     runtime.instance.code
                 ),
             )
@@ -622,7 +622,10 @@ pub(super) async fn settings_page(
         }
         return settings_session_ended_page(
             &state,
-            "设置会话已失效或服务已重启，请重新运行 mirador settings-link <新运行码> 生成新链接。",
+            &format!(
+                "设置链接已失效，请重新运行 mirador settings-link {} 生成新链接。",
+                runtime.instance.code
+            ),
         )
         .await;
     };

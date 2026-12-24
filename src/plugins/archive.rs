@@ -9,7 +9,7 @@ pub(super) fn plugin() -> Box<dyn Plugin> {
             PluginKind::Builtin,
             &["core.fs"],
             &["ext.archive"],
-            "ZIP/tar/7z 虚拟路径、解压缓存、安全上限与编码回退",
+            "预览 ZIP、tar、7z 压缩包；支持嵌套与加密压缩包。",
         ),
         vec![Contribution::Preview(PreviewKind::Archive, 900)],
     )

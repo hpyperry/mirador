@@ -193,7 +193,7 @@ export default async function run(check) {
     check.includes('partial batch result count is shown only, not a total', first.text, '已显示 40 条结果');
     check.excludes('partial batch never claims exact totals', first.text, 'data-search-exact="1"');
     check.includes('partial batch body is marked partial', first.text, 'data-search-state="partial"');
-    check.includes('continue note explains the per-batch scan', first.text, '本批已扫描');
+    check.includes('empty partial scan says the per-batch count and shorter-keyword advice', first.text, '这一轮搜索了');
     check.excludes('old inaccurate scanned-prefix copy is gone', first.text, '已扫描前');
     const nextUrl = match ? `${batchServer.url}${match[0].replaceAll('&amp;', '&')}` : '';
     const next = nextUrl ? await fetchText(nextUrl) : { text: '' };
@@ -235,7 +235,7 @@ export default async function run(check) {
       };
     })()`);
     check.eq('continue search stacks the note above the centered button', layout.direction === 'column' && layout.align === 'center' && layout.textAlign === 'center' && layout.noteAbove && layout.noteCenter <= 2 && layout.buttonCenter <= 2, true);
-    check.eq('continue note copy is accurate for the batch', layout.note.includes('本批已扫描') && layout.note.includes('还有更多文件尚未搜索') && !layout.note.includes('已扫描前'), true);
+    check.eq('continue note copy is accurate for the batch', layout.note.includes('这一轮搜索了') && layout.note.includes('还有更多文件未搜索') && !layout.note.includes('已扫描前'), true);
     check.eq('continue button keeps the cursor link', layout.label === '继续搜索' && layout.href.includes('__mirador=search') && layout.href.includes('q=batchneedle') && layout.href.includes('cursor='), true);
     check.eq('desktop continue area has no horizontal overflow', layout.overflow, true);
 

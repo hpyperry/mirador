@@ -111,21 +111,14 @@ async fn source_preview_href(
 }
 
 /// One-line notice shown when the file exceeds `--max-preview`.
-fn source_lite_notice(info: &FileInfo, size: usize, source_lite: bool) -> String {
+fn source_lite_notice(size: usize, source_lite: bool) -> String {
     if !source_lite {
         return String::new();
     }
-    let message = if info.kind == Kind::Markdown {
-        format!(
-            "文件超过预览上限（{}），已直接显示源码（轻量模式：关闭语法高亮、缩略图、页内搜索和行锚点）。",
-            format_size(size as u64)
-        )
-    } else {
-        format!(
-            "文件超过预览上限（{}），已启用轻量源码模式：关闭语法高亮、缩略图、页内搜索和行锚点。",
-            format_size(size as u64)
-        )
-    };
+    let message = format!(
+        "文件超过预览上限（{}），已改用轻量源码模式：关闭语法高亮、缩略图、页内搜索和行锚点。",
+        format_size(size as u64)
+    );
     format!(
         "<p class=\"source-note source-notice source-lite-notice\">{}</p>",
         escape_html(&message)
@@ -383,7 +376,7 @@ pub(super) async fn source_page(
         size,
     };
     let (source_markup, line_count) = view.markup();
-    let lite_notice = source_lite_notice(info, size, source_lite);
+    let lite_notice = source_lite_notice(size, source_lite);
     let head = source_page_head(SourceHeadInputs {
         state,
         path,

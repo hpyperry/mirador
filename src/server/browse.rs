@@ -610,16 +610,10 @@ fn empty_state_html(rel: &str, filtered: usize, safe: bool) -> String {
     // Formal, concise product copy: no colloquial phrasing and no internal
     // filtering details (hidden directory names, skip rules, allow-lists).
     let (title, description) = match state {
-        "filtered" => ("目录内容未显示", "该目录中暂无可显示的内容。"),
-        "safe" => (
-            "安全模式已隐藏部分内容",
-            "当前仅显示安全模式允许访问的内容。",
-        ),
-        "root" => (
-            "根目录为空",
-            "根目录中暂无文件或子目录，添加文件或文件夹后刷新页面即可查看。",
-        ),
-        _ => ("此目录为空", "该目录中暂无文件或子目录。"),
+        "filtered" => ("目录内容未显示", "暂无可显示的内容。"),
+        "safe" => ("安全模式已隐藏部分内容", "仅显示允许访问的内容。"),
+        "root" => ("根目录为空", "暂无文件或子目录。添加后刷新页面即可查看。"),
+        _ => ("此目录为空", "暂无文件或子目录。"),
     };
     let chip = if filtered_out {
         let (safe_class, icon_name, label) = if safe {
@@ -920,13 +914,8 @@ async fn list_dir_with(
     };
     let crumbs = page_crumbs(state, rel, PageKind::Dir);
     let gap_crumb = gap_crumb_html(&crumbs);
-    let links = archive_link_policy(state);
-    let notice = archive_notices::archive_notices_html(
-        archive,
-        archive_at_limit,
-        state.archive_max_depth,
-        links,
-    );
+    let notice =
+        archive_notices::archive_notices_html(archive, archive_at_limit, state.archive_max_depth);
     // The archive download is the only directory-level action; it sits on the
     // left of the main island head like every other file action. Notices share
     // that row as a top-right marker without pushing the columns below.

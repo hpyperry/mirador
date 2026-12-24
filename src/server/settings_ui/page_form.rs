@@ -170,64 +170,55 @@ pub(super) fn settings_error_field(message: &str) -> Option<&'static str> {
         .map(|(_, field)| *field)
 }
 
-#[allow(clippy::too_many_arguments)]
-/// Config location banner: instance config panel plus the shared global panel.
+fn normalize_display_path(path: &Path) -> String {
+    path.components()
+        .collect::<std::path::PathBuf>()
+        .display()
+        .to_string()
+}
+
+/// "实例信息" card, laid out like the "运行状态" card below it. The instance
+/// type lives on the 运行状态 heading; this card owns the run code row with
+/// its copy button plus the always-visible details (#234).
 pub(super) fn settings_config_banner(
     profile_location: Option<&instance::InstanceLocation>,
     instance_ctx: &RuntimeContext,
 ) -> String {
     let copy_icon = icon("copy");
-    let current_panel = match profile_location {
+    let (kind_class, kind_label) = if profile_location.is_some() {
+        ("", "持久实例")
+    } else {
+        (" is-ephemeral", "临时实例")
+    };
+    let (profile_row, config_row) = match profile_location {
         Some(location) => {
-            let settings_path = location.settings_path();
-            let saved = settings_path.exists();
-            let settings_state = if saved {
-                "已保存"
-            } else {
-                "尚未创建，使用默认值"
-            };
-            let state_class = if saved { "is-saved" } else { "is-pending" };
-            let config_dir = escape_html(&location.config_dir.display().to_string());
-            format!(
-                "<section class=\"settings-config-section\">\
-                 <div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">实例配置</h2>\
-                 <div class=\"settings-config-meta\"><span class=\"settings-config-kind\">共享 profile</span>\
-                 <span class=\"settings-config-code\">运行码 <code>{code}</code></span></div></div>\
-                 <dl class=\"settings-config-rows\">\
-                 <div class=\"settings-config-row\"><dt>Profile</dt><dd><code class=\"settings-config-inline\">{profile_name}</code></dd></div>\
-                 <div class=\"settings-config-row\"><dt>配置文件</dt><dd><span class=\"settings-config-file\"><code>settings.toml</code>\
-                 <span class=\"settings-config-state {state_class}\">{settings_state}</span></span></dd></div>\
-                 <div class=\"settings-config-row\"><dt>配置目录</dt><dd class=\"settings-config-path-row\">\
-                 <code class=\"settings-config-path\" id=\"settings-config-path\" title=\"{config_dir}\">{config_dir}</code>\
-                 <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-config-path\" aria-label=\"复制实例配置目录\" title=\"复制实例配置目录\">{copy_icon}</button></dd></div>\
-                 </dl>\
-                 <p class=\"settings-config-footnote\">共享 profile；各实例使用启动时的配置快照，修改后重启生效。</p>\
-                 </section>",
-                code = escape_html(&instance_ctx.code),
-                profile_name = escape_html(&location.display_name()),
-                config_dir = config_dir,
-                settings_state = settings_state,
-                state_class = state_class,
-                copy_icon = copy_icon
+            let profile_name = escape_html(&location.display_name());
+            let config_dir = escape_html(&normalize_display_path(&location.config_dir));
+            (
+                format!(
+                    "<div class=\"settings-config-row\"><dt>Profile</dt><dd><code class=\"settings-config-inline\" id=\"settings-profile-name\">{profile_name}</code>\
+                     <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-profile-name\" aria-label=\"复制 Profile 名称\" title=\"复制 Profile 名称\">{copy_icon}</button></dd></div>"
+                ),
+                format!(
+                    "<div class=\"settings-config-row\"><dt>配置目录</dt><dd class=\"settings-config-path-row\">\
+                     <code class=\"settings-config-path\" id=\"settings-config-path\" title=\"{config_dir}\">{config_dir}</code>\
+                     <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-config-path\" aria-label=\"复制实例配置目录\" title=\"复制实例配置目录\">{copy_icon}</button></dd></div>"
+                ),
             )
         }
-        None => format!(
-            "<section class=\"settings-config-section\">\
-             <div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">实例配置</h2>\
-             <div class=\"settings-config-meta\"><span class=\"settings-config-kind is-ephemeral\">临时实例</span>\
-             <span class=\"settings-config-code\">运行码 <code>{code}</code></span></div></div>\
-             <dl class=\"settings-config-rows\">\
-             <div class=\"settings-config-row\"><dt>配置来源</dt><dd><span class=\"settings-config-state is-pending\">内存</span></dd></div>\
-             <div class=\"settings-config-row\"><dt>配置文件</dt><dd><span class=\"settings-config-state is-pending\">无</span></dd></div>\
-             </dl>\
-             </section>",
-            code = escape_html(&instance_ctx.code)
-        ),
+        None => (String::new(), String::new()),
     };
-    let shared_panel = format!(
-        "<section class=\"settings-config-section settings-config-section-shared\">\
-         <div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">全局共享配置</h2>\
-         </div>\
+    format!(
+        "<section class=\"settings-config-banner\" id=\"settings-config-banner\">\
+         <div class=\"settings-config-head\"><span class=\"settings-config-icon\">{head_icon}</span>\
+         <div class=\"settings-config-heading\"><span class=\"settings-config-title\">实例信息</span></div>\
+         <span class=\"settings-config-kind{kind_class}\">{kind_label}</span></div>\
+         <div class=\"settings-config-grid is-single\"><section class=\"settings-config-section\">\
+         <dl class=\"settings-config-rows\">\
+         <div class=\"settings-config-row\"><dt>运行码</dt><dd><code class=\"settings-config-inline\" id=\"settings-instance-code\">{code}</code>\
+         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-instance-code\" aria-label=\"复制运行码\" title=\"复制运行码\">{copy_icon}</button></dd></div>\
+         {profile_row}{config_row}</dl>\
+         <h3 class=\"settings-instance-subhead\">共享配置</h3>\
          <dl class=\"settings-config-rows\">\
          <div class=\"settings-config-row\"><dt>插件与格式化器</dt><dd class=\"settings-config-path-row\">\
          <code class=\"settings-config-path\" id=\"settings-plugins-path\" title=\"{plugins}\">{plugins}</code>\
@@ -235,21 +226,16 @@ pub(super) fn settings_config_banner(
          <div class=\"settings-config-row\"><dt>Trust 与安全级别</dt><dd class=\"settings-config-path-row\">\
          <code class=\"settings-config-path\" id=\"settings-trust-path\" title=\"{trust_path}\">{trust_path}</code>\
          <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-trust-path\" aria-label=\"复制 Trust 配置路径\" title=\"复制 Trust 配置路径\">{copy_icon}</button></dd></div>\
-         </dl>\
-         </section>",
+         </dl></section></div></section>",
+        code = escape_html(&instance_ctx.code),
+        profile_row = profile_row,
+        config_row = config_row,
         plugins = escape_html(&settings::plugins_path_display()),
         trust_path = escape_html(&trust::config_path_display()),
-        copy_icon = copy_icon
-    );
-    format!(
-        "<div class=\"settings-config-banner\" id=\"settings-config-banner\">\
-         <div class=\"settings-config-head\">\
-         <span class=\"settings-config-icon\">{icon}</span>\
-         <div class=\"settings-config-heading\"><span class=\"settings-config-title\">配置位置</span></div></div>\
-         <div class=\"settings-config-grid\">{current_panel}{shared_panel}</div></div>",
-        icon = icon("description"),
-        current_panel = current_panel,
-        shared_panel = shared_panel
+        copy_icon = copy_icon,
+        head_icon = icon("description"),
+        kind_class = kind_class,
+        kind_label = kind_label,
     )
 }
 
@@ -629,11 +615,12 @@ pub(super) fn settings_form_html(input: &SettingsFormInput<'_>) -> String {
          {export}\
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">资源限制</span>\
-         <span class=\"settings-summary-desc\">压缩包、搜索、文件夹打包与格式化的资源上限</span></span>\
+         <span class=\"settings-summary-desc\">压缩包、搜索、文件夹打包与格式化的资源上限；数值必须大于 0，0 不表示不限制</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">{resource_limits_fields}</div></details>\
          {tls}\
          {plugin_section}\
+         <p class=\"settings-save-hint\" id=\"settings-save-hint\">所有设置的修改，保存后需重启 mirador 生效。</p>\
          <div class=\"settings-actions\">\
          <button class=\"action\" type=\"submit\" name=\"action\" value=\"save\">保存</button>\
          <button class=\"action primary\" type=\"submit\" name=\"action\" value=\"restart\">保存并重启</button></div></form>",

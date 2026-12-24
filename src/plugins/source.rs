@@ -15,7 +15,7 @@ pub(super) fn plugin() -> Box<dyn Plugin> {
                 "assets",
             ],
             &["ext.source"],
-            "源码页头、行号与高亮、分块懒加载、minimap、页内查找、轻量模式；按 format 能力显示格式化入口",
+            "源码页：行号、高亮、按需加载、页内查找与轻量模式；支持格式化。",
         ),
         vec![
             Contribution::Preview(PreviewKind::Source, 100),

@@ -525,14 +525,12 @@ class FormatController {
   /** Run the candidates through the content-preservation gate. */
   private async requestFormat(): Promise<
     | { ok: true; text: string }
-    | { ok: false; failure: FormatFailureInfo; attempted: number }
+    | { ok: false; failure: FormatFailureInfo }
   > {
     const text = sourceText(this.source);
     let contentRejected: FormatCandidate | null = null;
     let firstFailure: FormatFailureInfo | null = null;
-    let attempted = 0;
     for (const candidate of this.candidates) {
-      attempted += 1;
       const result =
         candidate.engine === "system"
           ? await formatOnServer(
@@ -565,13 +563,12 @@ class FormatController {
     }
     return {
       ok: false,
-      attempted,
       failure:
         firstFailure ??
         {
           kind: "unknown",
-          message: "格式化器没有成功完成。",
-          hint: "可以保留原文，或改用保守排版；也可在设置页检查工具配置。",
+          message: "格式化器没有返回结果。",
+          hint: "可在设置页检查工具配置。",
         },
     };
   }
@@ -612,7 +609,7 @@ class FormatController {
           this.finishOverlay();
           if (!result.ok) {
             this.paint(false);
-            this.showFailure(result.failure, result.attempted);
+            this.showFailure(result.failure);
             return;
           }
           this.formatted = result.text;
@@ -622,16 +619,13 @@ class FormatController {
     });
   }
 
-  /** Formal M3 failure dialog: explains the outcome and offers safe actions. */
-  private showFailure(failure: FormatFailureInfo, attempted: number): void {
+  /** Short failure dialog: message as subtitle, with no body copy. */
+  private showFailure(failure: FormatFailureInfo): void {
     this.failureDialog?.remove();
     const text = sourceText(this.source);
     const language = this.candidates[0]?.language || "";
     const conservative = conservativeFormat(text, language);
     const canConservative = conservative !== text;
-    const code =
-      document.getElementById("instance-pop")?.getAttribute("data-instance-code") || "";
-    const command = `mirador settings-link ${code || "<运行码>"}`;
     const dialog = document.createElement("dialog");
     dialog.className = "format-failure-dialog";
     dialog.id = "format-failure-dialog";
@@ -644,24 +638,13 @@ class FormatController {
       '<h2 class="format-failure-title" id="format-failure-title">格式化未完成</h2>' +
       '<p class="format-failure-desc" id="format-failure-desc"></p>' +
       "</div></div>" +
-      '<p class="format-failure-hint" id="format-failure-hint"></p>' +
-      '<p class="format-failure-attempts" id="format-failure-attempts"></p>' +
-      '<div class="format-failure-settings" id="format-failure-settings" hidden>' +
-      '<p class="format-failure-settings-desc">在服务器执行下面的命令打开设置页，再进入「插件与能力」→「格式化器」配置工具路径。</p>' +
-      '<code class="format-failure-command"></code>' +
-      "</div>" +
       '<div class="format-failure-actions">' +
-      '<button type="button" class="action" data-format-failure="keep">保留原文</button>' +
+      '<button type="button" class="action" data-format-failure="keep">确定</button>' +
       (canConservative
-        ? '<button type="button" class="action primary" data-format-failure="conservative">使用保守排版</button>'
+        ? '<button type="button" class="action primary" data-format-failure="conservative">简单格式化</button>'
         : "") +
-      '<button type="button" class="action" data-format-failure="settings">设置工具路径</button>' +
       "</div></div>";
     dialog.querySelector("#format-failure-desc")!.textContent = failure.message;
-    dialog.querySelector("#format-failure-hint")!.textContent = failure.hint;
-    dialog.querySelector("#format-failure-attempts")!.textContent =
-      attempted > 1 ? `已尝试 ${attempted} 个格式化器，均未成功。` : "原文件内容没有被修改。";
-    dialog.querySelector(".format-failure-command")!.textContent = command;
     dialog.addEventListener("close", () => {
       if (this.failureDialog === dialog) this.failureDialog = null;
       dialog.remove();
@@ -678,10 +661,6 @@ class FormatController {
       dialog.close();
       this.formatted = conservative;
       this.show(conservative);
-    });
-    dialog.querySelector('[data-format-failure="settings"]')?.addEventListener("click", () => {
-      const panel = dialog.querySelector<HTMLElement>("#format-failure-settings");
-      if (panel) panel.hidden = !panel.hidden;
     });
     document.body.appendChild(dialog);
     this.failureDialog = dialog;

@@ -7,6 +7,12 @@ import { copyWithFeedback } from "../copy-feedback";
 import { showToast } from "../utils";
 import { SettingsSession } from "./settings-session";
 
+/** The command that recreates the settings link for this instance. */
+function settingsLinkCommand(): string {
+  const code = document.getElementById("settings-instance-code")?.textContent?.trim();
+  return code ? `mirador settings-link ${code}` : "mirador settings-link <运行码>";
+}
+
 /** Wiring, submit and dialog flows for the standalone settings page. */
 export class SettingsController extends SettingsSession {
   async submitSettings(origin: "confirm" | "profile"): Promise<void> {
@@ -61,7 +67,7 @@ export class SettingsController extends SettingsSession {
       } else {
         const fallback =
           response.status === 404
-            ? "设置会话已失效或服务已重启，请重新运行 mirador settings-link 生成新链接后重试。"
+            ? `设置链接已失效，请重新运行 ${settingsLinkCommand()} 生成新链接。`
             : `保存设置失败（HTTP ${response.status}），请重试。`;
         outcome = {
           ok: false,
@@ -450,14 +456,16 @@ export class SettingsController extends SettingsSession {
       window.setTimeout(() => {
         this.keepUnlocked = true;
         showSessionEnded(
-          "设置会话已过期，请重新运行 mirador settings-link 生成新链接。",
+          `设置链接已失效，请重新运行 ${settingsLinkCommand()} 生成新链接。`,
         );
       }, this.sessionMs);
     }
     document
       .querySelectorAll<HTMLButtonElement>("[data-copy-config]")
       .forEach((button) => {
-        button.addEventListener("click", () => {
+        button.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
           const target = document.querySelector<HTMLElement>(
             button.dataset.copyConfig || "",
           );

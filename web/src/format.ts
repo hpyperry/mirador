@@ -17,25 +17,25 @@ export type FormatAttempt =
 const WORKER_TIMEOUT: FormatFailureInfo = {
   kind: 'timeout',
   message: '格式化超时，浏览器内的格式化器没有在限定时间内完成。',
-  hint: '文件可能过大，或语法较复杂。可以保留原文，或改用保守排版。',
+  hint: '文件可能过大，或语法较复杂。',
 };
 
 const WORKER_UNAVAILABLE: FormatFailureInfo = {
   kind: 'unavailable',
   message: '浏览器内的格式化器无法加载。',
-  hint: '可以保留原文，或改用保守排版。',
+  hint: '请刷新页面后重试。',
 };
 
 const WORKER_PARSE: FormatFailureInfo = {
   kind: 'parse',
   message: '当前格式化器无法解析这个文件。',
-  hint: '文件可能包含语法错误，或使用了当前格式化器不支持的语法。可以改用保守排版，或修正语法后重试。',
+  hint: '文件可能包含语法错误，或使用了当前格式化器不支持的语法。',
 };
 
 const SERVER_FAILURE: FormatFailureInfo = {
   kind: 'unknown',
-  message: '格式化器没有成功完成。',
-  hint: '可以保留原文，或改用保守排版；也可在设置页检查工具配置。',
+  message: '格式化器没有返回结果。',
+  hint: '可在设置页检查工具配置。',
 };
 
 const FORMAT_TIMEOUT = 5000;
@@ -140,7 +140,7 @@ export async function formatOnServer(
       failure: {
         kind: 'unavailable',
         message: '无法连接本机的格式化服务。',
-        hint: '可以保留原文，或改用保守排版；也可稍后重试。',
+        hint: '请稍后重试。',
       },
     };
   } finally {

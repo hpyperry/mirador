@@ -24,7 +24,7 @@ async fn archive_nested_layers_respect_depth_limit() {
         "nested container download points at the inner archive"
     );
     assert!(html.contains("archive-depth-notice"), "{html}");
-    assert!(html.contains("最深嵌套层（2 层）"), "{html}");
+    assert!(html.contains("已达到压缩包最大嵌套层数（2 层）"), "{html}");
 
     let (status, _, body) =
         call(router.clone(), Method::GET, "/nested.zip/inner.zip/note.md").await;
@@ -147,7 +147,7 @@ async fn archive_nested_layers_respect_depth_limit() {
     let html = String::from_utf8(body).unwrap();
     assert!(html.contains("deep.md"), "{html}");
     assert!(html.contains("deeper.zip"), "{html}");
-    assert!(html.contains("最深嵌套层（3 层）"), "{html}");
+    assert!(html.contains("已达到压缩包最大嵌套层数（3 层）"), "{html}");
     assert!(
         html.contains("href=\"/nested.zip/inner.zip/deep.zip/deeper.zip?download=1\""),
         "{html}"
@@ -311,7 +311,7 @@ async fn archive_nested_layers_keep_security_and_budget() {
     assert_eq!(status, StatusCode::OK);
     let outer = String::from_utf8(body).unwrap();
     assert!(
-        outer.contains("已跳过 1 个不支持的链接或设备条目（软链接 1）"),
+        outer.contains("已跳过 1 个无法处理的文件（链接文件 1）"),
         "{outer}"
     );
     let (status, _, body) = call(
@@ -323,7 +323,7 @@ async fn archive_nested_layers_keep_security_and_budget() {
     assert_eq!(status, StatusCode::OK);
     let inner = String::from_utf8(body).unwrap();
     assert!(
-        inner.contains("已跳过 3 个不支持的链接或设备条目（软链接 2、设备/FIFO 1）"),
+        inner.contains("已跳过 3 个无法处理的文件（链接文件 2、特殊文件 1）"),
         "{inner}"
     );
     for uri in [
@@ -343,7 +343,7 @@ async fn archive_nested_layers_keep_security_and_budget() {
         assert_eq!(status, StatusCode::OK);
         let outer = String::from_utf8(body).unwrap();
         assert!(
-            outer.contains("Trust 模式已解压 1 个链接条目（软链接 1）"),
+            outer.contains("已在信任模式下处理 1 个链接文件：1 个链接可能指向压缩包以外的文件"),
             "{outer}"
         );
         assert_eq!(
@@ -361,11 +361,11 @@ async fn archive_nested_layers_keep_security_and_budget() {
         assert_eq!(status, StatusCode::OK);
         let inner = String::from_utf8(body).unwrap();
         assert!(
-            inner.contains("Trust 模式已解压 2 个链接条目（软链接 2）"),
+            inner.contains("已在信任模式下处理 2 个链接文件：2 个链接可能指向压缩包以外的文件"),
             "{inner}"
         );
         assert!(
-            inner.contains("已跳过 1 个无法处理的链接或设备条目（设备/FIFO 1）"),
+            inner.contains("已跳过 1 个无法处理的文件（特殊文件 1）"),
             "{inner}"
         );
         let (status, _, body) = call(

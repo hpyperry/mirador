@@ -28,8 +28,8 @@ export default async function run(check) {
     const closed = await fetchText(cleanUrl);
     check.eq('settings page requires one-time link', closed.status, 404);
     check.eq('settings content hidden without link', closed.text.includes('settings-form'), false);
-    check.includes('expired settings page explains session state', closed.text, '设置会话已失效或服务已重启');
-    check.includes('expired settings page gives settings-link command', closed.text, 'mirador settings-link &lt;新运行码&gt;');
+    check.includes('expired settings page explains session state', closed.text, '设置链接已失效');
+    check.includes('expired settings page gives settings-link command', closed.text, `mirador settings-link ${server.runtimeCode}`);
     check.eq('settings origin unmarked settings is 404', (await fetch(`${server.settingsUrl}/settings`)).status, 404);
     check.eq('removed unlock endpoint is gone', (await fetch(`${server.settingsUrl}/settings/unlock?__mirador=settings`)).status, 404);
     check.eq('unmarked settings path on main is a file path', (await fetch(`${server.url}/settings`)).status, 404);
@@ -81,9 +81,8 @@ export default async function run(check) {
     check.includes('settings form exposes settings port', settingsHtml, 'name="settings_port"');
     check.includes('settings shows prominent config file banner', settingsHtml, 'id="settings-config-banner"');
     check.includes('settings banner shows ephemeral instance', settingsHtml, '临时实例');
-    check.includes('settings banner ephemeral config file shows none', settingsHtml, '<dt>配置文件</dt><dd><span class=\"settings-config-state is-pending\">无</span></dd>');
-    check.includes('settings banner ephemeral config source is memory', settingsHtml, '<dt>配置来源</dt><dd><span class=\"settings-config-state is-pending\">内存</span></dd>');
-    check.includes('settings banner shows global shared config', settingsHtml, '全局共享配置');
+    check.eq('settings banner ephemeral hides profile and file state rows', settingsHtml.includes('<dt>Profile</dt>') || settingsHtml.includes('<dt>配置文件</dt>') || settingsHtml.includes('<dt>配置来源</dt>'), false);
+    check.includes('settings banner shows shared config', settingsHtml, '共享配置');
     check.eq('ephemeral instance has no config dir', server.instanceDir, null);
     check.eq('ephemeral instance has no settings.toml path', server.settingsPath, null);
     check.includes('settings page has profile dialog for ephemeral', settingsHtml, 'id="settings-profile-dialog"');
@@ -105,7 +104,7 @@ export default async function run(check) {
     check.includes('instance info pop shows runtime code', infoPop, `data-instance-code="${server.runtimeCode}"`);
     check.includes('instance info pop shows ephemeral label', infoPop, '临时实例');
     check.includes('instance info pop shows memory profile state', infoPop, '无（仅内存配置）');
-    check.includes('instance info pop shows settings link hint', infoPop, `mirador settings-link ${server.runtimeCode}`);
+    check.eq('instance info pop omits the settings link command', infoPop.includes('mirador settings-link'), false);
     check.eq('instance info pop omits absolute root and config paths', infoPop.includes(server.root) || infoPop.includes(server.configDir), false);
     await page.evaluate(`document.getElementById('instance-toggle').click()`);
     check.eq('instance info button opens popover', await page.waitFor(`document.getElementById('instance-pop')?.hidden === false`, 2000), true);
@@ -289,7 +288,7 @@ export default async function run(check) {
     });
     const noSessionJson = await readJson(noSessionJsonResponse);
     check.eq('missing session returns a JSON error', noSessionJson.status, 404);
-    check.eq('missing session JSON error explains expiry', noSessionJson.body?.error?.includes('设置会话已过期'), true);
+    check.eq('missing session JSON error explains expiry', noSessionJson.body?.error?.includes('设置链接已失效') && noSessionJson.body?.error?.includes(`mirador settings-link ${server.runtimeCode}`), true);
     check.eq('JSON validation failures create no profile', existsSync(join(server.configDir, 'instances', 'main')), false);
     const stalePlugin = await post({
       ...base,
@@ -331,14 +330,14 @@ export default async function run(check) {
     check.eq('settings save without restart returns to clean url', saveOnly.headers.get('location'), '/settings?__mirador=settings');
     const savedPage = await fetchText(cleanUrl, { headers: { cookie } });
     check.eq('save without restart keeps session alive', savedPage.status, 200);
-    check.includes('save without restart shows server-rendered saved notice', savedPage.text, '设置已保存，尚未重启');
+    check.includes('save without restart shows server-rendered saved notice', savedPage.text, '设置已保存。');
     check.eq('saved notice renders above config banner', savedPage.text.indexOf('settings-saved-status') < savedPage.text.indexOf('settings-config-banner'), true);
     const savedReload = await fetchText(cleanUrl, { headers: { cookie } });
-    check.eq('saved notice is one-shot on reload', savedReload.text.includes('设置已保存，尚未重启'), false);
+    check.eq('saved notice is one-shot on reload', savedReload.text.includes('设置已保存。'), false);
     check.eq('saved notice does not use query flags', savedPage.text.includes('saved=1'), false);
     check.eq('plain save keeps the reusable link valid', (await openSettingsLink(cliLink)).status, 303);
     check.includes('save without restart shows saved value', savedPage.text, 'value="2K"');
-    check.includes('promoted settings page shows shared profile', savedPage.text, '共享 profile');
+    check.includes('promoted settings page shows shared config', savedPage.text, '共享配置');
     check.includes('promoted settings page shows profile name', savedPage.text, 'main');
     const promotedHome = await fetchText(`${server.url}/`);
     const promotedInfo = (/<div class="instance-pop"[\s\S]*?<\/div><\/div><\/div>/.exec(promotedHome.text) || [''])[0];
@@ -371,7 +370,7 @@ export default async function run(check) {
     const settingsAfter = await fetchText(cleanUrl, { headers: { cookie } });
     check.eq('new session loads settings after restart', settingsAfter.status, 200);
     check.includes('settings page shows saved value after restart', settingsAfter.text, 'value="1K"');
-    check.eq('settings banner shows saved instance config after restart', settingsAfter.text.includes('settings.toml') && settingsAfter.text.includes('is-saved">已保存'), true);
+    check.eq('settings banner shows saved profile identity after restart', settingsText(settingsAfter.text, 'settings-profile-name'), 'main');
     const tokenAfter = (/name="csrf" value="([^"]+)"/.exec(settingsAfter.text) || [])[1] || '';
 
     const oldCookie = cookie;
@@ -482,7 +481,7 @@ export default async function run(check) {
       return {
         missingDefault: panels.filter((panel) => !Array.from(panel.querySelectorAll('.field-help__facts dt')).some((dt) => dt.textContent === '默认')).length,
         missingAdvice: panels.filter((panel) => !Array.from(panel.querySelectorAll('.field-help__facts dt')).some((dt) => dt.textContent === '建议')).length,
-        missingNote: panels.filter((panel) => !panel.querySelector('.field-help__note')?.textContent?.trim()).length,
+        emptyNote: panels.filter((panel) => panel.querySelector('.field-help__note') && !panel.querySelector('.field-help__note').textContent.trim()).length,
         leaks: ['LRU', 'TTL', 'token', '同源', '例如', '素材包', 'AI '].filter((word) => text.includes(word)),
         archive: document.getElementById('settings-help-archive_max_bytes')?.textContent || '',
         maxPreview: document.getElementById('settings-help-max_preview')?.textContent || '',
@@ -490,11 +489,12 @@ export default async function run(check) {
         prettier: document.getElementById('settings-help-plugin-format-prettier')?.textContent || '',
         rustfmtPath: document.getElementById('settings-help-plugin-path-rustfmt')?.textContent || '',
         markdownTitle: document.getElementById('settings-help-plugin-ext-markdown')?.querySelector('.field-help__title')?.textContent || '',
+        resourceSummary: Array.from(document.querySelectorAll('.settings-summary-desc')).map((node) => node.textContent || '').find((text) => text.includes('压缩包、搜索')) || '',
       };
     })()`);
-    check.eq('every help panel states default, advice and a boundary note', [helpCopy.missingDefault, helpCopy.missingAdvice, helpCopy.missingNote], [0, 0, 0]);
+    check.eq('every help panel states default and advice and omits empty note rows', [helpCopy.missingDefault, helpCopy.missingAdvice, helpCopy.emptyNote], [0, 0, 0]);
     check.eq('help copy stays formal without examples or implementation terms', helpCopy.leaks, []);
-    check.includes('archive help gives the default and suggested range', helpCopy.archive, '200 MB – 2 GB'); check.includes('archive help states the positive-limit boundary', helpCopy.archive, '必须大于 0（0 不表示不限制）');
+    check.includes('archive help gives the raised advice', helpCopy.archive, '可提高到 2 GB'); check.includes('resource section states the positive-limit boundary once', helpCopy.resourceSummary, '数值必须大于 0，0 不表示不限制');
     check.includes('preview help explains zero as unlimited', helpCopy.maxPreview, '0 表示不限制');
     check.includes('cache help omits LRU wording and describes automatic cleanup', helpCopy.cache, '自动清理较早的缓存');
     check.includes('formatter help keeps its supported file types', helpCopy.prettier, 'TypeScript');
@@ -502,14 +502,14 @@ export default async function run(check) {
     check.eq('content plugin help uses the visible plugin title', helpCopy.markdownTitle, 'Markdown 渲染');
     const relocatedHelp = await page.evaluate(`(() => {
       const help = (key) => document.getElementById('settings-help-' + key)?.textContent || '', paths = Array.from(document.querySelectorAll('#settings-page .settings-disclosure-body > p.settings-path'));
-      return { port: help('port'), root: help('root'), depth: help('archive_max_depth'), trusted: help('trusted'), tls: help('tls_cert_path'), pathHelp: help('plugin-path-rustfmt'), directPaths: paths.map((node) => node.textContent || ''), pluginTiming: document.querySelector('#settings-plugins .settings-summary-desc')?.textContent || '' };
+      return { port: help('port'), root: help('root'), depth: help('archive_max_depth'), trusted: help('trusted'), tls: help('tls_cert_path'), pathHelp: help('plugin-path-rustfmt'), directPaths: paths.map((node) => node.textContent || ''), pluginTiming: document.querySelector('#settings-plugins .settings-summary-desc')?.textContent || '', saveHint: document.getElementById('settings-save-hint')?.textContent || '' };
     })()`);
     for (const [name, text, needle] of [
-      ['port help now carries the actual-binding and save timing facts', relocatedHelp.port, '启动时实际绑定的端口'], ['root help carries profile restart timing', relocatedHelp.root, '保存后写入 Profile，重启后生效'],
-      ['depth help explains per-layer extraction', relocatedHelp.depth, '内层包按需逐层解压'], ['trust help states the CSP and script consequence', relocatedHelp.trusted, '无 CSP，脚本直接执行并可读取全站数据'], ['TLS help explains upload priority', relocatedHelp.tls, '同时提供时上传文件优先'], ['formatter path help explains the fallback order', relocatedHelp.pathHelp, '回退内置 Prettier'],
+      ['port help carries the actual-binding fact', relocatedHelp.port, '页面显示实际绑定的端口'], ['root help carries profile save timing', relocatedHelp.root, '保存后写入 Profile'],
+      ['depth help explains the upper limit', relocatedHelp.depth, '到上限后按普通文件下载'], ['trust help states the CSP and script consequence', relocatedHelp.trusted, '主站点直接执行脚本（无 CSP）'], ['TLS help explains upload priority', relocatedHelp.tls, '同时提供时上传优先'], ['formatter path help explains the fallback order', relocatedHelp.pathHelp, '回退内置 Prettier'],
     ]) check.includes(name, text, needle);
     check.eq('long field explanations are gone from under the controls', relocatedHelp.directPaths.length === 1 && relocatedHelp.directPaths[0].includes('当前监听'), true);
-    check.includes('plugin switch timing sits in the group summary', relocatedHelp.pluginTiming, '保存后生效');
+    check.eq('plugin summary no longer repeats save timing', relocatedHelp.pluginTiming.includes('保存后生效'), false); check.includes('global save hint explains plugin switch timing', relocatedHelp.saveHint, '保存后需重启 mirador 生效');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
     const helpPoint = async (key) => {
       await page.evaluate(`document.querySelector('[data-help-trigger="${key}"]').scrollIntoView({ block: 'center' })`);
@@ -732,7 +732,7 @@ export default async function run(check) {
       check.includes('manual profile settings page shows profile dir', profilePage.text, profileServer.instanceDir);
       check.includes('manual profile settings page reads stored max preview', profilePage.text, 'value="777K"');
       check.eq('profile-backed root field is editable', /name="root"[^>]*readonly/.test(profilePage.text), false);
-      check.eq('manual profile settings page marks saved config', profilePage.text.includes('settings.toml') && profilePage.text.includes('is-saved">已保存'), true);
+      check.eq('manual profile settings page shows profile identity', profilePage.text.includes('id="settings-profile-name"'), true);
     } finally {
       await profileServer.stop();
       await rm(customProfileDir, { recursive: true, force: true }).catch(() => {});
@@ -1318,7 +1318,7 @@ export default async function run(check) {
         check.eq('shared profile sessions open independently', sessA.status === 303 && sessB.status === 303, true);
         const pageA = await fetchText(`${profA.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: sessA.cookie } });
         const pageB = await fetchText(`${profB.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: sessB.cookie } });
-        check.includes('shared profile settings page notes sharing', pageA.text, '共享 profile');
+        check.includes('shared profile settings page notes sharing', pageA.text, '共享配置');
         check.includes('shared profile second instance page works', pageB.text, 'settings-config-banner');
         const tokenA = (/name="csrf" value="([^"]+)"/.exec(pageA.text) || [])[1] || '';
         const sharedForm = new FormData();

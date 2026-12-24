@@ -14,7 +14,7 @@ pub(super) fn plugin() -> Box<dyn Plugin> {
             PluginKind::Builtin,
             &["core.fs", "core.trust", "core.csp"],
             &["ext.html"],
-            "Trusted 原文、未信任第二 origin 隔离、HTML 子资源 MIME 与源码入口",
+            "处理 HTML 文件：信任目录直接打开，未信任目录用独立端口隔离。",
         ),
         vec![Contribution::Preview(PreviewKind::Html, 800)],
     )

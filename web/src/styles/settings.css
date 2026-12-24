@@ -38,6 +38,10 @@
 .settings-check input { width: 18px; height: 18px; accent-color: var(--md-sys-color-primary); }
 .settings-path { margin: 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-save-hint {
+  margin: 0; color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-label-small); line-height: 1.55;
+}
 .settings-form .source-note { margin: 0; }
 .settings-override-notice { margin: 0 0 12px; }
 .settings-override-mark {
@@ -252,7 +256,7 @@
   font: var(--md-sys-typescale-label-small); white-space: nowrap;
 }
 .settings-config-kind::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .75; }
-.settings-config-kind.is-ephemeral { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+.settings-config-kind.is-ephemeral { background: var(--md-sys-color-warning-container); color: var(--md-sys-color-on-warning-container); }
 .settings-config-code { color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); white-space: nowrap; }
 .settings-config-code code {
   margin-left: 2px; padding: 1px 6px; border-radius: 6px;
@@ -271,6 +275,7 @@
   padding: 2px 8px; border-radius: 6px; background: var(--md-sys-color-surface-container-highest);
   color: var(--md-sys-color-on-surface); font-family: var(--md-ref-typeface-code); font-size: 11px;
 }
+#settings-config-banner .settings-config-inline { padding: 0; border-radius: 0; background: transparent; }
 .settings-config-file { display: inline-flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; }
 .settings-config-file code {
   padding: 2px 7px; border-radius: 6px; background: var(--md-sys-color-surface-container-highest);
@@ -301,6 +306,10 @@
 .settings-config-footnote {
   margin: 0; color: var(--md-sys-color-on-surface-variant);
   font: var(--md-sys-typescale-label-small); line-height: 1.55;
+}
+.settings-instance-subhead {
+  margin: 4px 0 0; color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-label-medium); font-weight: 600;
 }
 @media (max-width: 720px) {
   .settings-config-grid { grid-template-columns: minmax(0, 1fr); }

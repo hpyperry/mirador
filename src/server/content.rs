@@ -531,7 +531,7 @@ pub(super) async fn interstitial_page(state: &AppState, rel: &str, is_head: bool
     };
     let body = format!(
         "<div class=\"content-card\"><div class=\"trust-panel\"><div class=\"trust-icon\">{lock}</div>\
-         <h1>此目录尚未受信任</h1><p>这个 Markdown 文件所在的目录尚未受信任。仍要打开吗？</p>\
+         <h1>此目录尚未受信任</h1><p>仍要打开吗？</p>\
          <p class=\"trust-path\">{rel}</p><div class=\"trust-actions\">\
          <a class=\"action\" href=\"{cancel}\">取消</a>\
          <a class=\"action primary\" href=\"/{encoded}?open={token}\">仍要打开</a></div></div></div>",

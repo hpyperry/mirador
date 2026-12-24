@@ -333,8 +333,7 @@ async fn serve_by_kind(req: &FileRequest<'_>) -> Response {
             if !source_enabled {
                 return serve_plain_fallback(state, path, info, size, is_head).await;
             }
-            let notice = "HTML 第二 origin 未启动（端口被占用或不可用），已回退到源码页；\
-                          修复端口后刷新即可直接运行。";
+            let notice = "HTML 独立端口未启动，已回退到源码页；修复端口后刷新即可。";
             source_page(
                 state,
                 path,

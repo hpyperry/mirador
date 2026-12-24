@@ -9,7 +9,7 @@ pub(super) fn plugin() -> Box<dyn Plugin> {
             PluginKind::Builtin,
             &["ext.markdown", "ext.html", "assets"],
             &["ext.export"],
-            "图片长图、PDF 打印、单文件 HTML 递归内嵌、离线包",
+            "导出图片、PDF、单文件 HTML 与离线包。",
         ),
         vec![
             Contribution::Action(ActionKind::Export),

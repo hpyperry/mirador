@@ -54,12 +54,12 @@ export default async function run(check) {
     const settingsOrigin = new URL(link).origin;
     const settingsHtml = (await fetchText(`${settingsOrigin}/settings?__mirador=settings`, { headers: { cookie: opened.cookie } })).text;
     check.includes('settings page warns 0.0.0.0 exposes entire root without auth', settingsHtml, '无登录认证');
-    check.includes('settings page warns 0.0.0.0 exposes entire root without auth detail', settingsHtml, '局域网设备直接读取整个根目录');
-    check.includes('settings page warns trust allows same-origin html scripts', settingsHtml, '在主站点无 CSP，脚本直接执行并可读取全站数据');
+    check.includes('settings page warns 0.0.0.0 exposes entire root without auth detail', settingsHtml, '局域网设备可读取整个根目录（含隐藏文件与 .git）');
+    check.includes('settings page warns trust allows same-origin html scripts', settingsHtml, '主站点直接执行脚本（无 CSP）');
     await page.goto(link);
     check.eq('settings browser page renders trust and host consequence notes', await page.evaluate(`(() => {
       const body = document.body.textContent || '';
-      return body.includes('在主站点无 CSP，脚本直接执行并可读取全站数据') && body.includes('局域网设备直接读取整个根目录');
+      return body.includes('主站点直接执行脚本（无 CSP）') && body.includes('可读取全站数据') && body.includes('局域网设备可读取整个根目录（含隐藏文件与 .git）');
     })()`), true);
     await page.close();
 
