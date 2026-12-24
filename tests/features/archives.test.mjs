@@ -1,50 +1,8 @@
 import { FIXTURES, startServer, launchBrowser, fetchText, openSettingsSession, installLoadingRecorder, readLoadingEvents, setNetworkLatency, sleep } from './harness.mjs';
 import { settingsField, settingsFormValues, postSettings, readSettingsPage } from './settings-helpers.mjs';
 import { join } from 'node:path';
-import http from 'node:http';
 import { spawnSync } from 'node:child_process';
-
-// #215: post a password to the internal unlock endpoint (never in the URL).
-async function unlockArchive(base, target, password, cookie) {
-  const headers = {
-    'content-type': 'application/x-www-form-urlencoded',
-    accept: 'application/json',
-  };
-  if (cookie) headers.cookie = cookie;
-  const res = await fetch(`${base}/_archive?__mirador=archive`, {
-    method: 'POST',
-    headers,
-    body: new URLSearchParams({ path: target, query: '', password }),
-  });
-  const text = await res.text();
-  let json = null;
-  try { json = JSON.parse(text); } catch { /* non-JSON error page */ }
-  const setCookie = res.headers.get('set-cookie') || '';
-  return {
-    status: res.status,
-    json,
-    text,
-    res,
-    setCookie,
-    cookie: setCookie ? setCookie.split(';')[0] : cookie || '',
-  };
-}
-
-// WHATWG URL normalizes literal `..` segments before fetch sends them, so use
-// a raw HTTP request to exercise the server's own archive path validation.
-function rawPathStatus(server, path) {
-  return new Promise((resolve, reject) => {
-    const req = http.request(
-      { host: '127.0.0.1', port: server.port, path, method: 'GET' },
-      (res) => {
-        res.resume();
-        res.on('end', () => resolve(res.statusCode));
-      },
-    );
-    req.on('error', reject);
-    req.end();
-  });
-}
+import { unlockArchive, rawPathStatus } from './archives-helpers.mjs';
 
 export default async function run(check) {
   const server = await startServer({ root: join(FIXTURES, 'archives/root') });
@@ -325,16 +283,19 @@ export default async function run(check) {
     // errors, never as a wrong password or a password prompt.
     const multiDisk = await fetchText(`${server.url}/encrypted-multidisk.zip/`);
     check.eq('multi-disk zip is rejected as an archive error', multiDisk.status, 400);
-    check.includes('multi-disk error names the limitation', multiDisk.text, 'Multi-disk ZIP files are not supported');
+    check.includes('multi-disk error names the limitation', multiDisk.text, '暂不支持分卷压缩包');
+    check.includes('multi-disk error tells the reader what to do', multiDisk.text, '合并为一个完整压缩包');
+    check.excludes('multi-disk error hides raw decoder text', multiDisk.text, 'Multi-disk ZIP files are not supported');
     check.excludes('multi-disk error is not reported as wrong password', multiDisk.text, '密码不正确');
     check.excludes('multi-disk error shows no password prompt', multiDisk.text, 'archive-unlock-dialog');
     const multiUnlock = await unlockArchive(server.url, 'encrypted-multidisk.zip/', 'aes-pass');
     check.eq('multi-disk unlock reports a format error', multiUnlock.status, 400);
     check.eq('multi-disk unlock uses the error envelope', multiUnlock.json?.status, 'error');
-    check.includes('multi-disk unlock message names the limitation', multiUnlock.json?.message || '', 'Multi-disk');
+    check.includes('multi-disk unlock message names the limitation', multiUnlock.json?.message || '', '多个分卷组成');
     const corruptEnc = await fetchText(`${server.url}/encrypted-corrupt.zip/`);
     check.eq('corrupt encrypted zip is rejected', corruptEnc.status, 400);
-    check.includes('corrupt encrypted zip reports a ZIP format error', corruptEnc.text, 'ZIP 格式错误');
+    check.includes('corrupt encrypted zip reports a classified corrupt error', corruptEnc.text, '压缩包已损坏或不完整');
+    check.excludes('corrupt encrypted zip hides raw decoder text', corruptEnc.text, 'ZIP 格式错误');
     check.excludes('corrupt encrypted zip is not reported as wrong password', corruptEnc.text, '密码不正确');
     check.excludes('corrupt encrypted zip leaks no content', corruptEnc.text, 'AES ZIP 秘密');
 
@@ -358,7 +319,8 @@ export default async function run(check) {
     const unlockGet = await fetch(`${server.url}/_archive?__mirador=archive`);
     check.eq('unlock endpoint only accepts POST', unlockGet.status, 405);
     const highDict = await fetchText(`${server.url}/high-dict.tar.xz/`);
-    check.includes('high-dict xz rejected', highDict.text, '无法预览');
+    check.includes('high-dict xz rejected', highDict.text, '压缩包超出资源限制');
+    check.excludes('high-dict xz hides raw memory error', highDict.text, 'mem_limit');
     // #208: nested archives are enterable virtual directories. The bare URL
     // redirects into the nested root just like the outer container does.
     const nestedRedirect = await fetch(`${server.url}/sample.zip/inner.zip`, { redirect: 'manual' });
@@ -475,7 +437,8 @@ export default async function run(check) {
     }
     const nestedBudget = await fetchText(`${server.url}/nested-budget.zip/big.tar/`);
     check.eq('nested layer keeps single-entry budget', nestedBudget.status, 413);
-    check.includes('nested budget error explains limit', nestedBudget.text, '压缩包无法预览：压缩包单个条目超过 100 MB 上限');
+    check.includes('nested budget error explains limit', nestedBudget.text, '压缩包超出资源限制');
+    check.includes('nested budget error keeps the concrete size', nestedBudget.text, '压缩包单个条目超过 100 MB 上限');
     check.includes('413 error page offers 返回上一页', nestedBudget.text, 'data-history-back');
     check.includes('413 error page keeps the 返回首页 entry', nestedBudget.text, '返回首页');
     const nestedEvil = await fetchText(`${server.url}/evil-nested.zip/inner-evil.zip/`);
@@ -599,6 +562,7 @@ export default async function run(check) {
 
     const cleanArchive = await fetchText(`${server.url}/sample.zip/`);
     check.excludes('clean archive has no skipped-entry notice', cleanArchive.text, 'archive-notice');
+    check.excludes('clean archive renders no notice marker', cleanArchive.text, 'archive-notices');
 
     // #202: virtual archive folders expose the same prepare/token folder zip
     // flow as real directories.
@@ -703,6 +667,47 @@ export default async function run(check) {
       true,
     );
     check.includes('browser trusted archive shows host-path notice', trustedLinkRows.notice, '宿主路径');
+    const noticeShape = await page.evaluate(`(() => {
+      const details = document.querySelector('.archive-notices');
+      const trigger = details?.querySelector('.archive-notices-trigger');
+      const panel = details?.querySelector('.archive-notices-panel');
+      const head = document.querySelector('.island-head');
+      const list = document.querySelector('.dir-list');
+      if (!details || !trigger || !panel || !head || !list) return null;
+      const t = trigger.getBoundingClientRect();
+      const h = head.getBoundingClientRect();
+      return {
+        titles: Array.from(panel.querySelectorAll('.archive-notice-title')).map((el) => el.textContent),
+        itemCount: panel.querySelectorAll('.archive-notice').length,
+        count: details.querySelector('.archive-notices-count')?.textContent || '',
+        absolute: getComputedStyle(details).position === 'absolute',
+        inHead: details.parentElement === head,
+        topRight: t.right <= h.right && t.top >= h.top && t.bottom <= h.bottom && t.left >= h.left + h.width / 2,
+        panelHidden: getComputedStyle(panel).visibility === 'hidden',
+        belowHead: list.getBoundingClientRect().top >= h.bottom - 1,
+        noOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+      };
+    })()`);
+    check.eq('archive notices merge into one top-right marker', [noticeShape?.absolute, noticeShape?.inHead, noticeShape?.topRight, noticeShape?.noOverflow], [true, true, true, true]);
+    check.eq('archive notice bubble lists both notice kinds', noticeShape?.titles, ['已跳过部分条目', '链接条目已按 Trust 模式解压']);
+    check.eq('archive notice marker count matches the merged items', [noticeShape?.itemCount, noticeShape?.count], [2, '2']);
+    check.eq('archive notice bubble starts closed', noticeShape?.panelHidden, true);
+    check.eq('archive notice marker does not push the directory header', noticeShape?.belowHead, true);
+    const noticePoint = await page.evaluate(`(() => {
+      const rect = document.querySelector('.archive-notices-trigger').getBoundingClientRect();
+      return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+    })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: noticePoint.x, y: noticePoint.y });
+    await sleep(200);
+    check.eq('archive notice bubble opens on hover', await page.evaluate(`(() => { const panel = document.querySelector('.archive-notices-panel'); const style = getComputedStyle(panel); return style.visibility === 'visible' && parseFloat(style.opacity) === 1; })()`), true);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+    await sleep(220);
+    check.eq('archive notice bubble closes after hover leaves', await page.evaluate(`getComputedStyle(document.querySelector('.archive-notices-panel')).visibility === 'hidden'`), true);
+    await page.evaluate(`document.querySelector('.archive-notices-trigger').focus()`);
+    await sleep(150);
+    check.eq('archive notice bubble opens on keyboard focus', await page.evaluate(`getComputedStyle(document.querySelector('.archive-notices-panel')).visibility === 'visible'`), true);
+    await page.evaluate(`document.querySelector('.archive-notices-trigger').blur(); document.querySelector('.archive-notices-trigger').click()`);
+    check.eq('archive notice bubble opens on touch-style click', await page.evaluate(`document.querySelector('.archive-notices').open === true && getComputedStyle(document.querySelector('.archive-notices-panel')).visibility === 'visible'`), true);
     await page.goto(`${server.url}/trusted-links.tar.gz/docs/`);
     check.eq(
       'browser trusted archive exposes directory symlink row',

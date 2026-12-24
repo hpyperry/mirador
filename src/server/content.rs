@@ -73,7 +73,14 @@ pub(super) async fn format_source(
     .await
     {
         Ok(formatted) => text_response(StatusCode::OK, formatted),
-        Err(error) => text_response(StatusCode::UNPROCESSABLE_ENTITY, error),
+        Err(error) => json_response(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            serde_json::json!({
+                "kind": error.kind,
+                "message": error.message,
+                "hint": error.hint,
+            }),
+        ),
     }
 }
 

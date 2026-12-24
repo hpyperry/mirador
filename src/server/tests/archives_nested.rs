@@ -292,7 +292,7 @@ async fn archive_nested_layers_keep_security_and_budget() {
     let (status, _, body) = call(app.clone(), Method::GET, "/nested-budget.zip/big.tar/").await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
     let html = String::from_utf8(body).unwrap();
-    assert!(html.contains("无法预览"), "{html}");
+    assert!(html.contains("压缩包超出资源限制"), "{html}");
     assert!(html.contains("100 MB"), "{html}");
 
     // Traversal inside a nested archive is rejected; the outer archive

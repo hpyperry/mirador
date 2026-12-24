@@ -675,18 +675,22 @@ async fn unlock_attempt_error(
 ) -> Response {
     if let Some(error) = access.bad_password.clone() {
         let prompt = access.pending.clone().unwrap_or(prompt);
+        let copy = error.copy();
         if want_json {
             json_response(
                 StatusCode::UNAUTHORIZED,
                 serde_json::json!({
                     "status": "error",
-                    "message": error.message,
+                    "title": copy.title,
+                    "message": copy.message,
+                    "advice": copy.advice,
                     "layer": prompt.label,
                     "archive": prompt.archive_rel,
                 }),
             )
         } else {
-            unlock_page(state, access, Some(&error.message), false).await
+            let message = format!("{} {}", copy.message, copy.advice);
+            unlock_page(state, access, Some(&message), false).await
         }
     } else if let Some(prompt) = access.pending.clone() {
         if want_json {
@@ -714,15 +718,18 @@ async fn unlock_attempt_error(
         } else {
             StatusCode::BAD_REQUEST
         };
+        let copy = access
+            .last_error
+            .as_ref()
+            .map(|error| error.copy())
+            .unwrap_or_else(|| archive::ArchiveError::new("压缩包无法预览").copy());
         json_response(
             status,
             serde_json::json!({
                 "status": "error",
-                "message": access
-                    .last_error
-                    .as_ref()
-                    .map(|error| error.message.clone())
-                    .unwrap_or_else(|| "压缩包无法预览".to_string()),
+                "title": copy.title,
+                "message": copy.message,
+                "advice": copy.advice,
             }),
         )
     } else {

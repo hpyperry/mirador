@@ -64,6 +64,8 @@ fn path_probe_providers_outrank_builtin_prettier_with_safe_fallback() {
         engine: FormatEngine::System {
             program: PathBuf::from("/bin/true"),
             args: Vec::new(),
+            fallback_args: Vec::new(),
+            env: Vec::new(),
             timeout_ms: 5000,
         },
         priority: 300,
@@ -412,6 +414,8 @@ async fn configured_format_limits_govern_output_and_concurrency() {
         engine: FormatEngine::System {
             program: PathBuf::from("/bin/cat"),
             args: Vec::new(),
+            fallback_args: Vec::new(),
+            env: Vec::new(),
             timeout_ms: 5000,
         },
         priority: 1,
@@ -424,7 +428,7 @@ async fn configured_format_limits_govern_output_and_concurrency() {
     let error = execute_format_provider(&host, &provider, "hello", "a.txt")
         .await
         .unwrap_err();
-    assert!(error.contains("格式化输出超过上限"), "{error}");
+    assert!(error.message.contains("格式化输出超过上限"), "{error:?}");
     assert_eq!(
         execute_format_provider(&host, &provider, "hi", "a.txt")
             .await
@@ -436,7 +440,89 @@ async fn configured_format_limits_govern_output_and_concurrency() {
         .await
         .unwrap_err();
     assert!(
-        busy.contains("格式化繁忙") || busy.contains("繁忙"),
-        "{busy}"
+        busy.message.contains("格式化") || busy.hint.contains("格式化"),
+        "{busy:?}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn rustfmt_edition_fallback_and_offline_env_are_used() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("rustfmt");
+    std::fs::write(
+        &script,
+        r#"#!/bin/sh
+for arg in "$@"; do
+  if [ "$arg" = "2024" ]; then
+    echo "error: let chains are only allowed in Rust 2024 or later" >&2
+    exit 1
+  fi
+done
+cat
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let provider = FormatProvider {
+        id: "system-rustfmt".to_string(),
+        plugin_id: "format-system-rustfmt".to_string(),
+        label: "Rust".to_string(),
+        extensions: vec!["rs".to_string()],
+        file_names: Vec::new(),
+        engine: FormatEngine::System {
+            program: script.clone(),
+            args: vec!["--edition".to_string(), "2024".to_string()],
+            fallback_args: vec![vec!["--edition".to_string(), "2021".to_string()]],
+            env: Vec::new(),
+            timeout_ms: 5000,
+        },
+        priority: 300,
+    };
+    let host = PluginHost::builtins();
+    let formatted = execute_format_provider(&host, &provider, "fn main() {}\n", "a.rs")
+        .await
+        .unwrap();
+    assert_eq!(formatted, "fn main() {}\n");
+
+    let mut no_fallback = provider.clone();
+    if let FormatEngine::System { fallback_args, .. } = &mut no_fallback.engine {
+        fallback_args.clear();
+    }
+    let failure = execute_format_provider(&host, &no_fallback, "fn main() {}\n", "a.rs")
+        .await
+        .unwrap_err();
+    assert_eq!(failure.kind, "incompatible");
+    assert!(
+        !failure.message.contains("let chains") && !failure.hint.contains("let chains"),
+        "{failure:?}"
+    );
+
+    let env_script = dir.path().join("envtool");
+    std::fs::write(&env_script, "#!/bin/sh\nprintf '%s' \"$TOMBI_OFFLINE\"\n").unwrap();
+    std::fs::set_permissions(&env_script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut env_provider = provider;
+    if let FormatEngine::System {
+        program,
+        args,
+        fallback_args,
+        env,
+        ..
+    } = &mut env_provider.engine
+    {
+        *program = env_script;
+        args.clear();
+        fallback_args.clear();
+        *env = vec![("TOMBI_OFFLINE".to_string(), "true".to_string())];
+    }
+    let output = execute_format_provider(&host, &env_provider, "x", "a.toml")
+        .await
+        .unwrap();
+    assert_eq!(output, "true");
+    assert_eq!(tool_env("tombi"), &[("TOMBI_OFFLINE", "true")]);
+    assert_eq!(
+        tool_fallback_args("rustfmt"),
+        &[&["--emit", "stdout", "--edition", "2021"]]
     );
 }

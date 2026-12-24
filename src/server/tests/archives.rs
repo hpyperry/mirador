@@ -156,9 +156,14 @@ async fn archive_virtual_paths_and_formats() {
     // generic 404.
     let (status, _, body) = call(app.clone(), Method::GET, "/broken-nested.zip/broken.zip/").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+    let html = String::from_utf8(body).unwrap();
     assert!(
-        String::from_utf8(body).unwrap().contains("压缩包无法预览"),
-        "broken nested archive keeps the preview error page"
+        html.contains("压缩包已损坏或不完整"),
+        "broken nested archive keeps a classified preview error page: {html}"
+    );
+    assert!(
+        !html.contains("invalid Zip archive"),
+        "raw zip errors are not echoed to the page: {html}"
     );
 
     let (status, _, body) = call(app.clone(), Method::GET, "/sample.tar.gz/docs/a.md").await;
@@ -307,7 +312,9 @@ async fn archive_virtual_paths_and_formats() {
         ),
         "{status}"
     );
-    assert!(String::from_utf8_lossy(&body).contains("tar.xz"));
+    let html = String::from_utf8_lossy(&body);
+    assert!(html.contains("压缩包超出资源限制"), "{html}");
+    assert!(!html.contains("mem_limit"), "{html}");
 
     let (status, headers, body) =
         call(app.clone(), Method::GET, "/sample.tar/inner.zip?download=1").await;
@@ -373,11 +380,8 @@ async fn archive_rejects_bad_paths() {
     let (status, _, body) = call(app.clone(), Method::GET, "/too-big.zip/").await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
     let html = String::from_utf8(body).unwrap();
-    assert!(html.contains("无法预览"), "{html}");
-    assert!(
-        html.contains("压缩包无法预览：压缩包超过 200 MB 上限"),
-        "{html}"
-    );
+    assert!(html.contains("压缩包超出资源限制"), "{html}");
+    assert!(html.contains("压缩包超过 200 MB 上限"), "{html}");
     assert!(!html.contains("页面不存在"), "{html}");
 
     let (status, _, _) = call(app, Method::GET, "/sample.zip/docs/../docs/a.md").await;

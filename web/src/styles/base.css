@@ -435,6 +435,15 @@ body[data-page="source"] .source { min-height: 100%; }
   position: absolute; left: 0; right: 0; height: 21px;
   background: var(--mark); pointer-events: none; z-index: 0;
 }
+/* #233: a very long source line exceeds Chromium's max layout width and
+   paints nothing. The source island wraps highlighted lines in block spans so
+   soft wrapping can align the gutter to each wrapped line's real height. */
+.source-wrap[data-soft-wrap="1"] .source .code code,
+.source-wrap[data-soft-wrap="1"] .source-chunk .code code { white-space: normal; }
+.source-wrap[data-soft-wrap="1"] .source-chunk { width: auto; }
+.source-wrap[data-soft-wrap="1"] .source-text-line {
+  display: block; min-height: 21px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
 .source-note {
   margin: 0; padding: 9px 16px; border-top: 1px solid var(--border);
   border-radius: 0 0 10px 10px;

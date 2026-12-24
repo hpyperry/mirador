@@ -142,14 +142,21 @@ async fn archive_error_response(
     } else {
         StatusCode::BAD_REQUEST
     };
-    mode_error(
-        state,
-        mode,
-        status,
-        &format!("压缩包无法预览：{}", error.message),
-        is_head,
-    )
-    .await
+    let copy = error.copy();
+    match mode {
+        ServeMode::Preview => {
+            error_page_titled(
+                state,
+                status,
+                copy.title,
+                &copy.message,
+                copy.advice,
+                is_head,
+            )
+            .await
+        }
+        ServeMode::Static => plain_error(status, copy.title, is_head),
+    }
 }
 
 /// Where a walked virtual path ended up.
@@ -568,38 +575,6 @@ async fn serve_archive_directory(
     list_dir_with(state, &walk.path, &walk.rel, is_head, Some(&view)).await
 }
 
-fn archive_notice_html(view: &ArchiveView, links: archive::LinkPolicy) -> String {
-    let mut html = String::new();
-    if let Some(text) = view.skipped.notice_for(links) {
-        html.push_str(&format!(
-            "<div class=\"archive-notice\" role=\"status\">{icon}<p>{text}</p></div>",
-            icon = icon("info"),
-            text = escape_html(&text)
-        ));
-    }
-    // Trusted archives that materialized links spell out the security cost
-    // instead of looking like a sandboxed preview.
-    if let Some(text) = view.followed.notice() {
-        html.push_str(&format!(
-            "<div class=\"archive-notice archive-link-notice\" role=\"status\">{icon}<p>{text}</p></div>",
-            icon = icon("info"),
-            text = escape_html(&text)
-        ));
-    }
-    html
-}
-
-/// Shown on the deepest allowed archive directory when it still contains
-/// archive files: those are ordinary downloads (a deeper path through them is
-/// a plain 404), and the notice makes the limit explicit to the reader.
-fn archive_depth_notice_html(max_depth: u32) -> String {
-    format!(
-        "<div class=\"archive-notice archive-depth-notice\" role=\"status\">{icon}<p>\
-         当前已处于允许的最深嵌套层（{max_depth} 层）：此目录中的压缩包按普通文件提供下载，不再展开。</p></div>",
-        icon = icon("info"),
-    )
-}
-
 /// Parent directory URL for an empty-state action. `None` at the site root so
 /// the root page never renders a link to itself.
 fn directory_parent_href(rel: &str) -> Option<String> {
@@ -701,7 +676,6 @@ fn empty_state_html(rel: &str, filtered: usize, safe: bool) -> String {
 /// desktop while keeping an archive island head at the top.
 fn dir_content_html(
     island_head: Option<&str>,
-    notice: &str,
     rows: &str,
     rel: &str,
     filtered: usize,
@@ -719,7 +693,7 @@ fn dir_content_html(
         "content-card"
     };
     format!(
-        "<div class=\"{card_class}\">{island_head}{notice}{sections}</div>",
+        "<div class=\"{card_class}\">{island_head}{sections}</div>",
         island_head = island_head.unwrap_or_default(),
     )
 }
@@ -840,6 +814,8 @@ fn file_row_html(state: &AppState, rel: &str, name: &str, metadata: &std::fs::Me
     )
 }
 
+mod archive_notices;
+
 pub(super) async fn list_dir(state: &AppState, path: &Path, rel: &str, is_head: bool) -> Response {
     list_dir_with(state, path, rel, is_head, None).await
 }
@@ -944,8 +920,16 @@ async fn list_dir_with(
     };
     let crumbs = page_crumbs(state, rel, PageKind::Dir);
     let gap_crumb = gap_crumb_html(&crumbs);
+    let links = archive_link_policy(state);
+    let notice = archive_notices::archive_notices_html(
+        archive,
+        archive_at_limit,
+        state.archive_max_depth,
+        links,
+    );
     // The archive download is the only directory-level action; it sits on the
-    // left of the main island head like every other file action.
+    // left of the main island head like every other file action. Notices share
+    // that row as a top-right marker without pushing the columns below.
     let island_head = archive.as_ref().and_then(|view| {
         island_head_html(
             &[
@@ -955,23 +939,10 @@ async fn list_dir_with(
             &[],
             false,
             false,
+            &notice,
         )
     });
-    let links = archive_link_policy(state);
-    let mut notice = archive
-        .map(|view| archive_notice_html(view, links))
-        .unwrap_or_default();
-    if archive_at_limit {
-        notice.push_str(&archive_depth_notice_html(state.archive_max_depth));
-    }
-    let body = dir_content_html(
-        island_head.as_deref(),
-        &notice,
-        &rows,
-        rel,
-        filtered,
-        state.safe,
-    );
+    let body = dir_content_html(island_head.as_deref(), &rows, rel, filtered, state.safe);
     html_page(
         state,
         StatusCode::OK,

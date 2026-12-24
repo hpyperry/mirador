@@ -99,6 +99,11 @@ pub enum FormatEngine {
     System {
         program: PathBuf,
         args: Vec<String>,
+        /// Extra argument sets tried after `args` when the primary invocation
+        /// fails to parse the source (for example rustfmt edition fallback).
+        fallback_args: Vec<Vec<String>>,
+        /// Explicit environment overrides for the sandboxed process.
+        env: Vec<(String, String)>,
         timeout_ms: u64,
     },
 }
@@ -770,6 +775,14 @@ impl PluginHost {
                     label: spec.label,
                     extensions: spec.extensions.iter().map(|ext| ext.to_string()).collect(),
                     args: spec.args.iter().map(|arg| arg.to_string()).collect(),
+                    fallback_args: tool_fallback_args(spec.tool)
+                        .iter()
+                        .map(|set| set.iter().map(|arg| arg.to_string()).collect())
+                        .collect(),
+                    env: tool_env(spec.tool)
+                        .iter()
+                        .map(|(key, value)| (key.to_string(), value.to_string()))
+                        .collect(),
                 })
                 .collect();
             plugins.push(Box::new(SystemToolPlugin {
@@ -793,99 +806,15 @@ impl PluginHost {
     }
 }
 
-pub async fn execute_format_provider(
-    host: &PluginHost,
-    provider: &FormatProvider,
-    content: &str,
-    filename: &str,
-) -> Result<String, String> {
-    let FormatEngine::System {
-        program,
-        args,
-        timeout_ms,
-    } = &provider.engine
-    else {
-        return Err("该格式化器在浏览器端 Worker 运行".to_string());
-    };
-    let gate = &host.format_gate;
-    let _permit = gate
-        .slots
-        .try_acquire()
-        .map_err(|_| "格式化任务繁忙，请稍后重试".to_string())?;
-    let safe_name = Path::new(filename)
-        .file_name()
-        .and_then(|value| value.to_str())
-        .filter(|value| !value.is_empty())
-        .unwrap_or("source.txt");
-    let resolved_args: Vec<String> = args
-        .iter()
-        .map(|arg| arg.replace("{filename}", safe_name))
-        .collect();
-    let temp = tempfile::tempdir().map_err(|error| format!("无法创建临时目录：{error}"))?;
-    let mut command = Command::new(program);
-    command
-        .args(&resolved_args)
-        .current_dir(temp.path())
-        .env_clear()
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-    if let Some(path) = std::env::var_os("PATH") {
-        command.env("PATH", path);
-    }
-    if let Some(home) = std::env::var_os("HOME") {
-        command.env("HOME", home);
-    }
-    #[cfg(windows)]
-    if let Some(root) = std::env::var_os("SystemRoot") {
-        command.env("SystemRoot", root);
-    }
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("无法启动 {}：{error}", program.display()))?;
-    let stdin = child.stdin.take();
-    let input = content.as_bytes().to_vec();
-    let result = tokio::time::timeout(Duration::from_millis(*timeout_ms), async move {
-        if let Some(mut stdin) = stdin {
-            stdin
-                .write_all(&input)
-                .await
-                .map_err(|error| format!("无法写入格式化器输入：{error}"))?;
-            drop(stdin);
-        }
-        child
-            .wait_with_output()
-            .await
-            .map_err(|error| format!("等待格式化器失败：{error}"))
-    })
-    .await
-    .map_err(|_| format!("格式化超时（{timeout_ms} ms）"))??;
-    if !result.status.success() {
-        let stderr = String::from_utf8_lossy(&result.stderr);
-        let detail: String = stderr.trim().chars().take(300).collect();
-        return Err(if detail.is_empty() {
-            format!("格式化器退出码 {}", result.status.code().unwrap_or(-1))
-        } else {
-            format!("格式化失败：{detail}")
-        });
-    }
-    if result.stdout.len() > gate.output_limit {
-        return Err(format!(
-            "格式化输出超过上限（{}）",
-            crate::limits::size_label(gate.output_limit as u64)
-        ));
-    }
-    String::from_utf8(result.stdout).map_err(|_| "格式化输出不是 UTF-8".to_string())
-}
-
 mod config;
 mod discovery;
+mod format;
 pub use config::{
     PreparedPluginConfigUpdate, load_plugin_config, plugin_config_revision,
     prepare_plugin_config_update, update_plugin_config,
 };
 pub use discovery::is_supported_system_tool;
 use discovery::*;
+pub use format::{FormatFailure, execute_format_provider};
 #[cfg(test)]
 mod tests;
