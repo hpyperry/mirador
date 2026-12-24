@@ -206,7 +206,10 @@ timeout_ms = 5000
       body: JSON.stringify({ provider: 'plugin-badfmt', filename: 'demo.bad', content: '<?php echo 1; ?>' }),
     });
     check.eq('failing formatter returns error status', failed.status, 422);
-    check.includes('failing formatter error body', await failed.text(), 'formatter exploded');
+    const failedBody = await failed.json();
+    check.eq('failing formatter returns a classified failure', failedBody.kind, 'unknown');
+    check.includes('failing formatter explains itself in product language', failedBody.message, '格式化器没有成功完成');
+    check.eq('failing formatter hides raw stderr', JSON.stringify(failedBody).includes('formatter exploded'), false);
     check.eq('unmarked _format is a file path', await fetchStatus(`${server.url}/_format`), 404);
     check.eq('unknown provider rejected', (await fetch(`${server.url}/_format?__mirador=format`, {
       method: 'POST',
@@ -493,9 +496,18 @@ core-fs = false
       await page8.goto(`${allFailServer.url}/demo.rs`);
       check.eq('unsupported fallback chain candidate list only has external probe', await page8.evaluate(`(() => { const list = JSON.parse(document.querySelector('.source-wrap')?.dataset.formatCandidates || '[]'); return list.map((item) => item.provider).join(','); })()`), 'system-rustfmt');
       await page8.evaluate(`document.getElementById('format-toggle').click()`);
-      check.eq('all formatter fallbacks failing keeps original and reports error', await page8.waitFor(`document.getElementById('mirador-toast')?.textContent.includes('格式化失败或超时，已保留原文')`, 8000), true);
+      check.eq('all formatter fallbacks failing opens the failure dialog', await page8.waitFor(`document.getElementById('format-failure-dialog')?.open === true && document.getElementById('format-failure-title')?.textContent.includes('格式化未完成')`, 8000), true);
+      check.eq('failure dialog explains the reason without raw stderr', await page8.evaluate(`(() => { const dialog = document.getElementById('format-failure-dialog'); const text = dialog.textContent || ''; return text.includes('格式化器没有成功完成') && text.includes('可以保留原文') && !text.includes('rustfmt exploded'); })()`), true);
+      check.eq('failure dialog keeps the original source untouched', await page8.evaluate(`document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap')?.hidden !== true`), true);
+      check.eq('failure dialog can reveal the tool-path settings command', await page8.evaluate(`(() => { document.querySelector('[data-format-failure="settings"]').click(); const panel = document.getElementById('format-failure-settings'); const command = panel?.querySelector('.format-failure-command')?.textContent || ''; return panel?.hidden === false && /^mirador settings-link [A-Za-z0-9]+$/.test(command); })()`), true);
+      await page8.evaluate(`document.getElementById('format-failure-dialog').querySelector('[data-format-failure="keep"]').click()`);
+      check.eq('failure dialog closes on keep', await page8.waitFor(`document.getElementById('format-failure-dialog') === null`, 1500), true);
       check.eq('all formatter fallbacks failing leaves original source visible', await page8.evaluate(`document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap')?.hidden !== true`), true);
       check.eq('failed formatter keeps no missing-formatter notice', await page8.evaluate(`document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器')`), true);
+      await page8.evaluate(`document.getElementById('format-toggle').click()`);
+      check.eq('failure dialog offers and applies conservative layout', await page8.waitFor(`document.getElementById('format-failure-dialog')?.open === true && !!document.querySelector('[data-format-failure="conservative"]')`, 8000), true);
+      await page8.evaluate(`document.querySelector('[data-format-failure="conservative"]').click()`);
+      check.eq('conservative layout action renders a formatted view', await page8.waitFor(`document.body.dataset.sourceFormatted === '1' && document.querySelector('.source-format-view') !== null`, 3000), true);
       await page8.close();
     } finally {
       await allFailServer.stop();

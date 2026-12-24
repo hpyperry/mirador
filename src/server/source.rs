@@ -7,6 +7,10 @@
 use super::*;
 use crate::plugin::FormatProvider;
 
+/// Lines longer than this enable the source island's soft-wrap mode so the
+/// browser never has to lay out a multi-million-pixel line box.
+const SOFT_WRAP_LINE_CHARS: usize = 4096;
+
 fn source_lines(text: &str, limit: usize) -> (String, String, usize) {
     let mut gutter = String::new();
     let mut code = String::new();
@@ -222,6 +226,7 @@ struct SourceView<'a> {
     code_class: &'a str,
     lite_attr: &'a str,
     format_attr: &'a str,
+    soft_wrap_attr: &'a str,
     size: usize,
 }
 
@@ -232,7 +237,7 @@ impl SourceView<'_> {
             let gutter_digits = self.total_lines.to_string().len();
             (
                 format!(
-                    "<div class=\"source-wrap source-chunked\" style=\"--gutter-width: calc(26px + {gutter_digits}ch)\"{lite_attr}{format_attr} data-source-lines=\"{total}\" \
+                    "<div class=\"source-wrap source-chunked\" style=\"--gutter-width: calc(26px + {gutter_digits}ch)\"{lite_attr}{format_attr}{soft_wrap_attr} data-source-lines=\"{total}\" \
                      data-chunk-lines=\"{chunk_lines}\">{chunks}</div>\
                      <p class=\"source-note\">文件较大（{size} · {total} 行），已分块加载完整内容。</p>",
                     total = total,
@@ -240,7 +245,8 @@ impl SourceView<'_> {
                     chunks = chunks,
                     size = format_size(self.size as u64),
                     lite_attr = self.lite_attr,
-                    format_attr = self.format_attr
+                    format_attr = self.format_attr,
+                    soft_wrap_attr = self.soft_wrap_attr
                 ),
                 total,
             )
@@ -248,12 +254,13 @@ impl SourceView<'_> {
             let (gutter, code, shown) = source_lines_plain(self.text);
             (
                 format!(
-                    "<div class=\"source-wrap\"{lite_attr}><div class=\"source\">\
+                    "<div class=\"source-wrap\"{lite_attr}{soft_wrap_attr}><div class=\"source\">\
                      <pre class=\"gutter\">{gutter}</pre>\
                      <pre class=\"code\"><code>{code}</code></pre></div></div>",
                     gutter = gutter,
                     code = code,
-                    lite_attr = self.lite_attr
+                    lite_attr = self.lite_attr,
+                    soft_wrap_attr = self.soft_wrap_attr
                 ),
                 shown,
             )
@@ -261,13 +268,14 @@ impl SourceView<'_> {
             let (gutter, code, shown) = source_lines(self.text, usize::MAX);
             (
                 format!(
-                    "<div class=\"source-wrap\"{format_attr}><div class=\"source\">\
+                    "<div class=\"source-wrap\"{format_attr}{soft_wrap_attr}><div class=\"source\">\
                      <pre class=\"gutter\">{gutter}</pre>\
                      <pre class=\"code\"><code{code_class}>{code}</code></pre></div></div>",
                     gutter = gutter,
                     code_class = self.code_class,
                     code = code,
-                    format_attr = self.format_attr
+                    format_attr = self.format_attr,
+                    soft_wrap_attr = self.soft_wrap_attr
                 ),
                 shown,
             )
@@ -351,6 +359,18 @@ pub(super) async fn source_page(
     } else {
         format_attrs(path, &format_providers)
     };
+    // A single very long source line can exceed Chromium's maximum layout
+    // width and paint nothing. Enable soft wrapping only for those files, and
+    // let the source island re-wrap highlighted lines with aligned gutters.
+    let soft_wrap = !source_lite
+        && text
+            .split('\n')
+            .any(|line| line.chars().count() > SOFT_WRAP_LINE_CHARS);
+    let soft_wrap_attr = if soft_wrap {
+        " data-soft-wrap=\"1\""
+    } else {
+        ""
+    };
     let view = SourceView {
         text: &text,
         source_lite,
@@ -359,6 +379,7 @@ pub(super) async fn source_page(
         code_class: &code_class,
         lite_attr,
         format_attr: &format_attr,
+        soft_wrap_attr,
         size,
     };
     let (source_markup, line_count) = view.markup();
@@ -644,6 +665,8 @@ mod tests {
             engine: FormatEngine::System {
                 program: PathBuf::from("/usr/bin/shfmt"),
                 args: Vec::new(),
+                fallback_args: Vec::new(),
+                env: Vec::new(),
                 timeout_ms: 5_000,
             },
             priority: 300,

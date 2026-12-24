@@ -4,6 +4,7 @@ import './styles/shell.css';
 import './styles/m3.css';
 import './styles/m3-components.css';
 import './styles/settings.css';
+import './styles/format.css';
 import './styles/palettes-dark.css';
 import './styles/loading.css';
 import './styles/settings-help.css';

@@ -55,7 +55,7 @@ pub(super) const SYSTEM_TOOLS: &[SystemToolSpec] = &[
         label: "Rust · rustfmt",
         description: "处理 Rust 源码（.rs）",
         extensions: &["rs"],
-        args: &["--emit", "stdout", "--edition", "2021"],
+        args: &["--emit", "stdout", "--edition", "2024"],
     },
     SystemToolSpec {
         tool: "gofmt",
@@ -117,6 +117,26 @@ pub(super) const SYSTEM_TOOLS: &[SystemToolSpec] = &[
     },
 ];
 
+/// Tool-specific environment overrides for the sandboxed formatter process.
+/// `env_clear()` removes inherited proxies/credentials; these only add what is
+/// needed to keep the tool offline.
+pub(super) fn tool_env(tool: &str) -> &'static [(&'static str, &'static str)] {
+    match tool {
+        "tombi" => &[("TOMBI_OFFLINE", "true")],
+        _ => &[],
+    }
+}
+
+/// Fallback argument sets tried in order after the primary args. rustfmt's
+/// `--edition` must match the source's language version: 2024 covers current
+/// Cargo projects and older projects fall back to 2021 when parsing fails.
+pub(super) fn tool_fallback_args(tool: &str) -> &'static [&'static [&'static str]] {
+    match tool {
+        "rustfmt" => &[&["--emit", "stdout", "--edition", "2021"]],
+        _ => &[],
+    }
+}
+
 pub fn is_supported_system_tool(command: &str) -> bool {
     SYSTEM_TOOLS.iter().any(|spec| spec.command == command)
 }
@@ -126,6 +146,8 @@ pub(super) struct SystemToolProvider {
     pub(super) label: &'static str,
     pub(super) extensions: Vec<String>,
     pub(super) args: Vec<String>,
+    pub(super) fallback_args: Vec<Vec<String>>,
+    pub(super) env: Vec<(String, String)>,
 }
 
 /// One configurable plugin per external binary. The same executable can back
@@ -180,6 +202,8 @@ impl Plugin for SystemToolPlugin {
                 engine: FormatEngine::System {
                     program: program.clone(),
                     args: provider.args.clone(),
+                    fallback_args: provider.fallback_args.clone(),
+                    env: provider.env.clone(),
                     timeout_ms: 5000,
                 },
                 priority: 300,
@@ -246,6 +270,8 @@ impl Plugin for ManifestPlugin {
             engine: FormatEngine::System {
                 program,
                 args: self.args.clone(),
+                fallback_args: Vec::new(),
+                env: Vec::new(),
                 timeout_ms: self.timeout_ms,
             },
             priority: 100,

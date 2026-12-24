@@ -6,6 +6,7 @@
 
 | 日期 | 主题 | 报告 | 夹具/模块 |
 |---|---|---|---|
+| 2026-12-24 | 格式化兼容性、失败弹窗、超长单行与压缩包提示整改（#233；rustfmt 2024→2021 回退、tombi 离线、M3 失败弹窗、长行软换行、提醒气泡、分类错误文案，全量 2672 项） | [`2026-12-24-format-feedback.md`](2026-12-24-format-feedback.md) | `tests/fixtures/source/`、`tests/fixtures/archives/`、`tests/fixtures/plugins/`；证据 `docs/testing/evidence/2026-12-24/format-feedback/` |
 | 2026-12-24 | 设置页 `?` 帮助按钮样式回归（#232；CSS 截断规则修复 + 防回归检查，全量 2639 项） | [`2026-12-24-field-help-trigger.md`](2026-12-24-field-help-trigger.md) | `tests/fixtures/settings/`、`tests/features/settings.test.mjs`；证据 `docs/testing/evidence/2026-12-24/field-help-trigger/` |
 | 2026-12-24 | 代码规模门禁清零（#226；P0–P4 全部拆分，baseline files/functions 均为空，门禁无豁免通过） | [`2026-12-24-code-size-baseline-cleanup.md`](2026-12-24-code-size-baseline-cleanup.md) | 纯结构拆分；证据 `docs/testing/evidence/2026-12-24/code-size-cleanup/` |
 | 2026-12-24 | 错误页按钮图标被空态大图标规则放大（#228 引入；CSS 选择器收窄 + layout 回归断言，全量 2631 项） | [`2026-12-24-empty-action-icons.md`](2026-12-24-empty-action-icons.md) | `tests/fixtures/layout/`、`tests/features/layout.test.mjs`；证据 `docs/testing/evidence/2026-12-24/empty-action-icons/` |

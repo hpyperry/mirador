@@ -27,7 +27,7 @@ cargo build --release
 - `nested-tar.zip`：外层 ZIP 含 `outer.txt` 与 `inner.tar.gz`；内层 tar.gz 含 `inside.md`（相对图片 `pic.png`、相对链接 `sub/x.md`）、`pic.png`、`sub/x.md`，用于验证 ZIP → tar.gz 嵌套；`sample.tar`/`sample.tar.gz` 内的 `inner.zip` 覆盖 tar → ZIP 方向。
 - `nested-links.zip`：外层软链接 `outer-link` + `inner-links.zip`（`ok.md`、`leak` 软链接、`pipe` FIFO）。进入内层时目录提示合并为“已跳过 3 个不支持的链接或设备条目（软链接 2、设备/FIFO 1）”；跳过条目 404。
 - `evil-nested.zip`：外层含 `inner-evil.zip`，其条目含 `../escape.txt` 越界路径；进入内层应 400 并显示“越界路径”，外层仍可预览。
-- `nested-budget.zip`：外层含 `big.tar`，tar 头声明单个条目 100 MB + 1 字节（截断包）；进入内层应 413 并显示“压缩包无法预览：压缩包单个条目超过 100 MB 上限”，用于验证每层沿用同一预算。
+- `nested-budget.zip`：外层含 `big.tar`，tar 头声明单个条目 100 MB + 1 字节（截断包）；进入内层应 413 并显示标题“压缩包超出资源限制”和正文“压缩包单个条目超过 100 MB 上限”，用于验证每层沿用同一预算。
 - `xhtml.zip`：`page.xhtml`、`page.xht`、`manifest.mf`，验证压缩包内 `.xhtml`/`.xht` 与外部同规则（trusted 原字节 `application/xhtml+xml` / untrusted 302 第二 origin、源码页「预览」入口）与 `.mf` 源码页；`sample.epub` 的 `OEBPS/chapter1.xhtml` 同样覆盖 EPUB 内 XHTML。
 - `encrypted.zip`：ZipCrypto（传统加密）ZIP，密码 `secret`，仅含 `secret.txt`（内容 `secret payload`）。验证旧式加密包按密码预览。
 - `encrypted-aes.zip`：AES-256 ZIP，密码 `aes-pass`，含 `secret.md`（相对图片 `pic.png`）、`pic.png`、`docs/note.txt`、`docs/page.html` + `docs/style.css`；验证 AES ZIP 解锁、包内 Markdown/图片/Trusted HTML 与子资源会话。
@@ -36,15 +36,15 @@ cargo build --release
 - `plain-outer-encrypted.zip`：外层未加密 ZIP（含 `outer.txt`）内嵌 `inner.zip`（即 `encrypted-aes.zip` 的字节，密码 `aes-pass`）。验证“外层明文、内层加密”：外层根目录不弹窗，只有点击内层才询问，取消回到外层根目录。
 - `double-encrypted.zip`：外层 AES-256 ZIP，密码 `outer-pass`，含 `outer.md`、`inner.zip`（AES-256，密码 `inner-pass`，含 `inner.md`、`pic.png`、`docs/inner.txt`）与 `inner.7z`（7z AES-256 头加密，密码 `inner-7z-pass`，含 `inner7z.md`、`docs/inner7z.txt`）。验证嵌套加密层逐层分别询问、内层错误密码不泄漏内层内容、外层解锁后内层提示与取消返回外层。
 - `partial-encrypted.zip`：部分条目加密的 ZIP（ZipCrypto），密码 `partial-pass`；`locked.txt` 加密，`plain.txt` 与 `docs/plain.md` 明文。验证“任一加密条目即整包先询问”，解锁前明文条目也不可见/不可读，正确密码后明文与加密条目都可用。
-- `encrypted-multidisk.zip`：在 AES ZIP 的 EOCD 中把磁盘号/中央目录起始盘改为 1 的多卷标记样例（体积小，不依赖真实分卷）；验证报 `Multi-disk ZIP files are not supported` 的格式错误，不误报密码错误、不弹密码框。
-- `encrypted-corrupt.zip`：截断到 60% 的 AES ZIP；验证损坏加密包报 `ZIP 格式错误`，不误报密码错误、不泄漏内容。
+- `encrypted-multidisk.zip`：在 AES ZIP 的 EOCD 中把磁盘号/中央目录起始盘改为 1 的多卷标记样例（体积小，不依赖真实分卷）；验证显示“暂不支持分卷压缩包”并建议合并分卷，不误报密码错误、不弹密码框，也不回显 `Multi-disk` 等底层原文。
+- `encrypted-corrupt.zip`：截断到 60% 的 AES ZIP；验证显示“压缩包已损坏或不完整”，不误报密码错误、不泄漏内容，也不回显 `ZIP 格式错误`。
 - `high-dict.tar.xz`：验证 xz 内存上限拒绝。
 
 ## 人工复测
 
 1. 依次打开 `/sample.zip/`、`/sample.tar.gz/`、`/sample.tar.bz2/`、`/sample.tar.xz/`、`/sample.7z/`、`/sample.jar/`、`/sample.epub/`、`/sample.cbz/`。
 2. 检查包内 Markdown 渲染、HTML/XHTML 原文/第二 origin、源码页、图片与下载；`/sample.epub/OEBPS/chapter1.xhtml` 与 `/xhtml.zip/page.xhtml`、`page.xht` 在 trusted 根返回 `application/xhtml+xml` 原字节、无 CSP；`/xhtml.zip/manifest.mf` 仍是源码页。压缩包可下载原包、条目可下载。
-3. 未信任根（`--untrusted` 启动）打开 `/links.tar.gz/`、`/links.zip/`、`/links.7z/`、`/trusted-links.*`：整包仍可预览，目录页顶部出现“已跳过 N 个不支持的链接或设备条目（软链接/硬链接/设备/FIFO 计数）”提示；`docs/ok.md`、`docs/note.txt` 可读；`link-sym`、`link-hard`、`leak`、`alias.md`、`hard-copy.md`、`host-link`、`pipe`、`dev-null`、`block-dev`、`socket` 等全部 404，不出现 `Trust 模式` 提示；系统临时目录的解压缓存里不能出现这些链接/设备文件（也绝不能跟随 `leak` 读 `/etc/passwd`）。
+3. 未信任根（`--untrusted` 启动）打开 `/links.tar.gz/`、`/links.zip/`、`/links.7z/`、`/trusted-links.*`：整包仍可预览，目录页右上角的压缩包提醒标记（气泡内）显示“已跳过 N 个不支持的链接或设备条目（软链接/硬链接/设备/FIFO 计数）”；`docs/ok.md`、`docs/note.txt` 可读；`link-sym`、`link-hard`、`leak`、`alias.md`、`hard-copy.md`、`host-link`、`pipe`、`dev-null`、`block-dev`、`socket` 等全部 404，不出现 `Trust 模式` 提示；系统临时目录的解压缓存里不能出现这些链接/设备文件（也绝不能跟随 `leak` 读 `/etc/passwd`）。
 4. 打开 `/folders.zip/` 与 `/folders.zip/docs/`：文件夹行的下载按钮带 `data-zip` 并使用 `?download=zip`，点击走同一 `dirzip` 统一 loading（可取消按钮/Escape、120s 超时与错误关闭）/prepare/token 流程；`/folders.zip/docs/?download=zip` 下载 `docs.zip`（前缀 `docs/`，含 `docs/sub/b.md`），`/folders.zip/docs/sub/?download=zip` 下载 `sub.zip`（前缀 `sub/`）；`?download=1` 仍下载原压缩包，条目单文件下载不变。未信任根下没有打包按钮且直接请求返回 403；`--safe` 下压缩包完全不可见（404）。
 5. 打开 `/folders.zip/empty/`：沿用真实目录的空态（方向 A「安静留白」）——标题“此目录为空”、主要操作“返回上一级”回到 `/folders.zip/`、次要操作“返回首页”回到 `/`，面包屑已给出虚拟路径，不额外加“回压缩包根”按钮；对比真实空目录与过滤/安全模式的“N 项未显示”徽标文案。
 6. 默认启动（`archive_max_depth=2`）：打开 `/nested.zip/inner.zip/`，应能进入第 2 层并看到 `note.md`、`deep.zip` 与“最深嵌套层（2 层）”提示；打开 `/nested.zip/inner.zip/note.md` 检查面包屑为“站点 / nested.zip / inner.zip / note.md”、图片与相对链接指向 `/nested.zip/inner.zip/...`；`/nested.zip/inner.zip/page.html`（trusted）原文渲染；`/nested.zip/inner.zip/docs/?download=zip` 下载 `docs.zip`；`/nested.zip/inner.zip/deep.zip` 作为普通文件返回（`application/zip` 内联，`?download=1` 附件），`/nested.zip/inner.zip/deep.zip/` 与更深路径 404；`/nested.zip/inner.zip`（无尾斜杠）301 到目录。
@@ -63,7 +63,7 @@ cargo build --release
 11. 检查 `high-dict.tar.xz` 拒绝；`docs/page.xhtml` 在 trusted 根原文预览、未信任根 302 第二 origin，`?raw=1` 仍是源码页且「预览」指向原文；`xhtml.zip/page.xhtml`、`page.xht` 与 `sample.epub` 章节同规则；`sample.zip/inner.zip` 与 `sample.tar/inner.zip` 可进入其 `inner.txt`。
 12. 资源限制（F-132）：用 `--archive-max-bytes 100`、`--archive-max-entries 2`、`--archive-max-entry-bytes 30`、`--archive-max-extracted-bytes 300` 等启动并打开 `/sample.zip/`，应分别返回 413 且错误页显示实际生效的上限（默认 200M / 1G / 2 万条 / 100M / 4G 保持不变）；`--archive-cache-bytes` 控制解压缓存 LRU 上限；`--folder-zip-max-bytes 1` 时文件夹 `?download=zip&prepare=1` 返回 413“文件夹过大，无法打包下载”。这些值也可在设置页「资源限制」保存后重启生效，0 会被拒绝，见 [limits 夹具](../limits/README.md)。
 13. 慢网络下从目录进入压缩包、进入包内嵌套目录：约 180ms 后出现统一 loading 卡片（“正在解压…”）；回到真实目录时显示“正在加载…”而不是“正在解压…”。
-14. Trust（`--trust` 且非 `--safe`）下验证 #216：打开 `/links.tar.gz/`、`/links.zip/`、`/links.7z/`，目录页应出现“Trust 模式已解压 N 个链接条目（…）”提示（含“可指向压缩包外的宿主路径”代价说明），跳过提示只统计尚未写出的类型（`links.7z` 只剩设备/FIFO）；`link-sym`/`leak` 返回 200 且内容来自宿主 `/etc/passwd`（含 `root:`），`link-hard` 与 `docs/ok.md` 内容一致，`pipe`/`dev-null`/`block-dev` 仍 404。打开 `/trusted-links.tar.gz/`：`alias.md`、`docs/rel.md` 渲染出 `Safe entry`，`docs/sub-link/` 可进入并看到 `x.md`，`hard-copy.md` 内容同 `docs/ok.md`，`host-link` 读宿主 `/etc/passwd`，`missing-hard` 计入硬链接跳过且 404，设备/FIFO 404；`/trusted-links.zip/` 与 `/trusted-links.7z/` 同样验证相对/目录/宿主软链接与特殊条目跳过（ZIP 含 socket；7z 只有软链接，无硬链接）。可信根下 `/nested-links.zip/inner-links.zip/` 的提示合并为 2 个跟随软链接 + 1 个设备/FIFO 跳过，`outer-link`/`leak` 可读、`pipe` 404。再以未信任根打开 `/trusted-links.*`：所有链接/特殊条目跳过并 404（计数见上）；`--safe` 下这些压缩包仍全部 404。浏览器中打开 `/trusted-links.tar.gz/`，确认软链接/硬链接/目录软链接以普通行出现且提示可见，点击 `alias.md` 渲染 Markdown、`docs/sub-link/` 正常列目录。
+14. Trust（`--trust` 且非 `--safe`）下验证 #216：打开 `/links.tar.gz/`、`/links.zip/`、`/links.7z/`，目录页右上角的压缩包提醒气泡应出现“Trust 模式已解压 N 个链接条目（…）”提示（含“可指向压缩包外的宿主路径”代价说明），跳过提示只统计尚未写出的类型（`links.7z` 只剩设备/FIFO）；`link-sym`/`leak` 返回 200 且内容来自宿主 `/etc/passwd`（含 `root:`），`link-hard` 与 `docs/ok.md` 内容一致，`pipe`/`dev-null`/`block-dev` 仍 404。打开 `/trusted-links.tar.gz/`：`alias.md`、`docs/rel.md` 渲染出 `Safe entry`，`docs/sub-link/` 可进入并看到 `x.md`，`hard-copy.md` 内容同 `docs/ok.md`，`host-link` 读宿主 `/etc/passwd`，`missing-hard` 计入硬链接跳过且 404，设备/FIFO 404；`/trusted-links.zip/` 与 `/trusted-links.7z/` 同样验证相对/目录/宿主软链接与特殊条目跳过（ZIP 含 socket；7z 只有软链接，无硬链接）。可信根下 `/nested-links.zip/inner-links.zip/` 的提示合并为 2 个跟随软链接 + 1 个设备/FIFO 跳过，`outer-link`/`leak` 可读、`pipe` 404。再以未信任根打开 `/trusted-links.*`：所有链接/特殊条目跳过并 404（计数见上）；`--safe` 下这些压缩包仍全部 404。浏览器中打开 `/trusted-links.tar.gz/`，确认软链接/硬链接/目录软链接以普通行出现且提示可见，点击 `alias.md` 渲染 Markdown、`docs/sub-link/` 正常列目录。
 
 ## 加密夹具生成
 

@@ -8,7 +8,9 @@ type UnlockPayload = {
   status?: string;
   redirect?: string;
   layer?: string;
+  title?: string;
   message?: string;
+  advice?: string;
 };
 
 function isUnlockPayload(value: unknown): value is UnlockPayload {
@@ -125,11 +127,13 @@ export function mountArchiveUnlock(): void {
           focusInput();
           return;
         }
-        showError(
+        const message =
           typeof result.message === 'string' && result.message
             ? result.message
-            : '无法验证密码，请稍后重试',
-        );
+            : '无法验证密码，请稍后重试';
+        const advice =
+          typeof result.advice === 'string' && result.advice ? ` ${result.advice}` : '';
+        showError(`${message}${advice}`);
       })
       .catch(() => {
         setBusy(false);

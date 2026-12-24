@@ -4,9 +4,60 @@
  * labeled "more" menu and metadata collapses into a matching "info" menu so
  * every field remains reachable without wrapping the sticky header.
  */
+/**
+ * The archive reminder uses a native `<details>` so it stays usable without
+ * JS. With JS we also reveal it on hover/focus and support click-to-pin,
+ * Escape and outside-click dismissal. No new island: this lives inside the
+ * existing island-head mount (#233).
+ */
+function mountArchiveNotices(head: HTMLElement): void {
+  const details = head.querySelector<HTMLDetailsElement>('.archive-notices');
+  const summary = details?.querySelector<HTMLElement>('.archive-notices-trigger');
+  if (!details || !summary) return;
+  let pinned = false;
+  const focusInside = (): boolean => details.contains(document.activeElement);
+
+  details.addEventListener('pointerenter', () => {
+    if (!pinned) details.open = true;
+  });
+  details.addEventListener('pointerleave', () => {
+    if (!pinned && !focusInside()) details.open = false;
+  });
+  details.addEventListener('focusin', () => {
+    if (!pinned) details.open = true;
+  });
+  details.addEventListener('focusout', () => {
+    window.setTimeout(() => {
+      if (!pinned && !focusInside() && !details.matches(':hover')) details.open = false;
+    }, 0);
+  });
+  summary.addEventListener('click', (event) => {
+    event.preventDefault();
+    if (pinned) {
+      pinned = false;
+      details.open = false;
+      return;
+    }
+    pinned = true;
+    details.open = true;
+  });
+  details.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    pinned = false;
+    details.open = false;
+    summary.focus();
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (!pinned || details.contains(event.target as Node)) return;
+    pinned = false;
+    details.open = false;
+  });
+}
+
 export function mountIslandHead(): void {
   const head = document.querySelector<HTMLElement>('.island-head');
   if (!head) return;
+  mountArchiveNotices(head);
   const actions = head.querySelector<HTMLElement>('.island-actions');
   const more = head.querySelector<HTMLElement>('.island-more');
   const meta = head.querySelector<HTMLElement>('.island-meta');
