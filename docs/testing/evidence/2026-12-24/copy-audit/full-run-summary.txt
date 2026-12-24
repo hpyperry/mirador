@@ -1,0 +1,20 @@
+bash tests/run-all.sh  (2026-12-24 晚，全量完成于 2026-12-25 00:13，fix/234-settings-copy @ 3055655)
+
+test result: ok. 240 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.32s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 138 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+doc links: ok (901 checked)
+css baseline: ok (12 stylesheets, Chromium 111+)
+js baseline: ok (target chrome111, API baseline 111+)
+code standards: ok（生产文件144个、测试文件43个、生产函数1864个；超限文件0项、超限函数0项，与基线一致）
+FEATURE SUITES: 16 modules, PASS=2686, FAIL=0 (471.9s)
+PASS=11 FAIL=0
+performance budgets passed
+PASS=7 FAIL=0
+ALL LOCAL CHECKS PASSED

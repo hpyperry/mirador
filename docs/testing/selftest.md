@@ -1,16 +1,16 @@
 # SELFTEST —— 自动验收记录
 
-最近一次本地全量验收结果（mirador **4.2.0** + #233 格式化兼容性、失败弹窗、超长单行与压缩包提示整改）。测试方法和模块夹具说明见
+最近一次本地全量验收结果（mirador **4.2.0** + #234 全站文案与设置页收尾，含 #232、#233 的前置改动与 #238 的 CI 调整）。测试方法和模块夹具说明见
 [`agent-guide.md`](agent-guide.md)、[`../../tests/README.md`](../../tests/README.md) 与
 [`../../tests/fixtures/README.md`](../../tests/fixtures/README.md)。本次报告见
-[`reports/2026-12-24-format-feedback.md`](reports/2026-12-24-format-feedback.md)。
+[`reports/2026-12-24-copy-audit.md`](reports/2026-12-24-copy-audit.md)。
 
 ## 环境
 
 | 项 | 值 |
 |---|---|
-| 日期 | 2026-12-24 |
-| 分支 / commit | `fix/233-format-and-archive-feedback` @ `0e8afd3` |
+| 日期 | 2026-12-24（全量完成于 2026-12-25 00:13） |
+| 分支 / commit | `fix/234-settings-copy` @ `3055655` |
 | 平台 | macOS 27.2.1 arm64 |
 | Rust / Node | rustc 1.96.0 (ac68faa20 2026-05-25) / Node v22.22.3 |
 | 浏览器 | Chrome 159.0.8154.113（headless） |
@@ -24,21 +24,26 @@ bash tests/run-all.sh
 
 - `cargo test`：**403 passed** = 240 单元 + 4 `archive_folder_zip` + 13 `archive_special_entries` + 5
   `directory_empty` + 1 golden + 2 `plugin_formats` + 138 `render_compat`。
-- 模块 feature 测试：16 个模块，**PASS=2672 FAIL=0**（266.7s）；source 415、plugins 145、archives 611、limits 52。
-- 文档链接（857 checked）、CSS 基线（12 stylesheets，Chromium 111+）、JS 基线、typecheck、fmt、clippy、
-  代码规模门禁（生产文件 140 个 / 测试文件 42 个 / 生产函数 1840 个；**超限文件 0 项、超限函数 0 项**）、
+- 模块 feature 测试：16 个模块，**PASS=2686 FAIL=0**（471.9s）；settings 641、plugins 145、archives 611、search 77、limits 52、export 156、source 415、layout 299。
+- 文档链接（901 checked）、CSS 基线（12 stylesheets，Chromium 111+）、JS 基线、typecheck、fmt、clippy、
+  代码规模门禁（生产文件 144 个 / 测试文件 43 个 / 生产函数 1864 个；**超限文件 0 项、超限函数 0 项**）、
   TTY Trust 11 项、源码页性能 4 项预算、artifact 冒烟 7 项全部通过。
 - 全量命令输出：`ALL LOCAL CHECKS PASSED`（exit 0）；摘要
-  [`docs/testing/evidence/2026-12-24/format-feedback/full-run-summary.txt`](evidence/2026-12-24/format-feedback/full-run-summary.txt)。
+  [`docs/testing/evidence/2026-12-24/copy-audit/full-run-summary.txt`](evidence/2026-12-24/copy-audit/full-run-summary.txt)。
 
-## 本轮改动（#233）
+## 本轮改动（#234）
 
-- 系统工具：rustfmt edition 先 2024、失败回退 2021；tombi 固定 `TOMBI_OFFLINE=true`；格式化子进程
-  stdin 写入失败时仍读取 stderr 并按类型分类，不把原始报错交给用户。
-- 格式化失败从 toast 改为 M3 弹窗：标题、原因、建议、`保留原文` / `使用保守排版` / `设置工具路径`
-  （含 `mirador settings-link <运行码>` 命令）；接口 422 改为结构化 JSON。
-- 超长单行源码：>4096 字符行自动软换行，高亮后行块包裹、gutter 高度同步、`#L<n>` 定位按真实行高计算。
-- 压缩包提醒从顶部通栏改为 island-head 右上角标记 + 合并气泡（hover/focus/点击、计数、无 JS 原生 details）；
-  压缩包错误按类型改为正式标题/说明/建议（分卷/损坏/不支持/超限/路径不安全）。
-- 新增/更新 `tests/features/{source,plugins,archives,limits}.test.mjs`、Rust 单测与夹具说明；
-  证据 `docs/testing/evidence/2026-12-24/format-feedback/`。
+- 设置帮助、插件描述、校验错误、设置链接失效、导出与格式化失败提示统一为短句；删掉大量重复的
+  「保存后重启生效」「0 不表示不限制」「核心能力不可关闭」，字段下方只保留必要的上下文。
+- 「配置位置」改为「实例信息」卡；「运行状态」只在存在待重启差异时出现相应区域；端口与根目录支持复制；
+  移除 Profile / `settings.toml` 状态、未保存空栏与重复脚注。
+- 主站实例信息弹层改成右对齐的普通文字值并去掉底色；删除只有一档的「风格 Material 3」分组；
+  格式化失败与导出确认弹窗统一图标、标题、副标题和按钮。
+- 未信任页、空态、搜索空态/继续搜索、压缩包链接/深度提示和 HTML 独立端口回退文案收敛；
+  同步 `.github/workflows/ci.yml` 的 PR CI：移除 `macos-15` 矩阵（#238），macOS 发布构建保留。
+- 按当前界面更新了 Rust 单测与 JS feature 断言，并同步功能矩阵、手册、现行 ADR 与夹具说明。
+  证据 `docs/testing/evidence/2026-12-24/copy-audit/`。
+
+## 未纳入本轮
+
+- #235 命令行实例运维、#237 搜索分页尚未实现。
