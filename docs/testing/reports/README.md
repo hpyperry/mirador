@@ -6,6 +6,7 @@
 
 | 日期 | 主题 | 报告 | 夹具/模块 |
 |---|---|---|---|
+| 2026-12-24 | 设置页 `?` 帮助按钮样式回归（#232；CSS 截断规则修复 + 防回归检查，全量 2639 项） | [`2026-12-24-field-help-trigger.md`](2026-12-24-field-help-trigger.md) | `tests/fixtures/settings/`、`tests/features/settings.test.mjs`；证据 `docs/testing/evidence/2026-12-24/field-help-trigger/` |
 | 2026-12-24 | 代码规模门禁清零（#226；P0–P4 全部拆分，baseline files/functions 均为空，门禁无豁免通过） | [`2026-12-24-code-size-baseline-cleanup.md`](2026-12-24-code-size-baseline-cleanup.md) | 纯结构拆分；证据 `docs/testing/evidence/2026-12-24/code-size-cleanup/` |
 | 2026-12-24 | 错误页按钮图标被空态大图标规则放大（#228 引入；CSS 选择器收窄 + layout 回归断言，全量 2631 项） | [`2026-12-24-empty-action-icons.md`](2026-12-24-empty-action-icons.md) | `tests/fixtures/layout/`、`tests/features/layout.test.mjs`；证据 `docs/testing/evidence/2026-12-24/empty-action-icons/` |
 | 2026-12-23 | Trust 与局域网暴露入口补充后果说明（#162；TTY 询问、CLI 帮助、设置页、README/install 文档） | [`2026-12-23-trust-host-warnings.md`](2026-12-23-trust-host-warnings.md) | `tests/fixtures/security/README.md`、`tests/features/security.test.mjs`、`tests/trust-tty.sh`；证据 `docs/testing/evidence/2026-12-23/trust-host-warnings/` |

@@ -1,3 +1,5 @@
+/* ---- Per-field `?` explanations on the settings page (#224) ---- */
+.field-help-trigger {
   position: relative;
   display: inline-flex;
   align-items: center;
