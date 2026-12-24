@@ -330,13 +330,13 @@ pub(super) fn settings_dialogs_html(
              <form class=\"settings-profile-form\" id=\"settings-profile-form\" method=\"dialog\">\
              <div class=\"settings-profile-head\"><span class=\"settings-profile-icon\">{icon}</span>\
              <div class=\"settings-profile-heading\"><h2 class=\"settings-profile-title\" id=\"settings-profile-title\">保存为持久 Profile</h2>\
-             <p class=\"settings-profile-desc\">当前实例为临时模式，配置仅保存在内存中。设置名称后将创建共享 Profile，用于后续启动与保存。</p></div></div>\
+             <p class=\"settings-profile-desc\">临时实例的配置只在内存中；填写名称后创建共享 Profile。</p></div></div>\
              <label class=\"settings-field settings-profile-field\"><span>profile 名称</span>\
              <input id=\"settings-profile-input\" value=\"{value}\" maxlength=\"64\" placeholder=\"例如 team-a\" autocomplete=\"off\" spellcheck=\"false\"></label>\
              <div class=\"settings-dialog-error-area\" id=\"settings-profile-error-area\"{dialog_error_hidden}>\
              <p class=\"settings-profile-error\" id=\"settings-profile-error\" role=\"alert\"{dialog_error_hidden}>{dialog_error_text}</p>\
              <button class=\"action settings-dialog-goto\" type=\"button\" id=\"settings-profile-goto\" hidden>定位到问题字段</button></div>\
-             <p class=\"settings-profile-hint\">名称仅支持字母、数字、-、_、.，长度不超过 64；不能以 . 结尾或使用系统保留名，且不得与已有 Profile 重名。</p>\
+             <p class=\"settings-profile-hint\">最长 64 字符；可用字母、数字、-、_、.，不得重名、以 . 结尾或使用系统保留名。</p>\
              <div class=\"settings-profile-actions\"><button class=\"action\" type=\"button\" id=\"settings-profile-cancel\">取消</button>\
              <button class=\"action primary\" type=\"button\" id=\"settings-profile-confirm\">{confirm_label}</button></div>\
              </form></dialog>",
@@ -485,14 +485,12 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
          <select name=\"host\" required>\
          <option value=\"127.0.0.1\"{host_local}>仅本机（127.0.0.1）</option>\
          <option value=\"0.0.0.0\"{host_all}>对外开放（0.0.0.0，局域网可访问）</option>\
-         {host_custom_option}</select></label>{panel_host}<p class=\"settings-path\">对外开放（0.0.0.0）无登录认证，局域网设备可直接读取整个根目录（含隐藏文件与 .git 路径）。</p>\
+         {host_custom_option}</select></label>{panel_host}
          <label class=\"settings-field\"><span>监听端口{mark_port}</span><input name=\"port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port}\" required></label>{panel_port}\
          <label class=\"settings-field\"><span>端口回退次数{mark_port_tries}</span><input name=\"port_tries\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port_tries}\" required></label>{panel_port_tries}\
          <label class=\"settings-field\"><span>HTML 第二 origin 端口{mark_html_port}</span><input name=\"html_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{html_port}\" placeholder=\"留空自动\"></label>{panel_html_port}\
          <label class=\"settings-field\"><span>设置页端口{mark_settings_port}</span><input name=\"settings_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{settings_port}\" placeholder=\"留空自动\"></label>{panel_settings_port}\
-         <p class=\"settings-path\">端口显示当前实例启动时的实际绑定值（含自动回退/自动分配）；只保存不会改变当前运行，重启后按保存值生效。留空自动的端口保存后仍保持自动。</p>\
          <label class=\"settings-field\"><span>根目录{mark_root}</span><input name=\"root\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" value=\"{root}\" required></label>{panel_root}\
-         <p class=\"settings-path\">根目录保存到 Profile，只保存不会切换当前运行根目录，重启后生效。更改根目录后，Trust 与安全级别按新根目录在 trust.toml 中的既有配置解析。</p>\
          </div></details>",
         open_attr = input.open_attr,
         chevron = input.chevron,
@@ -530,9 +528,8 @@ pub(super) fn settings_content_section(input: &SettingsFormInput<'_>) -> String 
          <div class=\"settings-size-field\"><input name=\"max_preview_value\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{max_preview_value}\" aria-label=\"预览上限数值\" required>\
          <select name=\"max_preview_unit\" aria-label=\"预览上限单位\"><option value=\"B\"{max_unit_b}>字节</option><option value=\"K\"{max_unit_k}>KB</option><option value=\"M\"{max_unit_m}>MB</option><option value=\"G\"{max_unit_g}>GB</option></select></div></label>{panel_max_preview}\
          <label class=\"settings-field\"><span>压缩包最大嵌套深度（1–5）{mark_archive_max_depth}</span><input name=\"archive_max_depth\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{archive_max_depth}\" required></label>{panel_archive_max_depth}\
-         <p class=\"settings-path\">最外层压缩包算第 1 层；默认 2 支持一层嵌套，可按需进入更深层（最多 5 层）。超过上限的压缩包按普通文件提供下载；内层压缩包只在打开时才解压。</p>\
          <label class=\"settings-check\"><input type=\"checkbox\" name=\"no_search\"{no_search}><span>关闭搜索{mark_no_search}</span></label>{panel_no_search}\
-         <label class=\"settings-check\"><input type=\"checkbox\" name=\"trusted\"{trusted}><span>信任当前根目录{mark_trusted}</span></label>{panel_trusted}<p class=\"settings-path\">信任将允许该目录下的 HTML 在主站点无 CSP、以同源脚本运行（可读全站数据）；Trust 不是访问控制，未信任时 ?raw=1 与 ?download=1 仍可读取原文。</p>\
+         <label class=\"settings-check\"><input type=\"checkbox\" name=\"trusted\"{trusted}><span>信任当前根目录{mark_trusted}</span></label>{panel_trusted}
          <label class=\"settings-field\"><span>安全级别（0–3）{mark_security_level}</span><select name=\"security_level\">\
          <option value=\"0\"{sel0}>0 · Strict</option><option value=\"1\"{sel1}>1 · HTTP</option>\
          <option value=\"2\"{sel2}>2 · Disable</option><option value=\"3\"{sel3}>3 · localhost HTTP</option></select></label>{panel_security_level}\
@@ -611,7 +608,6 @@ pub(super) fn settings_tls_section(input: &SettingsFormInput<'_>) -> String {
          <label class=\"path-picker-button\" title=\"选择本机私钥文件上传\"><span class=\"path-picker-label\">选择文件</span>\
          <input class=\"path-picker-file\" type=\"file\" name=\"tls_key_file\" accept=\".key,.pem,application/x-pem-file\" aria-label=\"上传 TLS 私钥\"></label>\
          </div></div>{panel_tls_key}\
-         <p class=\"settings-path\">可手动填写服务器绝对路径，或点击“选择文件”上传到当前实例配置目录的 <code>tls/</code>；同时提供时上传文件优先。</p>\
          {tls_clear_label}\
          <label class=\"settings-check\"><input type=\"checkbox\" name=\"verbose\"{verbose}><span>输出请求日志{mark_verbose}</span></label>{panel_verbose}\
          </div></details>",

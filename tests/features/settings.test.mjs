@@ -499,6 +499,18 @@ export default async function run(check) {
     check.includes('formatter help keeps its supported file types', helpCopy.prettier, 'TypeScript');
     check.includes('system formatter path help names the tool', helpCopy.rustfmtPath, 'rustfmt');
     check.eq('content plugin help uses the visible plugin title', helpCopy.markdownTitle, 'Markdown 渲染');
+    const relocatedHelp = await page.evaluate(`(() => {
+      const help = (key) => document.getElementById('settings-help-' + key)?.textContent || '', paths = Array.from(document.querySelectorAll('#settings-page .settings-disclosure-body > p.settings-path'));
+      return { port: help('port'), root: help('root'), depth: help('archive_max_depth'), trusted: help('trusted'), tls: help('tls_cert_path'), pathHelp: help('plugin-path-rustfmt'), directPaths: paths.map((node) => node.textContent || ''), pluginTiming: document.querySelector('#settings-plugins .settings-summary-desc')?.textContent || '' };
+    })()`);
+    check.includes('port help now carries the actual-binding and save timing facts', relocatedHelp.port, '启动时实际绑定的端口');
+    check.includes('root help carries profile restart timing', relocatedHelp.root, '保存后写入 Profile，重启后生效');
+    check.includes('depth help explains per-layer extraction', relocatedHelp.depth, '内层包按需逐层解压');
+    check.includes('trust help states the CSP and script consequence', relocatedHelp.trusted, '无 CSP，脚本直接执行并可读取全站数据');
+    check.includes('TLS help explains upload priority', relocatedHelp.tls, '同时提供时上传文件优先');
+    check.includes('formatter path help explains the fallback order', relocatedHelp.pathHelp, '回退内置 Prettier');
+    check.eq('long field explanations are gone from under the controls', relocatedHelp.directPaths.length === 1 && relocatedHelp.directPaths[0].includes('当前监听'), true);
+    check.includes('plugin switch timing sits in the group summary', relocatedHelp.pluginTiming, '保存后生效');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
     const helpPoint = async (key) => {
       await page.evaluate(`document.querySelector('[data-help-trigger="${key}"]').scrollIntoView({ block: 'center' })`);

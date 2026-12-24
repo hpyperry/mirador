@@ -129,9 +129,8 @@ timeout_ms = 5000
       const body = document.querySelector('input[name="formatter_path_biome"]')?.closest('.plugin-config-body');
       const label = body?.querySelector('.settings-field > span');
       const input = body?.querySelector('.path-picker-input');
-      const help = body?.querySelector('.settings-path');
       const px = (el) => parseFloat(getComputedStyle(el).fontSize);
-      return px(label) <= 12 && px(input) <= 12 && px(help) <= 11;
+      return px(label) <= 12 && px(input) <= 12;
     })()`), true);
     await page.evaluate(`(() => { const details = document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config'); if (details) details.open = false; })()`);
     check.eq('all formatter titles match capability group title size', await page.evaluate(`(() => { const size = (el) => getComputedStyle(el).fontSize; const group = size(document.querySelector('#settings-plugins .plugin-group-title')); const title = size(document.querySelector('.plugin-card.fmt-card .fmt-card-title .plugin-name')); const pathTitle = size(document.querySelector('.plugin-card.fmt-card .plugin-config-label')); const alertTitle = size(document.querySelector('.plugin-card.fmt-card .fmt-card-alert-title')); return group === '14px' && title === group && pathTitle === group && alertTitle === group; })()`), true);

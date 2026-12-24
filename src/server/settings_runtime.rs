@@ -359,7 +359,7 @@ pub(super) fn runtime_status_html(
         "<section class=\"settings-config-banner\" id=\"settings-runtime-banner\">\
          <div class=\"settings-config-head\"><span class=\"settings-config-icon\">{icon}</span>\
          <div class=\"settings-config-heading\"><span class=\"settings-config-title\">运行状态</span>\
-         <span class=\"settings-config-footnote\">端口显示当前实例启动时的实际绑定值（含自动回退/自动分配）；只保存不会改变当前运行。</span></div></div>\
+         <span class=\"settings-config-footnote\">端口显示启动时的实际绑定值；只保存不会改变当前运行。</span></div></div>\
          <div class=\"settings-config-grid\">\
          <section class=\"settings-config-section\"><div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">当前运行</h2><span class=\"settings-config-note\">重启前保持不变</span></div>\
          <dl class=\"settings-config-rows\">{running_rows}</dl></section>\

@@ -44,7 +44,7 @@ const FIELD_HELP: &[HelpEntry] = &[
         meaning: "mirador 主站点的监听端口。目录、预览、搜索、下载与导出均通过此端口访问。",
         default: "8000",
         advice: "8000；被占用时由「端口回退次数」决定是否顺延",
-        note: "取值范围 0–65535；小于 1024 的端口通常需要管理员权限。保存后重启生效。",
+        note: "取值范围 0–65535；小于 1024 通常需要管理员权限。页面显示启动时实际绑定的端口（含自动回退/自动分配）；只保存不会改变当前运行，重启后按保存值生效，留空自动的端口保存后仍保持自动。",
     },
     HelpEntry {
         key: "port_tries",
@@ -97,7 +97,7 @@ const FIELD_HELP: &[HelpEntry] = &[
     HelpEntry {
         key: "archive_max_depth",
         title: "压缩包最大嵌套深度",
-        meaning: "可展开的嵌套压缩包最大层数，最外层计为第 1 层。达到上限的压缩包按普通文件提供下载。",
+        meaning: "可展开的嵌套压缩包最大层数：最外层为第 1 层，默认 2（支持一层嵌套），最多 5。内层包按需逐层解压，达到上限的压缩包按普通文件提供下载。",
         default: "2",
         advice: "1–3；范围 1–5",
         note: "每层独立套用压缩包各项上限。保存后重启生效。",
@@ -113,7 +113,7 @@ const FIELD_HELP: &[HelpEntry] = &[
     HelpEntry {
         key: "trusted",
         title: "信任当前根目录",
-        meaning: "信任时，该目录下的 HTML 在主站点原样返回、不受内容安全策略限制，脚本直接在主站点执行并可读取全站数据，文件夹打包下载与压缩包软链接跟随同步启用；不信任时，HTML 在独立端口隔离打开，文件夹打包下载关闭。",
+        meaning: "信任时，该目录下的 HTML 在主站点无 CSP，脚本直接执行并可读取全站数据；文件夹打包下载与压缩包软链接跟随同步启用。不信任时 HTML 在独立端口隔离打开，文件夹打包下载关闭。",
         default: "跟随该根目录已有的 Trust 配置",
         advice: "仅对自己可控的目录开启",
         note: "信任决定内容是否执行，不是访问控制：未信任时源码与下载仍可读取原文；访问范围由「监听范围」控制。",
@@ -268,7 +268,7 @@ const FIELD_HELP: &[HelpEntry] = &[
         meaning: "HTTPS 证书链文件的服务器路径。需与「TLS 私钥服务器路径」同时填写。",
         default: "留空（不启用 HTTPS）",
         advice: "仅在需要 HTTPS 时配置",
-        note: "仅填写证书或私钥任一项时校验失败。保存后重启生效。",
+        note: "仅填写证书或私钥任一项时校验失败。可手动填写服务器绝对路径，或选择本机文件上传到当前实例配置目录的 tls/；同时提供时上传文件优先。保存后重启生效。",
     },
     HelpEntry {
         key: "tls_key_path",
@@ -276,7 +276,7 @@ const FIELD_HELP: &[HelpEntry] = &[
         meaning: "与证书配对的私钥文件的服务器路径。",
         default: "留空（不启用 HTTPS）",
         advice: "私钥文件权限设为 600，且不要放在站点根目录内",
-        note: "证书与私钥不匹配时启动失败。保存后重启生效。",
+        note: "证书与私钥不匹配时启动失败。可手动填写服务器绝对路径，或选择本机文件上传到当前实例配置目录的 tls/；同时提供时上传文件优先。保存后重启生效。",
     },
     HelpEntry {
         key: "tls_clear",
@@ -543,7 +543,7 @@ pub(super) fn plugin_path_help(command: &str) -> (String, String) {
         ),
         default: "留空，自动探测 PATH".to_string(),
         advice: "已能自动找到时留空；否则填写绝对路径".to_string(),
-        note: "上传的文件保存到全局 tools/ 目录，优先于手动填写。保存后重启生效。".to_string(),
+        note: "上传文件保存到全局 tools/ 目录并自动填入路径，优先于手动填写；找不到或无法使用时回退内置 Prettier。保存后重启生效。".to_string(),
         scope: String::new(),
     };
     (trigger(&key, &label), panel(&key, &label, &copy))
