@@ -37,6 +37,9 @@ export async function runRuntimeScenarios(check, ctx) {
       check.eq('settings page shows actual auto settings port', settingsField(actualHtml, 'settings_port'), actualSettingsPort);
       check.includes('runtime card marks main port fallback', actualHtml, `由 ${occupiedPort} 自动回退`);
       check.eq('runtime card shows current running main port', settingsText(actualHtml, 'settings-running-main-port'), String(actualPort));
+      check.eq('runtime card drops repeated save timing footnotes', [actualHtml.includes('端口显示启动时的实际绑定值'), actualHtml.includes('重启前保持不变'), actualHtml.includes('保存后写入 Profile，重启后生效；只保存不会改变当前运行。')], [false, false, false]);
+      check.eq('runtime card hides the Profile badge and saved-pending heading before any save', [actualHtml.includes('class="settings-config-state is-saved">Profile</span>'), actualHtml.includes('已保存待重启')], [false, false]);
+      check.eq('runtime card omits the empty saved column before any save', [actualHtml.includes('尚未保存'), actualHtml.includes('settings-config-grid is-single')], [false, true]);
       const actualSave = await postSettings(actualServer, actualSession.cookie, settingsFormValues(actualHtml, { profile_name: 'actuals', action: 'save' }));
       check.eq('saving actual ports without restart succeeds', actualSave.status, 303);
       const actualToml = await readFile(join(actualConfigDir, 'instances', 'actuals', 'settings.toml'), 'utf8');
@@ -44,14 +47,15 @@ export async function runRuntimeScenarios(check, ctx) {
       check.eq('save keeps untouched html port auto', /^html_port\s*=/m.test(actualToml), false);
       check.eq('save keeps untouched settings port auto', /^settings_port\s*=/m.test(actualToml), false);
       const actualAfter = await readSettingsPage(actualServer, actualSession.cookie);
-      check.includes('save-only page says saved config matches running', actualAfter, '已保存配置与当前运行一致');
+      check.includes('save-only page says saved config matches running', actualAfter, '与当前运行一致');
+      check.includes('runtime card shows plain saved-config heading when equal', actualAfter, '已保存配置');
       const nextPort = await freePort();
       const pendingSave = await postSettings(actualServer, actualSession.cookie, settingsFormValues(actualAfter, { profile_name: 'actuals', action: 'save', port: String(nextPort) }));
       check.eq('save-only port change succeeds', pendingSave.status, 303);
       const pendingHtml = await readSettingsPage(actualServer, actualSession.cookie);
       check.eq('save-only keeps running main port', settingsText(pendingHtml, 'settings-running-main-port'), String(actualPort));
       check.eq('saved main port is the pending value', settingsText(pendingHtml, 'settings-saved-main-port'), String(nextPort));
-      check.includes('pending summary names listening port', pendingHtml, '已保存待重启：监听端口');
+      check.includes('pending summary names listening port', pendingHtml, '重启后生效：监听端口');
       check.eq('pending port is shown in the form', settingsField(pendingHtml, 'port'), String(nextPort));
       check.eq('old port still serves before restart', (await fetchText(`${actualServer.url}/small.txt`)).status, 200);
       check.eq('pending port is not listening before restart', await fetchText(`http://127.0.0.1:${nextPort}/`).then(() => false).catch(() => true), true);
@@ -100,7 +104,7 @@ export async function runRuntimeScenarios(check, ctx) {
       const rootAfter = await readSettingsPage(rootServer, rootSession.cookie);
       check.eq('runtime card shows current running root', settingsText(rootAfter, 'settings-running-root'), realA);
       check.eq('runtime card shows saved root', settingsText(rootAfter, 'settings-saved-root'), realB);
-      check.includes('pending summary names root', rootAfter, '已保存待重启：根目录');
+      check.includes('pending summary names root', rootAfter, '重启后生效：根目录');
       check.eq('root form keeps the saved root value', settingsField(rootAfter, 'root'), realB);
       check.eq('form adopts new root trust after save-only', settingsChecked(rootAfter, 'trusted'), false);
       check.eq('form adopts new root security level after save-only', settingsSelected(rootAfter, 'security_level'), '2');

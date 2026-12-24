@@ -234,11 +234,11 @@ fn running_status_rows(state: &AppState, snapshot: &RuntimeSnapshot) -> String {
         }
         None => {
             let reason = if state.safe {
-                "安全模式未启用"
+                "安全模式下不启用"
             } else if state.trust.trusted {
-                "信任根未启用"
+                "信任根下不启用"
             } else {
-                "未能绑定，未信任 HTML 回退源码页"
+                "未启用，HTML 回退源码页"
             };
             status_row(
                 "settings-running-html-port",
@@ -285,7 +285,7 @@ fn saved_status_section(
     baseline: &crate::settings::StoredSettings,
 ) -> String {
     if !has_saved {
-        return "<dl class=\"settings-config-rows\"><div class=\"settings-config-row\"><dt>状态</dt><dd><span class=\"settings-config-state is-pending\" id=\"settings-saved-state\">尚未保存</span></dd></div></dl><p class=\"settings-config-footnote\" id=\"settings-pending-summary\">保存后写入 Profile，重启后生效；只保存不会改变当前运行。</p>".to_string();
+        return String::new();
     }
     let running = &snapshot.running;
     let saved_root = baseline.root.clone().unwrap_or_default();
@@ -318,16 +318,18 @@ fn saved_status_section(
     if baseline.settings_port.is_some() && baseline.settings_port != running.settings_port {
         pending.push("设置页端口");
     }
-    let summary = if pending.is_empty() {
-        "已保存配置与当前运行一致；自动端口按每次启动的实际绑定值分配。".to_string()
+    let (label, summary) = if pending.is_empty() {
+        ("已保存配置", "与当前运行一致。".to_string())
     } else {
-        format!(
-            "已保存待重启：{}。重启前当前实例仍按“当前运行”提供服务。",
-            pending.join("、")
+        (
+            "已保存待重启",
+            format!("重启后生效：{}", pending.join("、")),
         )
     };
     format!(
-        "<dl class=\"settings-config-rows\">{}{}{}{}</dl><p class=\"settings-config-footnote\" id=\"settings-pending-summary\">{}</p>",
+        "<section class=\"settings-config-section\"><div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">{}</h2></div>\
+         <dl class=\"settings-config-rows\">{}{}{}{}</dl><p class=\"settings-config-footnote\" id=\"settings-pending-summary\">{}</p></section>",
+        label,
         status_path_row("settings-saved-root", "根目录", &saved_root),
         status_row("settings-saved-main-port", "监听端口", &saved_main, ""),
         status_row(
@@ -355,18 +357,22 @@ pub(super) fn runtime_status_html(
     has_saved: bool,
     baseline: &crate::settings::StoredSettings,
 ) -> String {
+    let grid_class = if has_saved {
+        "settings-config-grid"
+    } else {
+        "settings-config-grid is-single"
+    };
     format!(
         "<section class=\"settings-config-banner\" id=\"settings-runtime-banner\">\
          <div class=\"settings-config-head\"><span class=\"settings-config-icon\">{icon}</span>\
-         <div class=\"settings-config-heading\"><span class=\"settings-config-title\">运行状态</span>\
-         <span class=\"settings-config-footnote\">端口显示启动时的实际绑定值；只保存不会改变当前运行。</span></div></div>\
-         <div class=\"settings-config-grid\">\
-         <section class=\"settings-config-section\"><div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">当前运行</h2><span class=\"settings-config-note\">重启前保持不变</span></div>\
+         <div class=\"settings-config-heading\"><span class=\"settings-config-title\">运行状态</span></div></div>\
+         <div class=\"{grid_class}\">\
+         <section class=\"settings-config-section\"><div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">当前运行</h2></div>\
          <dl class=\"settings-config-rows\">{running_rows}</dl></section>\
-         <section class=\"settings-config-section\"><div class=\"settings-config-section-head\"><h2 class=\"settings-config-label\">已保存待重启</h2><span class=\"settings-config-state is-saved\">Profile</span></div>\
-         {saved_section}</section>\
+         {saved_section}\
          </div></section>",
         icon = icon("info"),
+        grid_class = grid_class,
         running_rows = running_status_rows(state, snapshot),
         saved_section = saved_status_section(state, snapshot, has_saved, baseline),
     )

@@ -474,10 +474,7 @@ export default async function run(check) {
     check.eq('help triggers expose dialog semantics and accessible names', helpCoverage.badLabels, 0);
     check.eq('every settings group exposes `?` triggers for its fields', helpCoverage.sectionCounts, { '服务': 6, '内容与预览': 6, '导出': 3, '资源限制': 14, 'TLS 与诊断': 3, '插件与能力': 35 });
     check.eq('every plugin card and formatter path field has `?` help', [helpCoverage.cardsWithHelp, helpCoverage.pluginCards, helpCoverage.pathsWithHelp, helpCoverage.pathFields], [26, 26, 9, 9]);
-    const helpTriggerLook = await page.evaluate(`(() => {
-      const style = getComputedStyle(document.querySelector('#settings-page .field-help-trigger'));
-      return [style.width === '22px' && style.height === '22px', style.borderTopLeftRadius === '50%' || parseFloat(style.borderTopLeftRadius) >= 11, style.borderTopWidth === '1px' && style.borderTopStyle === 'solid', style.backgroundColor === 'rgba(0, 0, 0, 0)', style.fontWeight === '600' && style.fontSize === '12px'];
-    })()`);
+    const helpTriggerLook = await page.evaluate(`(() => { const style = getComputedStyle(document.querySelector('#settings-page .field-help-trigger')); return [style.width === '22px' && style.height === '22px', style.borderTopLeftRadius === '50%' || parseFloat(style.borderTopLeftRadius) >= 11, style.borderTopWidth === '1px' && style.borderTopStyle === 'solid', style.backgroundColor === 'rgba(0, 0, 0, 0)', style.fontWeight === '600' && style.fontSize === '12px']; })()`);
     check.eq('`?` triggers keep the round 22px help-button styling', helpTriggerLook, [true, true, true, true, true]);
     const helpCopy = await page.evaluate(`(() => {
       const panels = Array.from(document.querySelectorAll('#settings-page .field-help'));
@@ -497,8 +494,7 @@ export default async function run(check) {
     })()`);
     check.eq('every help panel states default, advice and a boundary note', [helpCopy.missingDefault, helpCopy.missingAdvice, helpCopy.missingNote], [0, 0, 0]);
     check.eq('help copy stays formal without examples or implementation terms', helpCopy.leaks, []);
-    check.includes('archive help gives the default and suggested range', helpCopy.archive, '200 MB – 2 GB');
-    check.includes('archive help states the positive-limit boundary', helpCopy.archive, '必须大于 0（0 不表示不限制）');
+    check.includes('archive help gives the default and suggested range', helpCopy.archive, '200 MB – 2 GB'); check.includes('archive help states the positive-limit boundary', helpCopy.archive, '必须大于 0（0 不表示不限制）');
     check.includes('preview help explains zero as unlimited', helpCopy.maxPreview, '0 表示不限制');
     check.includes('cache help omits LRU wording and describes automatic cleanup', helpCopy.cache, '自动清理较早的缓存');
     check.includes('formatter help keeps its supported file types', helpCopy.prettier, 'TypeScript');
@@ -508,12 +504,10 @@ export default async function run(check) {
       const help = (key) => document.getElementById('settings-help-' + key)?.textContent || '', paths = Array.from(document.querySelectorAll('#settings-page .settings-disclosure-body > p.settings-path'));
       return { port: help('port'), root: help('root'), depth: help('archive_max_depth'), trusted: help('trusted'), tls: help('tls_cert_path'), pathHelp: help('plugin-path-rustfmt'), directPaths: paths.map((node) => node.textContent || ''), pluginTiming: document.querySelector('#settings-plugins .settings-summary-desc')?.textContent || '' };
     })()`);
-    check.includes('port help now carries the actual-binding and save timing facts', relocatedHelp.port, '启动时实际绑定的端口');
-    check.includes('root help carries profile restart timing', relocatedHelp.root, '保存后写入 Profile，重启后生效');
-    check.includes('depth help explains per-layer extraction', relocatedHelp.depth, '内层包按需逐层解压');
-    check.includes('trust help states the CSP and script consequence', relocatedHelp.trusted, '无 CSP，脚本直接执行并可读取全站数据');
-    check.includes('TLS help explains upload priority', relocatedHelp.tls, '同时提供时上传文件优先');
-    check.includes('formatter path help explains the fallback order', relocatedHelp.pathHelp, '回退内置 Prettier');
+    for (const [name, text, needle] of [
+      ['port help now carries the actual-binding and save timing facts', relocatedHelp.port, '启动时实际绑定的端口'], ['root help carries profile restart timing', relocatedHelp.root, '保存后写入 Profile，重启后生效'],
+      ['depth help explains per-layer extraction', relocatedHelp.depth, '内层包按需逐层解压'], ['trust help states the CSP and script consequence', relocatedHelp.trusted, '无 CSP，脚本直接执行并可读取全站数据'], ['TLS help explains upload priority', relocatedHelp.tls, '同时提供时上传文件优先'], ['formatter path help explains the fallback order', relocatedHelp.pathHelp, '回退内置 Prettier'],
+    ]) check.includes(name, text, needle);
     check.eq('long field explanations are gone from under the controls', relocatedHelp.directPaths.length === 1 && relocatedHelp.directPaths[0].includes('当前监听'), true);
     check.includes('plugin switch timing sits in the group summary', relocatedHelp.pluginTiming, '保存后生效');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
