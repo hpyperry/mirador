@@ -1,0 +1,62 @@
+{
+  "generatedAt": "2026-12-25T11:47:04.932Z",
+  "fieldHelp": {
+    "count": 67,
+    "width": "22px",
+    "height": "22px",
+    "radius": "50%",
+    "border": "1px solid rgb(193, 199, 206)",
+    "background": "rgba(0, 0, 0, 0)",
+    "font": "600 12px",
+    "box": [
+      396,
+      694,
+      22,
+      22
+    ]
+  },
+  "hoverOpen": 1,
+  "clickOpen": "[\"settings-help-archive_max_bytes\"]",
+  "validation": {
+    "hidden": false,
+    "text": "压缩包最大体积必须大于 0",
+    "invalid": "true"
+  },
+  "mobileHelp": {
+    "open": true,
+    "inline": true,
+    "overflow": false,
+    "box": [
+      56,
+      442,
+      278,
+      293
+    ]
+  },
+  "noJs": {
+    "panel": "block",
+    "trigger": "none",
+    "meaning": "mirador 接受连接的网络地址。「仅本机」只允许本机访问；「对外开放」允许同一局域网的其他设备访问。"
+  },
+  "archiveNotice": {
+    "titles": [
+      "已跳过部分条目",
+      "链接文件已按信任模式处理"
+    ],
+    "count": "2",
+    "visible": "visible"
+  },
+  "archive-error-multidisk": "[\"暂不支持分卷压缩包\",[\"这个压缩包由多个分卷组成，当前只能预览单个完整压缩包。\",\"请将全部分卷合并为一个完整压缩包后再打开。\"]]",
+  "archive-error-corrupt": "[\"压缩包已损坏或不完整\",[\"压缩包的目录或数据不完整，无法读取。\",\"请重新下载或重新打包后再试。\"]]",
+  "archive-error-limit": "[\"压缩包超出资源限制\",[\"压缩包单个条目超过 100 MB 上限\",\"请换一个更小的压缩包，或在设置页「资源限制」调高上限。\"]]",
+  "formatFailure": {
+    "title": "格式化未完成",
+    "text": "格式化未完成格式化器没有返回结果。确定简单格式化"
+  },
+  "longline": {
+    "wrap": "1",
+    "lineHeight": 556605,
+    "anchorHeight": 556605,
+    "overflow": false
+  }
+}

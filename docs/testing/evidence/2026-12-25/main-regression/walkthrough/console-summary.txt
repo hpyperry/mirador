@@ -1,0 +1,40 @@
+(node:31493) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Visual walkthrough → docs/testing/evidence/2026-12-25/main-regression/walkthrough
+  ok   01 目录页（浅色）
+  ok   02 目录页（深色潮蓝）
+  ok   03 目录页：全站导航浮层
+  ok   04 目录页：全局搜索浮层
+  ok   05 目录页：外观浮层（Material 3 / 明暗）
+  ok   06 目录页：文件行源码入口
+  ok   07 目录页：图片媒体预览弹层
+  ok   08 目录页：按大小排序后的表头状态
+  ok   09 压缩包虚拟目录页
+  ok   10 Markdown 文档页（浅色）
+  ok   11 Markdown 文档页（深色潮蓝）
+  ok   12 文档页：代码块复制反馈
+  ok   13 文档页：页内查找面板
+  ok   14 文档页：导出菜单
+  ok   15 文档页：图片放大预览
+  ok   16 文档页：大图预览自适应居中（2400×1600）
+  ok   17 文档页：1200 宽细轨目录
+  ok   18 文档页：1200 细轨展开大纲浮层
+  ok   19 文档页：真实鼠标点击浮层大纲链接
+  ok   20 文档页：1180 宽细轨与悬停刻度
+  ok   21 文档页：390px 移动布局
+  ok   22 目录页：390px 移动布局
+  ok   23 搜索页：结果列表
+  ok   24 搜索页：无结果空态
+  ok   25 搜索页：深色潮蓝
+  ok   26 源码页：Rust + minimap（浅色）
+  ok   27 源码页：深色潮蓝
+  ok   28 源码页：页内查找命中
+  ok   29 大源码页：260 行分块/滚动容器
+  ok   30 HTML 源码页：?raw=1 预览入口
+  ok   31 受信任 HTML 原文页（不套外壳）
+  ok   32 未信任中断页（一次性令牌）
+  ok   33 错误页：404
+  ok   34 文档页：打印介质布局
+
+TOTAL=34 PASS=34 FAIL=0
+截图与画册：docs/testing/evidence/2026-12-25/main-regression/walkthrough/index.html
