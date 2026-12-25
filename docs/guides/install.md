@@ -45,10 +45,8 @@ mirador --root docs --port 8000
 | 参数 | 默认 | 说明 |
 |------|------|------|
 | `--host` | `127.0.0.1` | 监听地址；局域网访问改为 `0.0.0.0`（无认证，整个 root 可读） |
-| `--port` | `8000` | 起始端口 |
-| `--port-tries` | `10` | 端口占用时向后尝试次数 |
-| `--html-port` | 主端口 +1 | 未信任 HTML 第二 origin 起始端口；冲突时顺延 |
-| `--settings-port` | 主端口 +2 | 设置页独立 origin 端口；可保存到配置，冲突时顺延 |
+| `--port` | `8000` | 主监听端口；冲突直接报错，用 `--port` 换一个 |
+| `--html-port` | 主端口 +1 | 未信任 HTML 第二 origin 端口；仅未信任且非 safe 时检查，冲突报错并提示换端口 |
 | `--root` | 当前目录 | 服务根目录 |
 | `--safe` | 关 | 只放行 `.md`/`.markdown`、图片与 HTML 源码；文本与压缩包等 404 |
 | `--max-preview` | `20M` | 超过此大小的 Markdown 直接显示源码，源码页切换轻量模式（关闭语法高亮、缩略图、页内搜索和行锚点）；不再强制下载；`0` 不限制 |
@@ -83,31 +81,28 @@ mirador --root docs --port 8000
 | Linux | `$XDG_CONFIG_HOME/mirador/`（默认 `~/.config/mirador/`） |
 | Windows | `%APPDATA%\mirador\config\` |
 
-基础目录下 `plugins.toml` 与 `trust.toml` 全局共享；不带 `--profile` 启动为临时
-实例，不创建实例配置文件，参数与设置只保存在内存，可在同一根目录启动多个。用
-`--profile <名称>` 使用共享的 `instances/<名称>/`，或用 `--profile <目录>` 直接指定
-profile 配置目录；多个实例可同时加载同一 profile，各自按启动快照运行。profile
-目录保存 `settings.toml`、`tls/` 与 `settings-link.toml`；没有配置文件时使用代码
-默认值加启动参数，首次在设置页保存才创建，临时实例首次保存必须填写 profile 名称，
-根目录在设置页可编辑并保存到 profile，只保存不切换当前运行根目录，重启后生效
-（更改根目录后 Trust/安全级别按新根目录既有 `trust.toml` 条目解析）。
+基础目录下 `plugins.toml`、`trust.toml` 与 `tools/` 全局共享。只有**运行单元**：
+`mirador run <名字> [--from <名字>] [选项…]` 创建或启动，独占
+`instances/<名字>/settings.toml`（另有 `tls/` 与设置链接）。新名字用默认值加选项
+创建配置；同名再次 `run` 读取已有配置并把本次选项写回；`--from` 复制已有运行
+单元配置，目标已存在时报错。同一运行单元同一时刻只运行一个进程。`run` 的选项就是
+该单元配置的修改，没有「只本次生效的命令行覆盖」。主端口冲突直接报错；HTML 第二
+origin 端口只在未信任且非 safe 的真实启动/重启检查冲突；设置页没有端口配置——每次
+`settings-link` 在 `127.0.0.1:0` 取系统临时端口。
 
 `--trust` / `--untrusted` 只影响本次运行，不写配置；`--security-level` 会写入当前
 根目录的全局 Trust 条目。
 
-主服务运行时不启动设置页端口，也不在顶栏提供入口。普通页面顶栏调色盘按钮右侧的
-`info` 按钮打开实例信息浮层，显示实例类型、profile 名称与本次启动的短运行码
-（不显示根目录或绝对路径）；在服务器运行 `mirador settings-link <运行码>` 才按需
-启动独立设置进程，绑定设置端口并打印 10 分钟有效且可重复打开的设置链接，无界面时
-先运行 `mirador instances` 查看在线实例的运行码、类型、根目录、主地址与配置目录。
-实例之间按运行码加存活锁，同一根目录或同一 profile 可同时运行多个实例，异常退出
-留下的运行文件会在下次启动或运维命令扫描时清理。重新生成链接、链接过期、主服务
-退出或“保存并重启”后设置进程退出、旧链接失效。设置表单提供「保存」与「保存并
-重启」：保存只落盘且不失效会话，保存并重启立即保存并显示失效提示，主服务按用户
-只带 profile 重新执行；显式命令行参数覆盖 profile 字段时设置页会标记并二次确认，确认保存后写入 profile；保存前会校验监听地址、端口
-占用与 TLS 配置，配置写入当前 profile 的 `settings.toml`（临时实例首次保存需填写
-profile 名称并创建目录；Trust/安全级别合并写入全局 `trust.toml`，插件开关与格式化
-路径写入经版本校验的全局 `plugins.toml`）。
+设置页不由顶栏或主站路由进入。`mirador settings-link <名字>` 生成运行单元设置页
+链接，`mirador settings-link --global` 生成不绑定运行单元的全局设置页链接；按需
+设置进程绑定临时端口并打印 10 分钟有效且可重复打开的链接，无界面时先运行
+`mirador instances` 查看在线运行单元。重新生成链接、链接过期、离开设置页或
+「保存并重启」后旧链接/会话失效；会话 Cookie 为 HttpOnly、SameSite=Strict，保存
+要求 CSRF 与同源 Origin。运行单元设置页保存该单元的 `settings.toml`（含插件开关与
+对应 root 的 Trust/安全级别），初始值读磁盘配置，保存锁内比较 `settings_revision`，
+过期页面返回 409 并提示刷新；全局设置页只改 formatter 路径/工具与 Trust 条目，
+比较 `plugins_revision` 与 `trust_revision`。「保存」只落盘并保持会话，「保存并
+重启」立即应用并按同一运行单元名重新启动，旧链接失效。
 
 内置 Prettier 与 Java Worker 不依赖平台二进制，也不随包携带额外插件目录；
 本机 PATH 探测优先寻找可能更快的实现（Biome、clang-format、Tombi、Ruff、

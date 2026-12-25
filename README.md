@@ -18,15 +18,13 @@ mirador 是一个**单文件、离线、零外部请求**的只读目录/工作�
   外部工具失败会继续尝试下一候选，全部失败才保留原文。不随包附带原生格式化器，
   发布产物仍是单个可执行文件。
 - **插件与设置**：`src/plugin.rs` 提供类型化插件端口与效果回收，内置插件声明在
-  `src/plugins/`；不带 `--profile` 启动时为临时实例，不创建实例配置文件，参数与设置只保存在内存，
-  同一根目录可随意启动多个；用 `--profile <名称|目录>` 加载共享 profile，多个实例可
-  同时使用同一 profile。主服务不启动设置页端口；执行 `mirador settings-link <运行码>` 才按需启动独立设置
-  进程并生成 10 分钟设置链接（有效期内可重复打开），填写后可「保存」或「保存并重启」，
-  设置页会标记命令行覆盖的配置字段，保存/保存并重启前二次确认页面修改与覆盖项，确认后写入 profile；保存并重启只带 profile 重新启动主服务；
-  临时实例首次保存会要求填写 profile 名称并创建持久配置；全局共享的 `plugins.toml`
-  保存插件开关与 `[formatter_paths]`，各系统工具插件卡片内可展开配置服务器绝对路径，
-  配置路径优先于 PATH 探测。普通页面顶栏调色盘右侧的实例信息按钮显示实例类型、
-  profile 名称与运行码，`mirador instances` 可列出在线实例。
+  `src/plugins/`。只有**运行单元**：`mirador run <名字> [--from <名字>]` 创建或启动
+  一份独享的 `instances/<名字>/settings.toml`。设置页由按需进程在临时端口提供：
+  `mirador settings-link <名字>` 生成运行单元设置页链接，`settings-link --global`
+  生成全局设置页链接，均为 10 分钟链接并可重复打开。保存/保存并重启前二次确认；
+  插件开关存各运行单元自己的 `settings.toml`，全局 `plugins.toml` 只存
+  `[formatter_paths]`，各系统工具插件卡片可配置服务器绝对路径（优先于 PATH 探测）。
+  `mirador instances` 可列出在线运行单元。
 - **全文搜索**：文件名覆盖所有文件，正文覆盖 Markdown 与文本；分批扫描、渐进追加。
 - **文件内查找与复制**：在文档/源码页内查找并上下切换匹配，一键复制原始全文。
 - **HTML 与媒体**：可信根下独立 HTML 按原文返回；未信任 HTML 在独立的第二 origin
@@ -64,29 +62,25 @@ cargo build --release
 启动：
 
 ```bash
-./target/release/mirador --root ./docs --host 127.0.0.1 --port 8000
+./target/release/mirador run docs --root ./docs --host 127.0.0.1 --port 8000
 # 打开 http://127.0.0.1:8000/
 ```
 
 `--root` 可以是任意目录；默认只监听本机，需要局域网访问时把 `--host` 改成
 `0.0.0.0`（无登录认证，整个 `--root` 对可访问该端口的设备可读，未信任 HTML 的第二
-origin 静态镜像还包含隐藏文件与 `.git` 路径）。其余参数（`--profile`、`--trust`、`--safe`、`--max-preview`、
-`--export-max-bytes`、`--export-max-pages`、`--export-max-depth`、`--archive-max-depth`、`--no-search`、
-`--security-level`、`--tls-cert` / `--tls-key`（同端口明文 HTTP 自动 308 跳转
-HTTPS）等）见使用手册。
-命令行参数只覆盖本次运行；配置分为全局共享与 profile 两层，基础配置目录为 macOS
+origin 静态镜像还包含隐藏文件与 `.git` 路径）。其余参数（`--trust`、`--safe`、
+`--max-preview`、`--export-max-bytes`、`--export-max-pages`、`--export-max-depth`、
+`--archive-max-depth`、`--no-search`、`--security-level`、`--tls-cert` / `--tls-key`
+（同端口明文 HTTP 自动 308 跳转 HTTPS）等）见使用手册。`run` 的选项会写回该运行
+单元的配置；主端口冲突直接报错，可用 `--port` 换端口。
+配置分为运行单元与全局两层，基础配置目录为 macOS
 `~/Library/Application Support/mirador/`、Linux `$XDG_CONFIG_HOME/mirador/`
 （默认 `~/.config/mirador/`）或 Windows `%APPDATA%\mirador\config\`，可用
-`MIRADOR_CONFIG_DIR` 覆盖。基础目录下 `plugins.toml`、`trust.toml` 全局共享；
-profile 配置在 `instances/<名称>/`（`--profile <名称>` 或 `--profile <目录>` 指定），
-包含该 profile 的 `settings.toml`、`tls/` 与设置链接，可由多个实例共享；不带
-`--profile` 的临时实例没有实例配置文件，设置只保存在内存。设置页不再有顶栏入口：
-普通页面顶栏调色盘按钮右侧的 `info` 按钮显示实例类型、profile 名称与短运行码，
-管理员执行 `mirador settings-link <运行码>` 才启动独立设置进程并生成 10 分钟设置
-链接，无界面时可用 `mirador instances` 查看在线实例的运行码、类型、根目录、端口与
-配置。修改配置后点「保存并重启」才会落盘生效：设置页立即失效，主服务保留用户原始
-启动命令并追加新 profile 重新执行，重启后需重新生成链接；临时实例首次保存时需要
-输入 profile 名称。
+`MIRADOR_CONFIG_DIR` 覆盖。运行单元在 `instances/<名字>/settings.toml`；基础目录
+下 `plugins.toml`（格式化器路径）、`trust.toml` 与 `tools/` 全局共享。设置页不再
+有顶栏入口：`mirador settings-link <名字>`（或 `--global`）按需启动独立设置进程并
+生成 10 分钟设置链接；`mirador instances` 查看在线运行单元。修改配置后点「保存并
+重启」才会落盘生效：设置页立即失效，主服务按同一运行单元名以已保存配置重新启动。
 
 交叉编译 Linux musl 目标时，先构建 Web 资产并复用：
 

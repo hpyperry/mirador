@@ -21,7 +21,7 @@
 ```bash
 cargo build --release
 MIRADOR_CONFIG_DIR=/tmp/mirador-plugins-config \
-  ./target/release/mirador --root tests/fixtures/plugins/root --trust --port 8003 --port-tries 0
+  ./target/release/mirador --root tests/fixtures/plugins/root --trust --port 8003
 ```
 
 - 自动测试：`node tests/run-feature.mjs plugins`

@@ -30,16 +30,14 @@ mirador --root docs --host 127.0.0.1
 - 默认监听 `127.0.0.1:8000`；局域网访问需显式 `--host 0.0.0.0`。
 - 支持 `--tls-cert`/`--tls-key` 启用 HTTPS；同端口明文 HTTP 请求返回 308 跳转
   `https://`，未信任根的 HTML 第二 origin 与设置页独立 origin 同样使用 TLS。
-- 设置页默认监听主端口 +2 的独立端口（`--settings-port` 可覆盖并持久化），主 origin
-  没有 `/settings` 路由；只能通过 `mirador settings-link <运行码>` 生成的 10 分钟设置
-  链接换取进程内会话进入（链接有效期内可重复打开，保存并重启后失效），设置页只保留
-  独立「设置」页头和表单。不带 `--profile` 启动为
-  临时实例（无实例配置文件），`--profile <名称|目录>` 加载共享 profile，多个实例可
-  共用同一 profile；基础配置目录下的 `plugins.toml`、`trust.toml` 全局共享；普通
-  顶栏调色盘右侧的实例信息按钮显示实例类型、profile 名称与短运行码，
-  `mirador instances` 列出在线实例，详见
-  [ADR 0050](adr/0050-instance-config-and-runtime-registry.md) 与
-  [ADR 0051](adr/0051-ephemeral-instances-and-shared-profiles.md)。
+- 只有**运行单元**：`mirador run <名字> [--from <名字>]` 创建或启动，
+  独占 `instances/<名字>/settings.toml`；没有 profile、临时实例或共享可写配置。
+  设置页由按需进程在系统临时端口提供独立 origin，主 origin 没有 `/settings` 路由；
+  `mirador settings-link <名字>` 生成运行单元设置页链接，`settings-link --global`
+  生成独立全局设置页链接（10 分钟链接、进程内会话，保存并重启后失效）。运行单元
+  配置保存本单元的字段与 `[plugins]` 开关；`plugins.toml` 的提供者/格式化器路径、
+  `trust.toml` 与 `tools/` 全局共享。详见
+  [ADR 0055](adr/0055-run-unit-model.md)。
 - CLI 参数、Trust 配置与完整路由契约以 [`install.md`](../guides/install.md) 与
   `src/cli.rs` 为准；内部页面与资产 URL 必须带 `?__mirador=search|nav|asset` 等
   查询标记，不带标记的同路径是普通文件路径。
@@ -63,7 +61,7 @@ mirador --root docs --host 127.0.0.1
 | `src/server.rs` | 路由、页面外壳、PageHead/岛屿清单、目录、源码页、搜索、下载、HTML 第二 origin、CSP、token 与缓存 |
 | `src/plugin.rs` | 插件宿主/Context/Effect、类型化 preview/action/island/asset/service 端口、内置/系统工具/manifest 格式化提供者与受限执行；详见 [plugin-architecture.md](plugin-architecture.md) 与 [ADR 0049](adr/0049-plugin-capability-model.md) |
 | `src/plugins/` | 内置插件声明与贡献注册；`format/` 拆分 Prettier core 与独立 Java 提供者 |
-| `src/settings.rs` / `src/settings_link.rs` / `src/instance.rs` | 实例配置定位与持久化、全局配置路径、设置页 10 分钟可复用链接/会话、实例锁/运行码/`instances` 运维 |
+| `src/settings.rs` / `src/settings_link.rs` / `src/instance.rs` | 运行单元配置读写、全局配置路径、设置页 10 分钟可复用链接/会话、运行锁与 `instances` 运维 |
 | `web/src/format/` | 按提供者拆分的 Prettier Worker（core / Java）与 WASM 资产 |
 | `src/render.rs` | comrak 配置、自定义 formatter、URL 重写与协议白名单 |
 | `src/assets.rs` | 内嵌资产、字体与 `asset_version()` |
@@ -109,13 +107,13 @@ mirador --root docs --host 127.0.0.1
 - **CSP**：默认 Strict，`script-src` 只用 per-response nonce；安全级别 0–3 按根
   保存；所有 HTML 响应带 `X-Content-Type-Options: nosniff`。
 - **HTML 第二 origin**：未信任根的独立 HTML 在默认主端口 + 1 的只读静态镜像运行
-  （`--html-port` 可覆盖，冲突顺延），不挂外壳、导航、搜索与内部路由；`--safe`
-  与 trusted 根不启动第二 origin。
+  （`--html-port` 可覆盖，冲突报错并提示换端口），不挂外壳、导航、搜索与内部路由；
+  `--safe` 与 trusted 根不启动第二 origin。
 - **设置 origin**：设置页独立端口只提供 `/settings`、`/settings/lock` 与页面内嵌资产，
   不暴露根目录文件；主 origin 无设置路由，设置响应带 `frame-ancestors 'none'`、
   `X-Frame-Options: DENY` 和同源 Referrer 策略；设置链接 10 分钟内可重复打开、会话绑定链接过期、
   离开设置页或服务重启后失效，保存/重启要求 CSRF 与同源 Origin。实例锁防止同一
-  配置目录重复启动，运行文件记录运行码与端口并由试锁清理陈旧记录。
+  运行单元重复启动，运行记录由试锁清理陈旧项。
 - **路径与协议**：canonicalize 后夹紧到 root；拒绝 NUL/反斜杠与 symlink 逃逸；
   Markdown 链接/图片过协议白名单，拒绝 `javascript:`/`vbscript:`/`file:`/非法
   `data:`/`vscode:`，只放行 `data:image/*;…`。

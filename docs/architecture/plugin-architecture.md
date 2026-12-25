@@ -116,15 +116,16 @@ mirador 继续以一个单文件、离线、零外部请求的只读浏览服务
 后续预览处理器沿用同一模式：内核固定预处理与安全门禁，插件实现
 `PreviewProcessor` 并注册 effect；消费者（路由/页面组装）只按服务和优先级选择。
 
-### 2.4 Profile 与 bundle（目标模型，v1 未实现配置）
+### 2.4 bundle 与组合（目标模型，v1 未实现配置）
 
-v1 没有插件 profile/bundle 配置文件或 `core-only` 启动参数（CLI `--profile` 是
-实例配置定位选择器，见 ADR 0050，与插件动态组合无关）：内置插件始终启用，
+v1 没有插件 bundle/组合配置文件或 `core-only` 启动参数；各运行单元在自己的
+`settings.toml` `[plugins]` 中开关非核心插件（见 ADR 0055）。内置插件默认启用，
 系统工具在 PATH 命中时自动启用，manifest 插件放入插件目录即启用。下面表格是
-后续把内置能力拆成可组合 profile 的目标，不是当前运行时行为。
+后续把内置能力拆成可组合 bundle 的目标，不是当前运行时行为。
 
-bundle 是插件分组；profile 是 bundle 的命名组合。组合只选择插件能力与贡献，
-不覆盖内核策略；`--safe`、`--no-search` 等仍是内核开关，不由 profile 取代。
+bundle 是插件分组；组合预设是 bundle 的命名组合（这里的预设与运行单元无关）。
+组合只选择插件能力与贡献，不覆盖内核策略；`--safe`、`--no-search` 等仍是内核
+开关，不由预设取代。
 
 | 类型 | 名称 | 包含内容 | 说明 |
 |---|---|---|---|
@@ -320,18 +321,19 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
   卡片内有可展开的“路径配置”，填写该工具在服务器上的绝对路径；未探测到的工具仍
   以不可用插件卡片显示，因此可以先配置路径再生效。卡片和路径配置显示“已生效/
   未生效”状态：已启用但无可执行文件时是“未生效”，生效时展示实际绝对路径及来源
-  （设置路径/PATH 探测）。路径保存到 `plugins.toml` 的 `[formatter_paths]`，与
-  插件开关一起随“保存并重启”生效；每个外部二进制对应一个可开关插件（Biome 的
+  （设置路径/PATH 探测）。路径保存到全局 `plugins.toml` 的 `[formatter_paths]`，
+  全局设置页的保存带版本校验；插件开关则写在各运行单元 `settings.toml` 的
+  `[plugins]`，只影响该单元。每个外部二进制对应一个可开关插件（Biome 的
   Web/文档与 JSON 打印模式共享同一个 `biome` 路径）。
-- 设置页运行在单独的 settings origin（默认主端口 +2，`--settings-port` 可覆盖），
-  主 origin 不注册设置路由；只能通过 `mirador settings-link <运行码>` 生成的 10 分钟设置
-  链接换取进程内会话进入。不提供上传清单、编辑插件目录或触发布局/命令执行的表单；
-  表单提供“保存”（仅落盘并保持会话）与“保存并重启”按钮，要求 CSRF 令牌与同源 `Origin`；配置目录隔离
-  通过 `MIRADOR_CONFIG_DIR`。v1 不展示 manifest 版本/优先级矩阵或 profile 生效结果。
-- 基础配置目录的 `plugins.toml` 是全局共享的：所有实例读取同一份插件开关与
-  `[formatter_paths]`，设置页保存带文件内容版本校验，其他实例已修改时返回冲突并
-  提示刷新；实例自身的端口、根目录、TLS 与设置链接位于 `instances/<id>/`（或
-  `--profile` 目录），不写入全局插件配置。
+- 设置页运行在按需进程的临时端口 settings origin（`127.0.0.1:0`），主 origin 不
+  注册设置路由；通过 `mirador settings-link <名字>` 或 `settings-link --global`
+  生成的 10 分钟链接换取进程内会话进入。不提供上传清单、编辑插件目录或触发布局/
+  命令执行的表单；表单提供“保存”（仅落盘并保持会话）与“保存并重启”按钮，要求
+  CSRF 令牌与同源 `Origin`；配置目录隔离通过 `MIRADOR_CONFIG_DIR`。v1 不展示
+  manifest 版本/优先级矩阵或 bundle 生效结果。
+- 基础配置目录的 `plugins.toml`（提供者/格式化器路径）与 `trust.toml` 是全局共享
+  的，保存带文件内容版本校验，其他实例已修改时返回冲突并提示刷新；运行单元自己
+  的端口、根目录、TLS、插件开关与设置链接位于 `instances/<名字>/`。
 
 ## 8. 插件目录发现与安全
 
@@ -360,7 +362,7 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
   相对路径相对清单目录解析）、`args`（字面量参数数组，可用 `{filename}` 占位符
   替代为文件 basename）、`timeout_ms`（100–60000，默认 5000）；至少声明一个扩展名或文件名。未知
   版本、缺字段、解析失败与重复 id 记录诊断并跳过。v1 不支持 manifest 声明
-  `requires`/`provides`/优先级/profile；超时、大小与并发由宿主固定上限。
+  `requires`/`provides`/优先级/bundle；超时、大小与并发由宿主固定上限。
 
 ### 8.2 执行与安全边界
 
@@ -400,7 +402,7 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 |---|---|---|
 | F-01 | 单文件二进制 | 内核构建约束：资产与内置插件全部内嵌，运行时零外部请求 |
 | F-02 | `--root` / 默认当前目录 | 路径服务 `resolve_root` 与 canonicalize |
-| F-03 | `--host` / `--port` / `--port-tries` | HTTP 监听器、端口回退与启动日志 |
+| F-03 | `--host` / `--port` / `run` | HTTP 监听器、主端口冲突报错与启动日志 |
 | F-04 | `--safe` | 安全策略门禁与放行白名单 |
 | F-05 | `--max-preview` | 预览大小策略与轻量判定，供预览插件消费 |
 | F-06 | `--no-search` | 搜索门禁与岛清单省略 `search` |

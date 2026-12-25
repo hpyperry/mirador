@@ -7,7 +7,7 @@
 
 ```bash
 cargo build --release
-./target/release/mirador --root tests/fixtures/directory/root --trust --port 8003 --port-tries 0
+./target/release/mirador --root tests/fixtures/directory/root --trust --port 8003
 ```
 
 - 自动测试：`node tests/run-feature.mjs directory`
@@ -25,7 +25,7 @@ cargo build --release
      /tmp/mirador-empty-root/filtered/.hidden /tmp/mirador-empty-root/filtered/node_modules
    printf 'hidden\n' > /tmp/mirador-empty-root/filtered/.hidden/keep.md
    printf 'skip\n' > /tmp/mirador-empty-root/filtered/node_modules/x.js
-   ./target/release/mirador --root /tmp/mirador-empty-root --trust --port 8004 --port-tries 0
+   ./target/release/mirador --root /tmp/mirador-empty-root --trust --port 8004
    ```
    打开 `/empty/`：专用圆底 `.empty-icon` 里的 folder 图标几何居中（圆心/图标中心偏差 ≤0.5px）；标题“此目录为空”、说明“暂无文件或子目录。”，只有主要操作“返回上一级”（父目录 `/`），不出现“返回首页”。`/parent/child-empty/` 的深层空态同时有主要操作“返回上一级”和次要文字操作“返回首页”；根目录显示“根目录为空”、说明“暂无文件或子目录。添加后刷新页面即可查看。”，且没有任何返回入口（不渲染自链）。打开 `/filtered/`：徽标“N 项未显示”、标题“目录内容未显示”、说明“暂无可显示的内容。”；不出现隐藏/跳过规则、`node_modules` 等实现术语，不能声称目录为空。用只含 `note.txt` 的临时根加 `--safe` 启动：徽标“安全模式 · N 项未显示”、标题“安全模式已隐藏部分内容”、说明“仅显示允许访问的内容。”，根目录仍不显示返回入口。检查 1440 与 390 的圆底/图标尺寸、空态统一从主岛顶部开始（桌面内边距 48px、移动 52px，不再桌面垂直居中；压缩包内空目录紧贴表头下方）、390/320 无横向溢出、深浅色 token、无 JS 时链接仍可用。有内容的目录（如 `/`、`/sub/`）表头、排序与行操作保持不变。
 
