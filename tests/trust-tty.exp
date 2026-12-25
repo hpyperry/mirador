@@ -4,7 +4,7 @@
 
 set timeout 20
 spawn env -u XDG_CONFIG_HOME HOME=$env(HOME_DIR) $env(BIN) \
-  --root $env(ROOT) --host 127.0.0.1 --port $env(PORT) --port-tries 0
+  --root $env(ROOT) --host 127.0.0.1 --port $env(PORT)
 
 expect {
   "是否信任该目录" {}

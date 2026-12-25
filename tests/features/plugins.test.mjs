@@ -528,7 +528,7 @@ core-fs = false
       const uploadRevision = (/name="plugins_revision" value="([^"]*)"/.exec(uploadSettings.text) || [])[1] || '';
       const uploadForm = new FormData();
       for (const [key, value] of Object.entries({
-        csrf: uploadToken, host: '127.0.0.1', port: String(uploadServer.port), port_tries: '0',
+        csrf: uploadToken, host: '127.0.0.1', port: String(uploadServer.port),
         html_port: '', root: uploadServer.root, profile_name: 'upload-main', max_preview: '20M',
         export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
         security_level: '0', trusted: 'on', format_paths_form: '1', plugins_revision: uploadRevision,

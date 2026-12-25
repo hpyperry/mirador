@@ -91,7 +91,6 @@ async fn main() -> anyhow::Result<()> {
         }
     };
     if is_run {
-        cli.port_tries = 0;
         let name = cli.profile.clone().unwrap_or_default();
         if report_running_run_unit(&base_dir, location.as_ref(), &name) {
             return Ok(());

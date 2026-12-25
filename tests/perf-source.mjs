@@ -167,7 +167,7 @@ async function main() {
   const configDir = join(tmp, 'config');
   const server = spawn(
     binary,
-    ['--root', root, '--host', '127.0.0.1', '--port', String(port), '--port-tries', '0', '--trust'],
+    ['--root', root, '--host', '127.0.0.1', '--port', String(port), '--trust'],
     { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, MIRADOR_CONFIG_DIR: configDir } },
   );
   const { child: chromeChild, wsUrl } = launchChrome(chrome, profile);

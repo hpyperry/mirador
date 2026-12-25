@@ -31,11 +31,7 @@ pub struct Cli {
     #[arg(global = true, long, default_value_t = 8000)]
     pub port: u16,
 
-    /// 端口被占用时向后尝试多少个
-    #[arg(global = true, long = "port-tries", default_value_t = 10)]
-    pub port_tries: u16,
-
-    /// HTML 第二 origin 的起始端口；默认实际主端口 + 1，冲突时顺延
+    /// HTML 第二 origin 端口；默认实际主端口 + 1
     #[arg(global = true, long = "html-port")]
     pub html_port: Option<u16>,
 
@@ -386,7 +382,6 @@ mod tests {
         let cli = Cli::try_parse_from(["mirador"]).unwrap();
         assert_eq!(cli.host, "127.0.0.1");
         assert_eq!(cli.port, 8000);
-        assert_eq!(cli.port_tries, 10);
         assert_eq!(cli.max_preview, "20M");
         assert_eq!(cli.export_max_bytes, "50M");
         assert_eq!(cli.export_max_pages, 200);

@@ -174,7 +174,6 @@ pub(super) fn apply_saved_snapshot(
     let new_effective = EffectiveSettings {
         host: stored.host.clone().unwrap_or_else(|| current.host.clone()),
         port: stored.port.unwrap_or(current.port),
-        port_tries: stored.port_tries.unwrap_or(current.port_tries),
         html_port: stored.html_port,
         root: new_root,
         safe: stored.safe.unwrap_or(current.safe),

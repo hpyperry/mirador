@@ -193,7 +193,7 @@ export default async function run(check) {
       csrf: token,
       host: '127.0.0.1',
       port: String(server.port),
-      port_tries: '0',
+
       html_port: '',
       root: server.root,
       profile_name: 'main',
@@ -216,9 +216,6 @@ export default async function run(check) {
     check.eq('settings rejects cross origin', badOrigin.status, 403);
     const invalid = await post({ ...base, max_preview: 'bad' });
     check.eq('settings rejects invalid max-preview', invalid.status, 400);
-    const htmlConflict = await post({ ...base, html_port: String(server.port) });
-    check.eq('settings rejects html port equal to main port', htmlConflict.status, 400);
-    check.includes('html port conflict explains in Chinese', await htmlConflict.text(), 'HTML 第二 origin 端口不能与监听端口相同');
     check.eq('failed port preflight creates no profile', existsSync(join(server.configDir, 'instances', 'main')), false);
     const blocker = net.createServer();
     await new Promise((resolve) => blocker.listen(0, '127.0.0.1', resolve));
@@ -243,9 +240,6 @@ export default async function run(check) {
       check.eq('occupied port JSON error maps to the port field', occupiedJson.body?.field, 'port');
       check.eq('occupied port JSON error targets the confirmation dialog', occupiedJson.body?.dialog, 'confirm');
       check.eq('occupied port JSON error is not an HTML document', occupiedJson.text.includes('<html') || occupiedJson.text.includes('<dialog'), false);
-      const occupiedHtmlPort = await post({ ...base, html_port: String(blockedPort) });
-      check.eq('settings rejects occupied html port before restart', occupiedHtmlPort.status, 400);
-      check.includes('occupied html port explains in Chinese', await occupiedHtmlPort.text(), '无法监听 HTML 第二 origin 端口');
     } finally {
       await new Promise((resolve) => blocker.close(resolve));
     }
@@ -266,8 +260,6 @@ export default async function run(check) {
     check.eq('invalid size returns a JSON validation error', invalidSizeJson.status, 400);
     check.eq('invalid size JSON error maps to the numeric size field', invalidSizeJson.body?.field, 'max_preview_value');
     check.eq('invalid size JSON error explains the failure', invalidSizeJson.body?.error?.includes('--max-preview'), true);
-    const htmlConflictJson = await readJsonError({ html_port: String(server.port) });
-    check.eq('html port conflict JSON error maps to the html port field', htmlConflictJson.body?.field, 'html_port');
     const badCsrfJson = await readJsonError({ csrf: 'wrong' });
     check.eq('bad csrf returns a JSON error', badCsrfJson.status, 403);
     check.eq('bad csrf JSON error has no HTML page', badCsrfJson.body?.error, '设置请求已失效，请刷新设置页后重试');
@@ -464,11 +456,11 @@ export default async function run(check) {
         pathsWithHelp: pathInputs.filter((input) => input.closest('.settings-field')?.querySelector('.field-help-trigger')).length,
       };
     })()`);
-    check.eq('settings renders one `?` explanation per configuration entry', [helpCoverage.triggers, helpCoverage.panels], [66, 66]);
+    check.eq('settings renders one `?` explanation per configuration entry', [helpCoverage.triggers, helpCoverage.panels], [65, 65]);
     check.eq('every `?` trigger controls its titled dialog panel', [helpCoverage.broken, helpCoverage.orphanPanels], [0, 0]);
     check.eq('all help panels start hidden and collapsed', [helpCoverage.visiblePanels, helpCoverage.expanded], [0, 0]);
     check.eq('help triggers expose dialog semantics and accessible names', helpCoverage.badLabels, 0);
-    check.eq('every settings group exposes `?` triggers for its fields', helpCoverage.sectionCounts, { '服务': 5, '内容与预览': 6, '导出': 3, '资源限制': 14, 'TLS 与诊断': 3, '插件与能力': 35 });
+    check.eq('every settings group exposes `?` triggers for its fields', helpCoverage.sectionCounts, { '服务': 4, '内容与预览': 6, '导出': 3, '资源限制': 14, 'TLS 与诊断': 3, '插件与能力': 35 });
     check.eq('every plugin card and formatter path field has `?` help', [helpCoverage.cardsWithHelp, helpCoverage.pluginCards, helpCoverage.pathsWithHelp, helpCoverage.pathFields], [26, 26, 9, 9]);
     const helpTriggerLook = await page.evaluate(`(() => { const style = getComputedStyle(document.querySelector('#settings-page .field-help-trigger')); return [style.width === '22px' && style.height === '22px', style.borderTopLeftRadius === '50%' || parseFloat(style.borderTopLeftRadius) >= 11, style.borderTopWidth === '1px' && style.borderTopStyle === 'solid', style.backgroundColor === 'rgba(0, 0, 0, 0)', style.fontWeight === '600' && style.fontSize === '12px']; })()`);
     check.eq('`?` triggers keep the round 22px help-button styling', helpTriggerLook, [true, true, true, true, true]);
@@ -772,10 +764,10 @@ export default async function run(check) {
           check.eq('size error clears after fixing value', await priorityBrowser.evaluate(`document.getElementById('settings-error-max_preview_value')?.hidden === true`), true);
           await priorityBrowser.evaluate(`document.querySelector('button[value="save"]').click()`);
           check.eq('save confirmation opens for CLI overrides', await priorityBrowser.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000), true);
-          check.eq('confirmation lists final values only once each', await priorityBrowser.evaluate(`(() => { const items = Array.from(document.querySelectorAll('#settings-confirm-changes-list .settings-confirm-item')); const text = items.map((item) => item.textContent).join('|'); return items.length === 5 && text.includes('888 KB') && !text.includes('888K') && !text.includes('777 KB') && !text.includes('fixtures/settings/root') && text.includes('fixtures/plugins/root'); })()`), true);
-          check.eq('confirmation lists CLI-overridden fields', await priorityBrowser.evaluate(`(() => { const text = document.getElementById('settings-confirm-changes-list').textContent; return text.includes('监听端口') && text.includes('端口回退次数'); })()`), true);
-          check.eq('confirmation groups final changes by settings section', await priorityBrowser.evaluate(`Array.from(document.querySelectorAll('.settings-confirm-group')).map((group) => [group.querySelector('.settings-confirm-group-title')?.textContent, group.querySelector('.settings-confirm-group-count')?.textContent].join(':')).join('|')`), '服务:3 项|内容与预览:2 项');
-          check.eq('confirmation header counts final changes', await priorityBrowser.evaluate(`document.getElementById('settings-confirm-desc')?.textContent`), '共 5 项配置将写入 Profile，确认后立即保存。');
+          check.eq('confirmation lists final values only once each', await priorityBrowser.evaluate(`(() => { const items = Array.from(document.querySelectorAll('#settings-confirm-changes-list .settings-confirm-item')); const text = items.map((item) => item.textContent).join('|'); return items.length === 4 && text.includes('888 KB') && !text.includes('888K') && !text.includes('777 KB') && !text.includes('fixtures/settings/root') && text.includes('fixtures/plugins/root'); })()`), true);
+          check.eq('confirmation lists CLI-overridden fields', await priorityBrowser.evaluate(`(() => { const text = document.getElementById('settings-confirm-changes-list').textContent; return text.includes('监听端口'); })()`), true);
+          check.eq('confirmation groups final changes by settings section', await priorityBrowser.evaluate(`Array.from(document.querySelectorAll('.settings-confirm-group')).map((group) => [group.querySelector('.settings-confirm-group-title')?.textContent, group.querySelector('.settings-confirm-group-count')?.textContent].join(':')).join('|')`), '服务:2 项|内容与预览:2 项');
+          check.eq('confirmation header counts final changes', await priorityBrowser.evaluate(`document.getElementById('settings-confirm-desc')?.textContent`), '共 4 项配置将写入 Profile，确认后立即保存。');
           check.eq('confirmation lays out two changes per row', await priorityBrowser.evaluate(`Array.from(document.querySelectorAll('.settings-confirm-items')).every((list) => getComputedStyle(list).gridTemplateColumns.split(' ').length === 2)`), true);
           check.eq('confirmation item stacks label above value', await priorityBrowser.evaluate(`(() => { const item = document.querySelector('.settings-confirm-item'); const label = item.querySelector('.settings-confirm-field').getBoundingClientRect(); const value = item.querySelector('.settings-confirm-value').getBoundingClientRect(); return value.top >= label.bottom - 1; })()`), true);
           check.eq('confirmation dialog title resets markdown underline', await priorityBrowser.evaluate(`parseFloat(getComputedStyle(document.querySelector('.settings-profile-title')).borderBottomWidth) === 0`), true);
@@ -789,7 +781,7 @@ export default async function run(check) {
           await priorityBrowser.evaluate(`(() => { const select = document.querySelector('select[name="host"]'); select.value = '0.0.0.0'; select.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('button[value="save"]').click(); })()`);
           await priorityBrowser.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
           check.eq('confirmation shows listening scope option label', await priorityBrowser.evaluate(`(() => { const item = Array.from(document.querySelectorAll('.settings-confirm-item')).find((node) => node.querySelector('.settings-confirm-field')?.textContent === '监听范围'); return item?.querySelector('.settings-confirm-value')?.textContent === '对外开放（0.0.0.0，局域网可访问）'; })()`), true);
-          check.eq('confirmation regroups changed service fields', await priorityBrowser.evaluate(`Array.from(document.querySelectorAll('.settings-confirm-group')).map((group) => [group.querySelector('.settings-confirm-group-title')?.textContent, group.querySelector('.settings-confirm-group-count')?.textContent].join(':')).join('|')`), '服务:4 项|内容与预览:2 项');
+          check.eq('confirmation regroups changed service fields', await priorityBrowser.evaluate(`Array.from(document.querySelectorAll('.settings-confirm-group')).map((group) => [group.querySelector('.settings-confirm-group-title')?.textContent, group.querySelector('.settings-confirm-group-count')?.textContent].join(':')).join('|')`), '服务:3 项|内容与预览:2 项');
           await priorityBrowser.evaluate(`document.getElementById('settings-confirm-cancel').click()`);
           await priorityBrowser.evaluate(`(() => { const select = document.querySelector('select[name="host"]'); select.value = '127.0.0.1'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
           const blocker = net.createServer();
@@ -1099,7 +1091,7 @@ export default async function run(check) {
         const concurrentForm = (srv, token, overrides = {}) => {
           const form = new FormData();
           for (const [key, value] of Object.entries({
-            csrf: token, host: '127.0.0.1', port: String(srv.port), port_tries: '0',
+            csrf: token, host: '127.0.0.1', port: String(srv.port),
             html_port: '', root: srv.root, profile_name: 'multi-a', max_preview: '20M',
             export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
             security_level: '0', trusted: 'on', action: 'save', ...overrides,
@@ -1206,7 +1198,7 @@ export default async function run(check) {
         const raceForm = (srv, token, root) => {
           const form = new FormData();
           for (const [key, value] of Object.entries({
-            csrf: token, host: '127.0.0.1', port: String(srv.port), port_tries: '0',
+            csrf: token, host: '127.0.0.1', port: String(srv.port),
             html_port: '', root, profile_name: 'race', max_preview: '2K',
             export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
             security_level: '0', trusted: 'on', action: 'save',
@@ -1238,7 +1230,7 @@ export default async function run(check) {
           const blockedToken = (/name="csrf" value="([^"]+)"/.exec(blockedPage.text) || [])[1] || '';
           const blockedForm = new FormData();
           for (const [key, value] of Object.entries({
-            csrf: blockedToken, host: '127.0.0.1', port: String(blockedServer.port), port_tries: '0',
+            csrf: blockedToken, host: '127.0.0.1', port: String(blockedServer.port),
             html_port: '', root: blockedServer.root, profile_name: 'blocked',
             max_preview: '20M', export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
             security_level: '0', trusted: 'on', action: 'save',
@@ -1272,7 +1264,7 @@ export default async function run(check) {
           const lockedToken = (/name="csrf" value="([^"]+)"/.exec(lockedPage.text) || [])[1] || '';
           const lockedForm = new FormData();
           for (const [key, value] of Object.entries({
-            csrf: lockedToken, host: '127.0.0.1', port: String(lockedProfile.port), port_tries: '0',
+            csrf: lockedToken, host: '127.0.0.1', port: String(lockedProfile.port),
             html_port: '', root: lockedProfile.root,
             max_preview: '20M', export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
             security_level: '0', trusted: 'on', action: 'save',
@@ -1320,7 +1312,7 @@ export default async function run(check) {
         const tokenA = (/name="csrf" value="([^"]+)"/.exec(pageA.text) || [])[1] || '';
         const sharedForm = new FormData();
         for (const [key, value] of Object.entries({
-          csrf: tokenA, host: '127.0.0.1', port: String(profA.port), port_tries: '0',
+          csrf: tokenA, host: '127.0.0.1', port: String(profA.port),
           html_port: '', root: profA.root, max_preview: '3K',
           export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
           security_level: '0', trusted: 'on', action: 'save',
@@ -1337,14 +1329,14 @@ export default async function run(check) {
         const tokenB = (/name="csrf" value="([^"]+)"/.exec(pageB.text) || [])[1] || '';
         const sharedFormB = new FormData();
         for (const [key, value] of Object.entries({
-          csrf: tokenB, host: '127.0.0.1', port: String(profB.port), port_tries: '0',
+          csrf: tokenB, host: '127.0.0.1', port: String(profB.port),
           html_port: '', root: profB.root, max_preview: '5K',
           export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
           security_level: '0', trusted: 'on', action: 'save',
         })) sharedFormB.append(key, value);
         const sharedFormA2 = new FormData();
         for (const [key, value] of Object.entries({
-          csrf: tokenA, host: '127.0.0.1', port: String(profA.port), port_tries: '0',
+          csrf: tokenA, host: '127.0.0.1', port: String(profA.port),
           html_port: '', root: profA.root, max_preview: '4K',
           export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
           security_level: '0', trusted: 'on', action: 'save',
@@ -1463,7 +1455,7 @@ export default async function run(check) {
       const nextPort = await freePort();
       const portForm = new FormData();
       for (const [key, value] of Object.entries({
-        csrf: portToken, host: '127.0.0.1', port: String(nextPort), port_tries: '0',
+        csrf: portToken, host: '127.0.0.1', port: String(nextPort),
         html_port: '', root: portMove.root, profile_name: 'portmove',
         max_preview: '20M', export_max_bytes: '50M', export_max_pages: '200',
         export_max_depth: '16', security_level: '0', trusted: 'on', action: 'restart',

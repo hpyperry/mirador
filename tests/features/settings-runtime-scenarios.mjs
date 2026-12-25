@@ -15,25 +15,20 @@ import { settingsField, settingsText, settingsChecked, settingsSelected, setting
 export async function runRuntimeScenarios(check, ctx) {
   const { server, browser, page, base } = ctx;
   let cookie = ctx.cookie;
-    // #199: actual startup ports (main fallback + auto html/settings ports).
+    // #246: startup ports do not shift; the HTML origin port is checked only
+    // when untrusted HTML actually takes effect.
     const actualConfigDir = await mkdtemp(join(tmpdir(), 'mirador-actual-ports-'));
-    const occupied = net.createServer();
-    await new Promise((resolve) => occupied.listen(0, '127.0.0.1', resolve));
-    const occupiedPort = occupied.address().port;
     const actualServer = await startServer({
       root: join(FIXTURES, 'settings/root'), mode: 'untrusted', configDir: actualConfigDir,
-      port: occupiedPort, portTries: 1,
     });
     try {
       const actualRecord = (await readRuntimeRecords(actualConfigDir)).find((item) => item.code === actualServer.runtimeCode);
       const actualPort = actualServer.port;
       const actualHtmlPort = String(actualRecord.html_port);
-      check.eq('occupied main port triggers fallback', actualPort !== occupiedPort && actualPort > occupiedPort, true);
       const actualSession = await openSettingsLink(newSettingsLink(actualServer));
       const actualHtml = await readSettingsPage(actualServer, actualSession.cookie);
-      check.eq('settings page shows actual fallback main port', settingsField(actualHtml, 'port'), String(actualPort));
+      check.eq('settings page shows actual main port', settingsField(actualHtml, 'port'), String(actualPort));
       check.eq('settings page shows actual auto html port', settingsField(actualHtml, 'html_port'), actualHtmlPort);
-      check.eq('runtime card omits the old fallback note', actualHtml.includes(`由 ${occupiedPort} 自动回退`), false);
       check.eq('runtime card shows current running main port', settingsText(actualHtml, 'settings-running-main-port'), String(actualPort));
       check.eq('runtime card drops repeated save timing footnotes', [actualHtml.includes('端口显示启动时的实际绑定值'), actualHtml.includes('重启前保持不变'), actualHtml.includes('保存后写入 Profile，重启后生效；只保存不会改变当前运行。')], [false, false, false]);
       check.eq('runtime card hides the Profile badge and saved-pending heading before any save', [actualHtml.includes('class="settings-config-state is-saved">Profile</span>'), actualHtml.includes('已保存待重启')], [false, false]);
@@ -41,7 +36,7 @@ export async function runRuntimeScenarios(check, ctx) {
       const actualSave = await postSettings(actualServer, actualSession.cookie, settingsFormValues(actualHtml, { profile_name: 'actuals', action: 'save' }));
       check.eq('saving actual ports without restart succeeds', actualSave.status, 303);
       const actualToml = await readFile(join(actualConfigDir, 'instances', 'actuals', 'settings.toml'), 'utf8');
-      check.includes('save pins actual fallback main port', actualToml, `port = ${actualPort}`);
+      check.includes('save pins actual main port', actualToml, `port = ${actualPort}`);
       check.eq('save keeps untouched html port auto', /^html_port\s*=/m.test(actualToml), false);
       const actualAfter = await readSettingsPage(actualServer, actualSession.cookie);
       check.eq('save-only page hides saved section when it matches running', [actualAfter.includes('与当前运行一致'), actualAfter.includes('已保存配置'), actualAfter.includes('settings-saved-root')], [false, false, false]);
@@ -60,10 +55,46 @@ export async function runRuntimeScenarios(check, ctx) {
       check.eq('server comes back on the saved port', await waitHttp(`http://127.0.0.1:${nextPort}/`, 8000), true);
       await sleep(150);
       check.eq('old port closes after port restart', await fetchText(`${actualServer.url}/`).then(() => false).catch(() => true), true);
+
+      const htmlBlocker = net.createServer();
+      await new Promise((resolve) => htmlBlocker.listen(0, '127.0.0.1', resolve));
+      const occupiedHtmlPort = htmlBlocker.address().port;
+      try {
+        const afterRestartSession = await openSettingsLink(newSettingsLink(actualServer));
+        const afterRestartPage = await readSettingsPage(actualServer, afterRestartSession.cookie);
+        const htmlSave = await postSettings(actualServer, afterRestartSession.cookie, settingsFormValues(afterRestartPage, { html_port: String(occupiedHtmlPort), action: 'save' }));
+        check.eq('settings save does not preflight an occupied html port', htmlSave.status, 303);
+        const htmlToml = await readFile(join(actualConfigDir, 'instances', 'actuals', 'settings.toml'), 'utf8');
+        check.includes('html port is saved without a startup check', htmlToml, `html_port = ${occupiedHtmlPort}`);
+      } finally {
+        await new Promise((resolve) => htmlBlocker.close(resolve));
+      }
     } finally {
       await actualServer.stop().catch(() => {});
-      await new Promise((resolve) => occupied.close(resolve));
       await rm(actualConfigDir, { recursive: true, force: true }).catch(() => {});
+    }
+
+    const portConflictDir = await mkdtemp(join(tmpdir(), 'mirador-port-conflict-'));
+    const blockedListener = net.createServer();
+    await new Promise((resolve) => blockedListener.listen(0, '127.0.0.1', resolve));
+    const blockedPort = blockedListener.address().port;
+    try {
+      const conflictEnv = { ...process.env, MIRADOR_CONFIG_DIR: portConflictDir };
+      const mainConflict = spawnSync(server.binary, ['--root', join(FIXTURES, 'settings/root'), '--host', '127.0.0.1', '--port', String(blockedPort), '--trust'], { env: conflictEnv, encoding: 'utf8', timeout: 8000 });
+      check.eq('occupied main port fails startup without fallback', mainConflict.status, 1);
+      check.includes('occupied main port asks for --port', mainConflict.stderr, `端口 ${blockedPort} 已被占用，请用 --port 换一个端口`);
+      const htmlConflict = spawnSync(server.binary, ['--root', join(FIXTURES, 'settings/root'), '--host', '127.0.0.1', '--port', '0', '--untrusted', '--html-port', String(blockedPort)], { env: conflictEnv, encoding: 'utf8', timeout: 8000 });
+      check.eq('occupied html port fails startup for untrusted html', htmlConflict.status, 1);
+      check.includes('occupied html port asks for --html-port', htmlConflict.stderr, `HTML 第二 origin 端口 ${blockedPort} 已被占用，请用 --html-port 换一个端口`);
+      const trustedIgnoringHtmlPort = await startServer({ root: join(FIXTURES, 'settings/root'), mode: 'trusted', extraArgs: ['--html-port', String(blockedPort)] });
+      try {
+        check.eq('trusted startup ignores the html port conflict', (await fetchText(`${trustedIgnoringHtmlPort.url}/`)).status, 200);
+      } finally {
+        await trustedIgnoringHtmlPort.stop().catch(() => {});
+      }
+    } finally {
+      await new Promise((resolve) => blockedListener.close(resolve));
+      await rm(portConflictDir, { recursive: true, force: true }).catch(() => {});
     }
 
     // #200: editable root saved via profile, per-new-root trust resolution.
@@ -413,27 +444,13 @@ export async function runRuntimeScenarios(check, ctx) {
           const ephToken = (/name="csrf" value="([^"]+)"/.exec(ephPage.text) || [])[1] || '';
           const ephForm = new FormData();
           for (const [key, value] of Object.entries({
-            csrf: ephToken, host: '127.0.0.1', port: String(ephemeralTls.port), port_tries: '0',
+            csrf: ephToken, host: '127.0.0.1', port: String(ephemeralTls.port),
             html_port: '', root: ephemeralTls.root, profile_name: 'promoted-tls',
             max_preview: '20M', export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
             security_level: '0', trusted: 'on', action: 'save',
           })) ephForm.append(key, value);
           ephForm.append('tls_cert_file', new Blob([await readFile(certPath)], { type: 'application/x-pem-file' }), 'cert.pem');
           ephForm.append('tls_key_file', new Blob([await readFile(keyPath)], { type: 'application/x-pem-file' }), 'key.pem');
-          const badPortForm = new FormData();
-          for (const [key, value] of Object.entries({
-            csrf: ephToken, host: '127.0.0.1', port: String(ephemeralTls.port), port_tries: '0',
-            html_port: String(ephemeralTls.port), root: ephemeralTls.root,
-            profile_name: 'promoted-tls', max_preview: '20M', export_max_bytes: '50M',
-            export_max_pages: '200', export_max_depth: '16', security_level: '0', trusted: 'on', action: 'save',
-          })) badPortForm.append(key, value);
-          badPortForm.append('tls_cert_file', new Blob([await readFile(certPath)], { type: 'application/x-pem-file' }), 'cert.pem');
-          badPortForm.append('tls_key_file', new Blob([await readFile(keyPath)], { type: 'application/x-pem-file' }), 'key.pem');
-          const preflightTls = await fetch(`${ephemeralTls.settingsUrl}/settings?__mirador=settings`, {
-            method: 'POST', headers: { cookie: ephSession.cookie }, body: badPortForm, redirect: 'manual',
-          });
-          check.eq('tls save rejects conflicting port before writing profile', preflightTls.status, 400);
-          check.eq('failed port preflight writes no profile tls', existsSync(join(ephemeralTlsConfig, 'instances', 'promoted-tls')), false);
           const ephSave = await fetch(`${ephemeralTls.settingsUrl}/settings?__mirador=settings`, {
             method: 'POST', headers: { cookie: ephSession.cookie }, body: ephForm, redirect: 'manual',
           });

@@ -41,7 +41,6 @@ pub(super) fn settings_baseline(
     crate::settings::StoredSettings {
         host: stored.host.clone().or(Some(defaults.host)),
         port: stored.port.or(Some(defaults.port)),
-        port_tries: stored.port_tries.or(Some(defaults.port_tries)),
         html_port: stored.html_port,
         // Older runtime records predate `default_root`; fall back to the
         // effective root so we never invent an override.
@@ -315,13 +314,6 @@ impl OverridePusher<'_> {
             baseline.port != Some(effective.port),
             stored.port.map(|value| value.to_string()),
             baseline.port.map(|value| value.to_string()),
-        );
-        push.push(
-            "port_tries",
-            push.has("port_tries"),
-            baseline.port_tries != Some(effective.port_tries),
-            stored.port_tries.map(|value| value.to_string()),
-            baseline.port_tries.map(|value| value.to_string()),
         );
         push.push(
             "html_port",

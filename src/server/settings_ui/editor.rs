@@ -14,7 +14,6 @@ pub(super) struct EditorContext<'a> {
 pub(super) struct EditorValues {
     pub(super) host: String,
     pub(super) port: String,
-    pub(super) port_tries: String,
     pub(super) html_port: String,
     pub(super) root: String,
     pub(super) profile_name: String,
@@ -56,7 +55,6 @@ pub(super) fn editor_values(
             !ephemeral,
         ),
     );
-    let port_tries = value("port_tries", effective.port_tries.to_string());
     let html_port = value(
         "html_port",
         displayed_port_string(
@@ -98,7 +96,6 @@ pub(super) fn editor_values(
     EditorValues {
         host,
         port,
-        port_tries,
         html_port,
         root,
         profile_name,
@@ -208,13 +205,6 @@ pub(super) fn settings_baseline_map(
                 baseline_value.to_string()
             }
         };
-        baseline_map.insert(
-            "port_tries".to_string(),
-            baseline
-                .port_tries
-                .map(|value| value.to_string())
-                .unwrap_or_default(),
-        );
         baseline_map.insert(
             "root".to_string(),
             baseline.root.clone().unwrap_or_default(),
