@@ -313,7 +313,7 @@ async function main() {
   const trustedBase = `http://127.0.0.1:${trustedPort}`;
   const trustedServer = spawn(
     binary,
-    ['--root', root, '--host', '127.0.0.1', '--port', String(trustedPort), '--trust'],
+    ['run', 'trusted', '--root', root, '--host', '127.0.0.1', '--port', String(trustedPort), '--trust'],
     {
       stdio: ['ignore', 'ignore', 'pipe'],
       env: { ...process.env, MIRADOR_CONFIG_DIR: join(tmp, 'config-trusted') },
@@ -329,6 +329,7 @@ async function main() {
   const untrustedServer = spawn(
     binary,
     [
+      'run', 'untrusted',
       '--root', root,
       '--host', '127.0.0.1',
       '--port', String(untrustedPort),

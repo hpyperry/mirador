@@ -91,7 +91,7 @@ export default async function run(check) {
     ]) {
       const result = spawnSync(
         binary,
-        ['--root', ROOT, '--port', '0', ...args],
+        ['run', 'invalid', '--root', ROOT, '--port', '0', ...args],
         { encoding: 'utf8', timeout: 10000, env: { ...process.env, MIRADOR_CONFIG_DIR: invalidConfig } },
       );
       check(
@@ -104,7 +104,6 @@ export default async function run(check) {
     const settingsServer = await startServer({
       root: ROOT,
       mode: 'trusted',
-      extraArgs: ['--profile', 'limits-settings'],
       env,
     });
     const browser = await launchBrowser();
@@ -243,26 +242,27 @@ export default async function run(check) {
         [{ search_scan_files: '' }, '搜索单批最多扫描文件数不能为空'],
         [{ format_max_concurrency: '17' }, '格式化并发数不能超过 16'],
       ];
-      const settingsFile = join(settingsServer.instanceDir || join(settingsServer.configDir, 'instances', 'limits-settings'), 'settings.toml');
+      const settingsFile = settingsServer.settingsPath;
+      const settingsBeforeInvalid = await readFile(settingsFile, 'utf8');
       let rejections = 0;
       for (const [override, expected] of invalidPosts) {
         const response = await postSettings(
           settingsServer,
           cookie,
-          settingsFormValues(html, { profile_name: 'limits-settings', action: 'save', ...override }),
+          settingsFormValues(html, { action: 'save', ...override }),
         );
         const body = await response.text();
         if (response.status === 400 && body.includes(expected) && body.includes('data-open-confirm="1"')) rejections += 1;
         else check(`invalid settings value ${JSON.stringify(override)} rejected with inline error`, false, `${response.status} ${body.slice(0, 400)}`);
       }
       check.eq('all invalid resource limit posts are rejected inside the confirm dialog', rejections, invalidPosts.length);
-      check.eq('invalid resource limit posts do not create settings.toml', existsSync(settingsFile), false);
+      check.eq('invalid resource limit posts leave settings.toml unchanged', await readFile(settingsFile, 'utf8'), settingsBeforeInvalid);
 
       html = await readSettingsPage(settingsServer, cookie);
       const saved = await postSettings(
         settingsServer,
         cookie,
-        settingsFormValues(html, { profile_name: 'limits-settings', action: 'save', ...SAVED_LIMITS }),
+        settingsFormValues(html, { action: 'save', ...SAVED_LIMITS }),
       );
       check.eq('valid resource limits save redirects', saved.status, 303);
       const savedToml = await readFile(settingsFile, 'utf8');
@@ -306,7 +306,7 @@ export default async function run(check) {
       const restarted = await postSettings(
         settingsServer,
         cookie,
-        settingsFormValues(html, { profile_name: 'limits-settings', action: 'restart', ...SAVED_LIMITS }),
+        settingsFormValues(html, { action: 'restart', ...SAVED_LIMITS }),
       );
       check.eq('save-and-restart with resource limits redirects', restarted.status, 303);
       await sleep(700);
@@ -355,7 +355,6 @@ export default async function run(check) {
       root: ROOT,
       mode: 'trusted',
       extraArgs: [
-        '--profile', 'limits-cli',
         '--search-max-groups', '2',
         '--search-scan-files', '1',
         '--search-hits-per-file', '2',
@@ -371,29 +370,13 @@ export default async function run(check) {
       const link = newSettingsLink(overrideServer);
       const opened = await openSettingsLink(link);
       const html = await readSettingsPage(overrideServer, opened.cookie);
-      const expectedMarks = [
-        ['search_max_groups', '默认值：40'],
-        ['search_scan_files', '默认值：2000'],
-        ['search_hits_per_file', '默认值：5'],
-        ['archive_max_bytes', '默认值：200M'],
-        ['folder_zip_max_bytes', '默认值：256M'],
-        ['format_max_output_bytes', '默认值：32M'],
-        ['format_max_upload_bytes', '默认值：256M'],
-        ['format_max_concurrency', '默认值：2'],
-      ];
       check.eq(
-        'CLI overrides mark each resource limit with its default baseline',
-        expectedMarks.every(([field, baseline]) => html.includes(`data-override-field="${field}">命令行覆盖 · ${baseline}`)),
+        'run options persist into settings.toml without CLI override marks',
+        html.includes('settings-override-notice') === false && html.includes('data-override-field=') === false,
         true,
       );
       check.eq(
-        'fields not passed on the CLI are not marked as overridden',
-        html.includes('data-override-field="search_max_hits"') === false
-          && html.includes('data-override-field="archive_max_entries"') === false,
-        true,
-      );
-      check.eq(
-        'settings page shows CLI effective values for resource limits',
+        'settings page shows the persisted run-unit values for resource limits',
         settingsField(html, 'search_max_groups') === '2'
           && settingsField(html, 'search_scan_files') === '1'
           && settingsField(html, 'archive_max_bytes') === '100'
@@ -434,7 +417,6 @@ export default async function run(check) {
 
       const revision = (/name="plugins_revision" value="([^"]*)"/.exec(html) || [])[1] || '';
       const uploadValues = settingsFormValues(html, {
-        profile_name: 'limits-cli',
         action: 'save',
         format_paths_form: '1',
         plugins_revision: revision,

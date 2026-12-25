@@ -39,10 +39,6 @@ pub struct Cli {
     #[arg(global = true, long)]
     pub root: Option<PathBuf>,
 
-    /// 实例配置选择：名称（配置目录下 instances/<名称>/）或配置目录路径
-    #[arg(global = true, long)]
-    pub profile: Option<String>,
-
     /// 只放行 .md/.markdown、图片与 HTML 源码；HTML 只给源码
     #[arg(global = true, long)]
     pub safe: bool,
@@ -413,7 +409,6 @@ mod tests {
         assert_eq!(limits, crate::limits::Limits::default());
         assert_eq!(cli.archive_max_depth, 2);
         assert!(cli.root.is_none());
-        assert!(cli.profile.is_none());
         assert!(!cli.safe);
         assert!(!cli.no_search);
         assert!(!cli.trust);
@@ -552,6 +547,5 @@ mod tests {
         assert_eq!(cli.port, 9123);
         assert_eq!(cli.root, Some(PathBuf::from("/tmp/docs")));
         assert!(cli.trust);
-        assert!(cli.profile.is_none());
     }
 }

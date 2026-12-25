@@ -34,7 +34,7 @@ printf '# Artifact\n\nbody\n' >"$ROOT/a.md"
 printf 'hello\n' >"$ROOT/b.txt"
 printf '\211PNG\r\n\032\n' >"$ROOT/i.png"
 
-MIRADOR_CONFIG_DIR="$TMP/config" "$BIN" --root "$ROOT" --host 127.0.0.1 --port "$PORT" \
+MIRADOR_CONFIG_DIR="$TMP/config" "$BIN" run artifact --root "$ROOT" --host 127.0.0.1 --port "$PORT" \
   --trust >"$TMP/server.log" 2>&1 &
 PID=$!
 for _ in $(seq 1 80); do
