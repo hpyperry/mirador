@@ -85,7 +85,10 @@ use routing::{handle, handle_file, handle_static, html_origin};
 #[cfg(test)]
 use routing::{host_without_port, html_redirect_location};
 use search::{page_search_dir, search, search_scope_input};
-pub use settings_ui::{run_settings_process, settings_app};
+pub use settings_ui::{
+    GLOBAL_SETTINGS_CODE, global_settings_app, run_global_settings_process, run_settings_process,
+    settings_app,
+};
 use source::source_page;
 use tls::TlsListener;
 #[cfg(test)]

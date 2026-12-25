@@ -18,8 +18,12 @@ async fn main() -> anyhow::Result<()> {
                 is_run = true;
                 cli.command = None;
             }
-            cli::Commands::SettingsLink { name } => {
-                settings_link_command(name)?;
+            cli::Commands::SettingsLink { name, global } => {
+                settings_link_cli(name, *global)?;
+                return Ok(());
+            }
+            cli::Commands::SettingsServeGlobal { ready_file } => {
+                settings_serve_global_cli(ready_file.clone()).await?;
                 return Ok(());
             }
             cli::Commands::SettingsServe { code, ready_file } => {
@@ -38,10 +42,7 @@ async fn main() -> anyhow::Result<()> {
                 return Ok(());
             }
             cli::Commands::Instances { json } => {
-                let base =
-                    settings::config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
-                let records = instance::list_live_instances(&base);
-                instances_cli::print_instances(&records, *json)?;
+                print_instances_cli(*json)?;
                 return Ok(());
             }
         }
@@ -258,6 +259,74 @@ fn settings_link_command(target: &str) -> anyhow::Result<()> {
             let _ = child.kill();
             let _ = std::fs::remove_file(&ready_file);
             anyhow::bail!("等待设置页进程启动超时");
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn print_instances_cli(json: bool) -> anyhow::Result<()> {
+    let base = settings::config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
+    let records = instance::list_live_instances(&base);
+    instances_cli::print_instances(&records, json)
+}
+
+fn settings_link_cli(name: &Option<String>, global: bool) -> anyhow::Result<()> {
+    if global {
+        if name.is_some() {
+            anyhow::bail!("settings-link --global 不接受运行单元名");
+        }
+        settings_link_global_command()
+    } else {
+        let Some(name) = name.as_deref() else {
+            anyhow::bail!("请提供运行单元名，或使用 --global");
+        };
+        settings_link_command(name)
+    }
+}
+
+async fn settings_serve_global_cli(ready_file: std::path::PathBuf) -> anyhow::Result<()> {
+    let base = settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
+    if let Err(error) = server::run_global_settings_process(base, ready_file.clone()).await {
+        let _ = std::fs::write(&ready_file, format!("ERROR:{error}"));
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn settings_link_global_command() -> anyhow::Result<()> {
+    let base = settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
+    stop_existing_settings_process(&base, server::GLOBAL_SETTINGS_CODE)?;
+    let ready_file = instance::settings_ready_path(&base, server::GLOBAL_SETTINGS_CODE);
+    let _ = std::fs::remove_file(&ready_file);
+    let exe = std::env::current_exe()
+        .map_err(|error| anyhow::anyhow!("无法找到当前可执行文件: {error}"))?;
+    let mut child = std::process::Command::new(exe)
+        .arg("__settings-serve-global")
+        .arg("--ready-file")
+        .arg(&ready_file)
+        .env("MIRADOR_CONFIG_DIR", &base)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|error| anyhow::anyhow!("无法启动全局设置页进程: {error}"))?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Ok(text) = std::fs::read_to_string(&ready_file) {
+            let _ = std::fs::remove_file(&ready_file);
+            if let Some(message) = text.strip_prefix("ERROR:") {
+                anyhow::bail!("无法启动全局设置页：{message}");
+            }
+            print!("{text}");
+            return Ok(());
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            anyhow::bail!("全局设置页进程已退出（{status}）");
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = std::fs::remove_file(&ready_file);
+            anyhow::bail!("等待全局设置页进程启动超时");
         }
         std::thread::sleep(Duration::from_millis(25));
     }

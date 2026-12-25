@@ -6,7 +6,7 @@ pub(super) struct SettingsProcessLock {
 }
 
 impl SettingsProcessLock {
-    fn acquire(path: &Path) -> anyhow::Result<Self> {
+    pub(super) fn acquire(path: &Path) -> anyhow::Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }

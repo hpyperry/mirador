@@ -718,6 +718,17 @@ impl PluginHost {
         self
     }
 
+    /// Command + display label for each editable system formatter path.
+    pub fn formatter_tool_commands() -> Vec<(&'static str, &'static str)> {
+        let mut out: Vec<(&'static str, &'static str)> = Vec::new();
+        for spec in SYSTEM_TOOLS {
+            if !out.iter().any(|(command, _)| *command == spec.command) {
+                out.push((spec.command, spec.label));
+            }
+        }
+        out
+    }
+
     /// Built-in composition used by unit tests and library callers; includes
     /// Prettier, never probes the host machine or reads plugin directories.
     pub fn builtins() -> Self {

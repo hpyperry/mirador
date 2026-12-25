@@ -169,10 +169,13 @@ pub enum Commands {
         #[arg(long)]
         from: Option<String>,
     },
-    /// 生成指定运行单元的设置页访问链接（10 分钟内有效，可重复打开；保存并重启后失效）
+    /// 生成设置页访问链接（10 分钟内有效，可重复打开；保存并重启后失效）
     SettingsLink {
-        /// 运行单元名
-        name: String,
+        /// 运行单元名；--global 时不填
+        name: Option<String>,
+        /// 生成全局设置页链接（不绑定运行单元）
+        #[arg(long)]
+        global: bool,
     },
     /// 列出本机正在运行的 mirador 实例
     Instances {
@@ -184,6 +187,12 @@ pub enum Commands {
     #[command(hide = true, name = "__settings-serve")]
     SettingsServe {
         code: String,
+        #[arg(long)]
+        ready_file: PathBuf,
+    },
+    /// 内部：按需运行的全局设置页服务进程
+    #[command(hide = true, name = "__settings-serve-global")]
+    SettingsServeGlobal {
         #[arg(long)]
         ready_file: PathBuf,
     },
@@ -419,7 +428,8 @@ mod tests {
         assert_eq!(
             link.command,
             Some(Commands::SettingsLink {
-                name: "abcd2345".to_string()
+                name: Some("abcd2345".to_string()),
+                global: false,
             })
         );
         let instances = Cli::try_parse_from(["mirador", "instances"]).unwrap();
