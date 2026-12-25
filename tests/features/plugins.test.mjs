@@ -227,8 +227,6 @@ timeout_ms = 5000
     await page.evaluate(`(() => { const box = document.querySelector('input[name="plugin:format-prettier"]'); box.checked = false; const hl = document.querySelector('input[name="plugin:ext-highlight"]'); hl.checked = false; })()`);
     check.eq('settings offers save and save-and-restart', await page.evaluate(`(() => { const buttons = Array.from(document.querySelectorAll('.settings-actions button')); return buttons.length === 2 && buttons.some((button) => button.value === 'save') && buttons.some((button) => button.value === 'restart'); })()`), true);
     await page.evaluate(`document.querySelector('button[value="restart"]').click()`);
-    await page.waitFor(`document.getElementById('settings-profile-dialog')?.open === true`, 2000);
-    await page.evaluate(`(() => { const input = document.getElementById('settings-profile-input'); input.value = 'plugins-main'; input.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('settings-profile-confirm').click(); })()`);
     check.eq('save confirmation dialog opens for page edits', await page.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000), true);
     check.eq('confirmation dialog lists page edits', await page.evaluate(`document.querySelectorAll('#settings-confirm-changes-list .settings-confirm-item').length >= 2`), true);
     await page.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
@@ -236,7 +234,7 @@ timeout_ms = 5000
     check.eq('invalidated restart page hides settings form', await page.evaluate(`document.getElementById('settings-config-banner') === null && document.getElementById('settings-form') === null`), true);
     await sleep(700);
     check.eq('server answers after plugin restart', await waitHttp(`${server.url}/`, 8000), true);
-    const pluginConfig = await readFile(join(server.configDir, 'instances', 'plugins-main', 'settings.toml'), 'utf8');
+    const pluginConfig = await readFile(server.settingsPath, 'utf8');
     check.includes('settings switch persists to run-unit settings.toml', pluginConfig, 'format-prettier = false');
     check.includes('settings highlight switch persists to run-unit settings.toml', pluginConfig, 'ext-highlight = false');
     await page.goto(`${server.url}/data.json`);
@@ -272,7 +270,7 @@ ext-html = false
 core-fs = false
 `);
       },
-      extraArgs: ['--profile', 'disabled'],
+      unitName: 'disabled',
     });
     try {
       const page2 = await browser.openPage();
@@ -382,9 +380,7 @@ core-fs = false
         input.dispatchEvent(new Event('input', { bubbles: true }));
       })()`);
       await page4.evaluate(`document.querySelector('button[value="restart"]').click()`);
-      await page4.waitFor(`document.getElementById('settings-profile-dialog')?.open === true`, 2000);
-      await page4.evaluate(`(() => { const input = document.getElementById('settings-profile-input'); input.value = 'configured-main'; input.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('settings-profile-confirm').click(); })()`);
-      await page4.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000);
+      check.eq('formatter path confirmation dialog opens without a profile dialog', await page4.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000), true);
       await page4.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
       check.eq('formatter path save invalidates page for restart', await page4.waitFor(`location.search === '?__mirador=settings' && document.body.innerText.includes('设置链接已失效')`, 3000), true);
       await sleep(700);
@@ -568,7 +564,7 @@ core-fs = false
       mode: 'trusted',
       env: { PATH: emptyBinDir },
       configDir: sharedConfigDir,
-      extraArgs: ['--profile', 'unit-a'],
+      unitName: 'unit-a',
     });
     try {
       const sharedB = await startServer({
@@ -576,7 +572,7 @@ core-fs = false
         mode: 'trusted',
         env: { PATH: emptyBinDir },
         configDir: sharedConfigDir,
-        extraArgs: ['--profile', 'unit-b'],
+        unitName: 'unit-b',
       });
       try {
         const pageA = await fetchText(`${sharedA.url}/data.json`);

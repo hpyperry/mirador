@@ -3,7 +3,7 @@
 # Environment: BIN, ROOT, PORT, HOME_DIR, PIDFILE.
 
 set timeout 20
-spawn env -u XDG_CONFIG_HOME HOME=$env(HOME_DIR) $env(BIN) \
+spawn env -u XDG_CONFIG_HOME HOME=$env(HOME_DIR) $env(BIN) run trust-tty \
   --root $env(ROOT) --host 127.0.0.1 --port $env(PORT)
 
 expect {

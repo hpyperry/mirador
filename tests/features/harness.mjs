@@ -162,13 +162,14 @@ export function refreshServerRecord(server) {
   return record;
 }
 
-export async function startServer({ root, mode = 'trusted', extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false, noSettings = false, port: requestedPort, cwd } = {}) {
+export async function startServer({ root, mode = 'trusted', extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false, noSettings = false, port: requestedPort, unitName: requestedUnitName, cwd } = {}) {
   if (!root) throw new Error('startServer requires root');
   const binary = findBinary();
   let lastError = '';
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const port = requestedPort ?? await freePort();
-    const flags = ['--host', '127.0.0.1', '--port', String(port)];
+    const unitName = requestedUnitName || `u${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    const flags = ['run', unitName, '--host', '127.0.0.1', '--port', String(port)];
     if (!omitRoot) flags.push('--root', root);
     if (mode === 'trusted') flags.push('--trust');
     if (mode === 'untrusted') flags.push('--untrusted');
@@ -261,6 +262,7 @@ export async function startServer({ root, mode = 'trusted', extraArgs = [], env 
         instanceDir: runtimeRecord.config_dir || null,
         instanceConfigId: runtimeRecord.config_id || null,
         runtimeCode: runtimeRecord.code,
+        unitName,
         settingsPath: runtimeRecord.settings_path || null,
         linkPath: (runtimeRecord.kind || 'ephemeral') === 'profile'
           ? join(runtimeRecord.config_dir, 'settings-link.toml')
@@ -610,9 +612,8 @@ export function settingsCleanUrl(server) {
 }
 
 export function newSettingsLink(server) {
-  const current = refreshServerRecord(server);
-  const code = current?.code || server.runtimeCode;
-  const args = ['settings-link', code];
+  refreshServerRecord(server);
+  const args = ['settings-link', server.unitName || server.runtimeCode];
   const result = spawnSync(server.binary, args, {
     env: { ...process.env, MIRADOR_CONFIG_DIR: server.configDir, ...(server.env || {}) },
     encoding: 'utf8',

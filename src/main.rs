@@ -8,14 +8,11 @@ use mirador::{cli, instance, instances_cli, server, settings, trust};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let mut cli = cli::Cli::parse();
-    let mut run_from: Option<String> = None;
-    let mut is_run = false;
+    let mut run_entry: Option<(String, Option<String>)> = None;
     if let Some(command) = cli.command.clone() {
         match &command {
             cli::Commands::Run { name, from } => {
-                cli.profile = Some(name.clone());
-                run_from = from.clone();
-                is_run = true;
+                run_entry = Some((name.clone(), from.clone()));
                 cli.command = None;
             }
             cli::Commands::SettingsLink { name, global } => {
@@ -47,55 +44,42 @@ async fn main() -> anyhow::Result<()> {
             }
         }
     }
+    let Some((run_name, run_from)) = run_entry else {
+        anyhow::bail!("请使用 mirador run <名字> 启动运行单元");
+    };
     let raw_args: Vec<String> = std::env::args().collect();
     let explicit = settings::explicit_flags(&raw_args);
     let base_dir =
         settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
-    let location = match cli.profile.as_deref() {
-        Some(profile) => {
-            let location = instance::location_for_profile(&base_dir, profile)?;
-            if let Some(from) = run_from.as_deref() {
-                if location.config_dir.exists() {
-                    anyhow::bail!(
-                        "运行单元已存在：{}，不能从其他运行单元创建新的同名运行单元",
-                        location.display_name()
-                    );
-                }
-                let source = instance::location_for_profile(&base_dir, from)?;
-                let source_settings = source.settings_path();
-                if !source_settings.is_file() {
-                    anyhow::bail!("找不到运行单元：{from}");
-                }
-                let text = std::fs::read_to_string(&source_settings)?;
-                let text = copy_tls_for_run_unit(&source, &location, text)?;
-                if let Some(parent) = location.settings_path().parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                fsutil::write_atomic(
-                    &location.settings_path(),
-                    text.as_bytes(),
-                    fsutil::WriteMode::Private,
-                    fsutil::AtomicFallback::Memory,
-                )?;
-            }
-            let stored = settings::load_stored_from(&location.settings_path());
-            // Explicit CLI flags override profile values for this run; the
-            // runtime record keeps their names so the settings page can mark
-            // and confirm them before persisting.
-            settings::apply_stored(&mut cli, &stored, &explicit);
-            Some(location)
+    let location = instance::location_for_profile(&base_dir, &run_name)?;
+    if let Some(from) = run_from.as_deref() {
+        if location.config_dir.exists() {
+            anyhow::bail!(
+                "运行单元已存在：{}，不能从其他运行单元创建新的同名运行单元",
+                location.display_name()
+            );
         }
-        None => {
-            // Ephemeral instances read no instance config files: only command
-            // line flags, the current root and built-in defaults apply.
-            None
+        let source = instance::location_for_profile(&base_dir, from)?;
+        let source_settings = source.settings_path();
+        if !source_settings.is_file() {
+            anyhow::bail!("找不到运行单元：{from}");
         }
-    };
-    if is_run {
-        let name = cli.profile.clone().unwrap_or_default();
-        if report_running_run_unit(&base_dir, location.as_ref(), &name) {
-            return Ok(());
+        let text = std::fs::read_to_string(&source_settings)?;
+        let text = copy_tls_for_run_unit(&source, &location, text)?;
+        if let Some(parent) = location.settings_path().parent() {
+            std::fs::create_dir_all(parent)?;
         }
+        fsutil::write_atomic(
+            &location.settings_path(),
+            text.as_bytes(),
+            fsutil::WriteMode::Private,
+            fsutil::AtomicFallback::Memory,
+        )?;
+    }
+    let stored = settings::load_stored_from(&location.settings_path());
+    settings::apply_stored(&mut cli, &stored, &explicit);
+    if report_running_run_unit(&base_dir, &location, &run_name) {
+        return Ok(());
     }
     let root = cli.resolve_root()?;
     let max_preview = cli.max_preview_bytes()?;
@@ -107,15 +91,8 @@ async fn main() -> anyhow::Result<()> {
     };
     let trust = trust::resolve(&cli, &root)?;
     let mut effective = settings::EffectiveSettings::from_cli(&cli, &root);
-    if let Some(location) = location.as_ref() {
-        effective.plugins = settings::load_stored_from(&location.settings_path()).plugins;
-    }
-    if is_run {
-        let location = location
-            .as_ref()
-            .expect("run subcommand always selects a run-unit location");
-        settings::save_stored_to(&location.settings_path(), &effective.to_stored())?;
-    }
+    effective.plugins = stored.plugins.clone();
+    settings::save_stored_to(&location.settings_path(), &effective.to_stored())?;
 
     instance::cleanup_stale_runtime(&base_dir);
     let code = instance::generate_code(&base_dir);
@@ -125,14 +102,8 @@ async fn main() -> anyhow::Result<()> {
         root.clone(),
         code,
         instance_lock.path().to_path_buf(),
-        location,
+        Some(location),
     ));
-    if cli.profile.is_some() && !is_run {
-        let mut fields: Vec<String> = explicit.iter().map(|value| (*value).to_string()).collect();
-        fields.sort();
-        fields.dedup();
-        runtime_context.set_cli_overrides(fields);
-    }
 
     let outcome = server::run(
         cli.clone(),
@@ -148,23 +119,23 @@ async fn main() -> anyhow::Result<()> {
     .await?;
     drop(instance_lock);
     if let server::RunOutcome::Restart { profile } = outcome {
-        let target_profile = profile.or_else(|| runtime_context.profile_name());
-        let target_profile =
-            target_profile.ok_or_else(|| anyhow::anyhow!("重启缺少目标 profile"))?;
-        restart_process(&target_profile)?;
+        let target = profile
+            .or_else(|| runtime_context.profile_name())
+            .ok_or_else(|| anyhow::anyhow!("重启缺少目标运行单元"))?;
+        restart_process(&target)?;
     }
     Ok(())
 }
 
 fn report_running_run_unit(
     base_dir: &std::path::Path,
-    location: Option<&instance::InstanceLocation>,
+    location: &instance::InstanceLocation,
     name: &str,
 ) -> bool {
-    let config_dir = location.map(|item| item.config_dir.to_string_lossy().to_string());
+    let config_dir = location.config_dir.to_string_lossy().to_string();
     if let Some(existing) = instance::list_live_instances(base_dir)
         .into_iter()
-        .find(|record| record.config_dir.is_some() && record.config_dir == config_dir)
+        .find(|record| record.config_dir.as_deref() == Some(config_dir.as_str()))
     {
         println!(
             "运行单元 {name} 已在运行：运行码 {}，主地址 {}",
@@ -368,7 +339,7 @@ fn restart_process(profile: &str) -> anyhow::Result<()> {
         .map_err(|error| anyhow::anyhow!("无法找到当前可执行文件: {error}"))?;
     eprintln!("mirador: 设置已保存，正在重启服务…");
     let mut command = std::process::Command::new(exe);
-    command.arg("--profile").arg(profile);
+    command.arg("run").arg(profile);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
