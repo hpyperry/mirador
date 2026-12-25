@@ -22,13 +22,20 @@ async fn bind_main_listener(cli: &Cli) -> anyhow::Result<(tokio::net::TcpListene
         }
     }
     bound.ok_or_else(|| {
-        anyhow::anyhow!(
-            "无法绑定 {}:{}（尝试 {} 次）: {}",
-            cli.host,
-            cli.port,
-            cli.port_tries as u32 + 1,
-            last_err.map(|e| e.to_string()).unwrap_or_default()
-        )
+        if last_err
+            .as_ref()
+            .is_some_and(|error| error.kind() == std::io::ErrorKind::AddrInUse)
+        {
+            anyhow::anyhow!("端口 {} 已被占用，请用 --port 换一个端口", cli.port)
+        } else {
+            anyhow::anyhow!(
+                "无法绑定 {}:{}（尝试 {} 次）: {}",
+                cli.host,
+                cli.port,
+                cli.port_tries as u32 + 1,
+                last_err.map(|e| e.to_string()).unwrap_or_default()
+            )
+        }
     })
 }
 
