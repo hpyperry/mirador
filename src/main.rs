@@ -18,8 +18,8 @@ async fn main() -> anyhow::Result<()> {
                 is_run = true;
                 cli.command = None;
             }
-            cli::Commands::SettingsLink { code } => {
-                settings_link_command(code)?;
+            cli::Commands::SettingsLink { name } => {
+                settings_link_command(name)?;
                 return Ok(());
             }
             cli::Commands::SettingsServe { code, ready_file } => {
@@ -214,14 +214,17 @@ fn copy_tls_for_run_unit(
     }
 }
 
-fn settings_link_command(code: &str) -> anyhow::Result<()> {
+fn settings_link_command(target: &str) -> anyhow::Result<()> {
     let base = settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
-    let record = instance::read_runtime_record(&base, code).ok_or_else(|| {
-        anyhow::anyhow!("找不到运行码为 {code} 的运行中实例；可用 mirador instances 查看当前实例")
-    })?;
+    let record = instance::find_live_run_unit(&base, target)
+        .or_else(|| instance::read_runtime_record(&base, target))
+        .ok_or_else(|| {
+            anyhow::anyhow!("找不到运行单元 {target} 的运行中实例；可用 mirador instances 查看")
+        })?;
+    let code = record.code.clone();
     drop(record);
-    stop_existing_settings_process(&base, code)?;
-    let ready_file = instance::settings_ready_path(&base, code);
+    stop_existing_settings_process(&base, &code)?;
+    let ready_file = instance::settings_ready_path(&base, &code);
     let _ = std::fs::remove_file(&ready_file);
     let exe = std::env::current_exe()
         .map_err(|error| anyhow::anyhow!("无法找到当前可执行文件: {error}"))?;

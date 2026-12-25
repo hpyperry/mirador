@@ -10,6 +10,7 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { runInstancesCliScenarios, runRuntimeScenarios } from './settings-runtime-scenarios.mjs';
 import { settingsField, settingsText, settingsChecked, settingsSelected, settingsFormValues, postSettings, readSettingsPage, trustRootSections } from './settings-helpers.mjs';
+import { runNamedSettingsLinkScenario } from './settings-named-link.mjs';
 
 export default async function run(check) {
   const server = await startServer({ root: join(FIXTURES, 'settings/root') });
@@ -1485,5 +1486,7 @@ export default async function run(check) {
     encoding: 'utf8',
   });
   check.eq('settings-link fails when server is stopped', offline.status === 0, false);
-  check.includes('settings-link explains missing server', `${offline.stderr}${offline.stdout}`, '找不到运行码');
+  check.includes('settings-link explains missing server', `${offline.stderr}${offline.stdout}`, '找不到运行单元');
+
+  await runNamedSettingsLinkScenario(check, server);
 }

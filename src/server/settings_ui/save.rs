@@ -670,7 +670,7 @@ pub(super) async fn require_settings_session(
     let Some((session_token, session_ms)) = settings_session_state(runtime, headers) else {
         let message = format!(
             "设置链接已失效，本次保存未执行；请重新运行 mirador settings-link {} 生成新链接。",
-            runtime.instance.code
+            runtime.instance.unit_name()
         );
         if wants_json {
             return Err(save_json_error(

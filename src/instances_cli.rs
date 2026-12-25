@@ -106,11 +106,18 @@ fn row_from_record(record: &RuntimeRecord) -> InstanceRow {
         ),
     };
     let settings_origin = record.settings_origin.trim().to_string();
+    let link_name = record
+        .config_dir
+        .as_deref()
+        .and_then(|dir| std::path::Path::new(dir).file_name())
+        .and_then(|name| name.to_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| record.code.clone());
     InstanceRow {
         kind: kind_key(record.kind),
         kind_label: record.kind.label(),
         settings_started: !settings_origin.is_empty(),
-        settings_link_command: format!("mirador settings-link {}", record.code),
+        settings_link_command: format!("mirador settings-link {link_name}"),
         code: record.code.clone(),
         config_id,
         root: record.root.clone(),

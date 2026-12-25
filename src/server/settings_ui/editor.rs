@@ -551,7 +551,7 @@ pub(super) async fn settings_page(
                 &state,
                 &format!(
                     "设置链接已失效，请重新运行 mirador settings-link {} 生成新链接。",
-                    runtime.instance.code
+                    runtime.instance.unit_name()
                 ),
             )
             .await;
@@ -600,7 +600,7 @@ pub(super) async fn settings_page(
             &state,
             &format!(
                 "设置链接已失效，请重新运行 mirador settings-link {} 生成新链接。",
-                runtime.instance.code
+                runtime.instance.unit_name()
             ),
         )
         .await;
