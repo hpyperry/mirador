@@ -410,6 +410,7 @@ pub(super) struct SettingsFormInput<'a> {
     pub(super) resource_limits_fields: &'a str,
     pub(super) values: EditorValues,
     pub(super) tls: &'a TlsEditor,
+    pub(super) plugin_overrides: &'a std::collections::BTreeMap<String, bool>,
 }
 
 pub(super) fn checked(flag: bool) -> &'static str {
@@ -623,6 +624,6 @@ pub(super) fn settings_form_html(input: &SettingsFormInput<'_>) -> String {
         chevron = input.chevron,
         resource_limits_fields = input.resource_limits_fields,
         tls = settings_tls_section(input),
-        plugin_section = plugin_summary_html(input.state, input.form),
+        plugin_section = plugin_summary_html(input.state, input.form, input.plugin_overrides),
     )
 }

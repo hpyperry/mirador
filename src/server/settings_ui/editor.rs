@@ -466,6 +466,7 @@ pub(super) async fn render_settings_page(
         resource_limits_fields: &resource_limits_fields,
         values,
         tls: &tls,
+        plugin_overrides: &snapshot.effective.plugins,
     });
     let config_banner = settings_config_banner(profile_location.as_ref(), instance_ctx);
     let instance_kind_attr = if ephemeral { "ephemeral" } else { "profile" };

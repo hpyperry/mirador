@@ -42,6 +42,7 @@ pub(super) fn settings_baseline(
         host: stored.host.clone().or(Some(defaults.host)),
         port: stored.port.or(Some(defaults.port)),
         html_port: stored.html_port,
+        plugins: stored.plugins.clone(),
         // Older runtime records predate `default_root`; fall back to the
         // effective root so we never invent an override.
         root: stored

@@ -5,7 +5,7 @@
 //! directory. A restart re-launches the binary without arguments so the saved
 //! file becomes the source of truth.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -56,6 +56,8 @@ pub struct StoredSettings {
     pub port: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub html_port: Option<u16>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub plugins: BTreeMap<String, bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -113,6 +115,8 @@ pub struct EffectiveSettings {
     pub host: String,
     pub port: u16,
     pub html_port: Option<u16>,
+    #[serde(default)]
+    pub plugins: BTreeMap<String, bool>,
     pub root: PathBuf,
     pub safe: bool,
     pub max_preview: String,
@@ -167,6 +171,7 @@ impl EffectiveSettings {
             host: cli.host.clone(),
             port: cli.port,
             html_port: cli.html_port,
+            plugins: BTreeMap::new(),
             root: root.to_path_buf(),
             safe: cli.safe,
             max_preview: cli.max_preview.clone(),
@@ -200,6 +205,7 @@ impl EffectiveSettings {
             host: Some(self.host.clone()),
             port: Some(self.port),
             html_port: self.html_port,
+            plugins: self.plugins.clone(),
             root: Some(self.root.to_string_lossy().to_string()),
             safe: Some(self.safe),
             max_preview: Some(self.max_preview.clone()),
@@ -778,5 +784,23 @@ mod tests {
         };
         save_stored_to_if_revision(&path, &latest, Some(&stale)).unwrap_err();
         assert_eq!(load_stored_from(&path).max_preview.as_deref(), Some("40M"));
+    }
+
+    #[test]
+    fn plugin_overrides_round_trip_with_run_unit_settings() {
+        let stored = StoredSettings {
+            plugins: BTreeMap::from([("format-prettier".to_string(), false)]),
+            ..Default::default()
+        };
+        let text = toml::to_string_pretty(&stored).unwrap();
+        assert!(text.contains("[plugins]"), "{text}");
+        let loaded: StoredSettings = toml::from_str(&text).unwrap();
+        assert_eq!(loaded.plugins.get("format-prettier"), Some(&false));
+        let cli = Cli::try_parse_from(["mirador"]).unwrap();
+        assert!(
+            EffectiveSettings::from_cli(&cli, Path::new("/tmp"))
+                .plugins
+                .is_empty()
+        );
     }
 }

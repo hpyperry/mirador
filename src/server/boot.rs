@@ -207,7 +207,7 @@ pub async fn run(
     effective: EffectiveSettings,
     instance_ctx: Arc<RuntimeContext>,
 ) -> anyhow::Result<RunOutcome> {
-    let plugins = Arc::new(PluginHost::load().with_format_limits(limits.format));
+    let plugins = Arc::new(PluginHost::load(&effective.plugins).with_format_limits(limits.format));
     if !plugins.diagnostics.is_empty() {
         for diagnostic in &plugins.diagnostics {
             eprintln!("mirador: 插件：{diagnostic}");

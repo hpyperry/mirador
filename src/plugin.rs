@@ -733,7 +733,7 @@ impl PluginHost {
 
     /// Full startup composition for the binary: built-ins + optional system
     /// tools in PATH + external manifests from `plugins/` directories.
-    pub fn load() -> Self {
+    pub fn load(overrides: &BTreeMap<String, bool>) -> Self {
         let mut plugins = crate::plugins::builtin_plugins();
         let mut missing_system_tools = Vec::new();
         let (plugin_config, config_diagnostics) = load_plugin_config();
@@ -796,13 +796,7 @@ impl PluginHost {
         let (manifest_plugins, mut diagnostics) = load_manifest_plugins(&dirs);
         diagnostics.extend(config_diagnostics);
         plugins.extend(manifest_plugins);
-        compose(
-            plugins,
-            dirs,
-            missing_system_tools,
-            diagnostics,
-            &plugin_config.overrides,
-        )
+        compose(plugins, dirs, missing_system_tools, diagnostics, overrides)
     }
 }
 
