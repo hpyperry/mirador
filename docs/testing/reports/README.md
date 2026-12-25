@@ -6,6 +6,7 @@
 
 | 日期 | 主题 | 报告 | 夹具/模块 |
 |---|---|---|---|
+| 2026-12-25 | main 分支整体回归验收（#236；全量 2686 项、视觉 34 状态 + 关键视觉 14 张） | [`2026-12-25-main-regression.md`](2026-12-25-main-regression.md) | 全 16 个模块夹具 `tests/fixtures/*/README.md`；证据 `docs/testing/evidence/2026-12-25/main-regression/` |
 | 2026-12-24 | 全站文案审计收尾、实例信息与运行状态整理、统一弹窗（#234；全量 2686 项） | [`2026-12-24-copy-audit.md`](2026-12-24-copy-audit.md) | `tests/fixtures/{settings,search,directory,archives,source,export,limits}/README.md`；证据 `docs/testing/evidence/2026-12-24/copy-audit/` |
 | 2026-12-24 | 格式化兼容性、失败弹窗、超长单行与压缩包提示整改（#233；rustfmt 2024→2021 回退、tombi 离线、M3 失败弹窗、长行软换行、提醒气泡、分类错误文案，全量 2672 项） | [`2026-12-24-format-feedback.md`](2026-12-24-format-feedback.md) | `tests/fixtures/source/`、`tests/fixtures/archives/`、`tests/fixtures/plugins/`；证据 `docs/testing/evidence/2026-12-24/format-feedback/` |
 | 2026-12-24 | 设置页 `?` 帮助按钮样式回归（#232；CSS 截断规则修复 + 防回归检查，全量 2639 项） | [`2026-12-24-field-help-trigger.md`](2026-12-24-field-help-trigger.md) | `tests/fixtures/settings/`、`tests/features/settings.test.mjs`；证据 `docs/testing/evidence/2026-12-24/field-help-trigger/` |
