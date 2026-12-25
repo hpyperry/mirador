@@ -17,7 +17,7 @@
 ```bash
 cargo build --release
 MIRADOR_CONFIG_DIR=/tmp/mirador-limits-config ./target/release/mirador \
-  --root tests/fixtures/limits/root --trust --port 8120 --port-tries 0
+  --root tests/fixtures/limits/root --trust --port 8120
 ```
 
 ## 自动测试

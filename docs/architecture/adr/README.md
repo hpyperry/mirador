@@ -33,8 +33,7 @@
 | [0047](0047-settings-page-and-restart.md) | 设置页、持久化配置与受控重启 | 2026-12-19 |
 | [0048](0048-temporary-source-formatting.md) | 源码页临时格式化：按需 Worker 内嵌 Prettier | 2026-12-19 |
 | [0049](0049-plugin-capability-model.md) | 插件能力模型：PluginHost/Context/Effect 与可选外部格式化提供者 | 2026-12-19 |
-| [0050](0050-instance-config-and-runtime-registry.md) | 实例配置隔离、运行码、实例列表与设置链接定位 | 2026-12-20 |
-| [0051](0051-ephemeral-instances-and-shared-profiles.md) | 临时实例、共享 profile 与运行时实例注册 | 2026-12-20 |
 | [0052](0052-xhtml-html-preview.md) | `.xhtml`/`.xht` 纳入 HTML 预览 | 2026-12-23 |
 | [0053](0053-trust-archive-links.md) | Trust 模式的压缩包软链接与包内硬链接 | 2026-12-23 |
 | [0054](0054-encrypted-archive-preview.md) | 加密 ZIP / 7z：按密码预览与进程内解锁会话 | 2026-12-23 |
+| [0055](0055-run-unit-model.md) | 运行单元模型：独占 settings.toml、`--from` 复制与两层设置页 | 2026-12-26 |

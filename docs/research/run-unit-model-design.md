@@ -147,7 +147,13 @@ mirador settings-link --global
 - #250：`settings_revision` 隐藏字段 + 保存锁内比对（409）；设置页初始值读磁盘。
 - #251：settings 测试 helper 带 revision + 单测覆盖冲突。
 - #252：`--from` 复制时带走并改写管理的 TLS 文件路径。
+- #254：设置页端口改 `127.0.0.1:0` 系统临时端口；删除 `--settings-port` / `settings_port` 字段与 help。
+- #255：删除 `--port-tries`；主端口冲突直接报错；HTML 第二 origin 端口只在未信任且非 safe 时检查，冲突报错提示 `--html-port`。
+- #256：插件开关移入各运行单元 `settings.toml` 的 `[plugins]`；两单元互不影响；formatter 路径仍全局。
+- #257：`settings-link <名字>` 按运行单元名查找；`unit_name()` 用于链接失效提示与 `instances` 下一步命令。
+- #258：`settings-link --global` 与独立全局设置页（formatter 路径/工具、Trust；`plugins_revision` + `trust_revision` 409）。
+- 文档：新增 ADR 0055 并删除 0050/0051；更新 README、manual、install、features、overview、plugin-architecture、AGENTS 与夹具 README。
 
-已做的验证：`cargo test --lib` 242 passed；`node tests/run-feature.mjs settings` PASS=641 FAIL=0；真实二进制手测 run/from/重名/运行中/端口冲突/revision 409。
+已做的验证：最新本地 `bash tests/run-all.sh` 全绿（含 feature 16 模块）、visual walkthrough、cargo audit/deny；真实二进制手测 run/from/重名/运行中/端口冲突/revision 409/全局设置页。
 
-尚待做：旧 `--profile` / 临时实例语义移除（**尝试过把 harness 改成 `run`：settings 套件出现 25 条临时实例断言失败，必须连 settings 测试一起重写**）、HTML 端口生效时机、设置页端口临时化、运行单元/全局设置页拆分、全局设置链接、插件开关归运行单元、文档（ADR/README/manual/features/AGENTS）与全量验收报告。
+尚待做：旧 `--profile` / 临时实例语义仍留在实现与 settings 测试中（现有 harness 仍以顶层启动；把 harness 切换到 `run` 会触发 196 行临时实例/profile 断言，需整体重写 settings 测试）、`instances` 输出语义与运行码旧字段的最终清理、最终全量验收报告/截图证据/关闭 #246。

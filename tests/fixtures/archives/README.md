@@ -7,9 +7,9 @@
 
 ```bash
 cargo build --release
-./target/release/mirador --root tests/fixtures/archives/root --trust --port 8003 --port-tries 0
+./target/release/mirador --root tests/fixtures/archives/root --trust --port 8003
 # 验证更深嵌套（1–5，默认 2）：
-./target/release/mirador --root tests/fixtures/archives/root --trust --port 8003 --port-tries 0 --archive-max-depth 5
+./target/release/mirador --root tests/fixtures/archives/root --trust --port 8003 --archive-max-depth 5
 ```
 
 - 自动测试：`node tests/run-feature.mjs archives`

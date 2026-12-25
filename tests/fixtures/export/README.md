@@ -7,7 +7,7 @@
 
 ```bash
 cargo build --release
-./target/release/mirador --root tests/fixtures/export/root --trust --port 8003 --port-tries 0
+./target/release/mirador --root tests/fixtures/export/root --trust --port 8003
 ```
 
 - 自动测试：`node tests/run-feature.mjs export`

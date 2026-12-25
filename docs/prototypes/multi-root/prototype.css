@@ -1,0 +1,222 @@
+/* 多 root 挂载首页 · 设计原型样式（一次性，非产品代码）。
+   app.css 提供全站 token / 字体；这里只放挂载群岛。
+   这一页没有顶栏或任何页内文案，所有新类名以 mp- 开头，便于整体丢弃。 */
+
+/* app.css 的 @font-face 指向内嵌路由，离线原型改用仓库内字体文件。 */
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../../../assets/fonts/roboto-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Roboto";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../../../assets/fonts/roboto-latin-wght-italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Roboto Mono";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: swap;
+  src: url("../../../assets/fonts/roboto-mono-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Material Symbols Rounded";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: block;
+  src: url("../../../assets/fonts/material-symbols-rounded.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Material Symbols Rounded UI";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: block;
+  src: url("../../../assets/fonts/material-symbols-rounded-ui.woff2") format("woff2");
+}
+
+html[data-theme="dark"] { color-scheme: dark; }
+
+/* 没有顶栏：整页只有群岛。 */
+.app.mp-landing { padding: 16px; }
+.app.mp-landing .shell { margin-top: 0; }
+
+.mp-islands {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.mp-islands-grid {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(220px, 1fr);
+  gap: 16px;
+  overflow-y: auto;
+  overscroll-behavior-y: none;
+}
+.mp-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 28px 24px;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 28px;
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+  text-align: center;
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 1px 3px 1px rgba(0, 0, 0, 0.04);
+  transition: border-color 150ms ease, background-color 150ms ease,
+    box-shadow 150ms ease, transform 150ms ease;
+}
+.mp-tile > * { position: relative; z-index: 1; }
+/* 极淡的 folder 水印：给大卡片一点层次，不承载信息。 */
+.mp-tile::after {
+  content: "folder";
+  position: absolute;
+  right: -18px;
+  bottom: -70px;
+  z-index: 0;
+  font-family: "Material Symbols Rounded";
+  font-size: 240px;
+  line-height: 1;
+  font-weight: 400;
+  font-feature-settings: "liga";
+  font-variation-settings: "FILL" 1, "wght" 400, "GRAD" 0, "opsz" 48;
+  color: var(--md-sys-color-primary);
+  opacity: 0.055;
+  pointer-events: none;
+  transform: rotate(-7deg);
+}
+.mp-tile-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 84px;
+  height: 84px;
+  border-radius: 26px;
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface-variant);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.mp-tile-icon .icon { width: 44px; height: 44px; font-size: 44px; }
+.mp-tile-name {
+  max-width: 100%;
+  margin-top: 24px;
+  font-family: var(--md-ref-typeface-plain);
+  font-size: 28px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.mp-tile-enter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 14px;
+  color: var(--md-sys-color-primary);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.mp-tile-enter .icon {
+  width: 20px; height: 20px; font-size: 20px;
+  transition: transform 150ms ease;
+}
+@media (hover: hover) {
+  .mp-tile:hover {
+    border-color: color-mix(in srgb, var(--md-sys-color-primary) 50%, var(--md-sys-color-outline-variant));
+    background: color-mix(in srgb, var(--md-sys-color-primary) 4%, var(--md-sys-color-surface-container-lowest));
+    box-shadow: var(--md-sys-elevation-2);
+    transform: translateY(-2px);
+  }
+  .mp-tile:hover .mp-tile-icon {
+    background: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+  }
+  .mp-tile:hover .mp-tile-enter .icon { transform: translateX(3px); }
+}
+.mp-tile:active { transform: translateY(0); }
+/* 奇数个挂载时，2 列网格最后一块居中，不让它孤零零挂在左边。 */
+.mp-islands-grid > .mp-tile:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: calc(50% - 8px);
+}
+
+/* ---- 原型自身的提示 toast，不属于待评审设计 ---- */
+.mp-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 34px;
+  z-index: 1001;
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: var(--md-sys-color-inverse-surface);
+  color: var(--md-sys-color-inverse-on-surface);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 6px);
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+.mp-toast.is-show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---- 响应式 ---- */
+@media (min-width: 901px) and (max-width: 1199px) {
+  .mp-tile-icon { width: 76px; height: 76px; border-radius: 24px; }
+  .mp-tile-icon .icon { width: 40px; height: 40px; font-size: 40px; }
+  .mp-tile-name { font-size: 25px; }
+}
+
+@media (max-width: 900px) {
+  .app.mp-landing { padding: 10px; }
+  .mp-islands { flex: 1 1 auto; min-height: 0; }
+  .mp-islands-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(168px, 1fr);
+    align-content: stretch;
+    gap: 12px;
+  }
+  .mp-tile { padding: 20px 18px; border-radius: 24px; }
+  .mp-tile-icon { width: 64px; height: 64px; border-radius: 20px; }
+  .mp-tile-icon .icon { width: 34px; height: 34px; font-size: 34px; }
+  .mp-tile-name { margin-top: 12px; font-size: 22px; }
+  .mp-tile-enter { margin-top: 8px; }
+  .mp-tile::after { right: -40px; bottom: -54px; font-size: 130px; }
+  .mp-islands-grid > .mp-tile:last-child:nth-child(odd) {
+    grid-column: auto;
+    justify-self: stretch;
+    width: auto;
+  }
+  .mp-toast { bottom: 22px; }
+}
+
+@media (max-height: 620px) and (min-width: 901px) {
+  .mp-tile-icon { width: 68px; height: 68px; border-radius: 22px; }
+  .mp-tile-icon .icon { width: 36px; height: 36px; font-size: 36px; }
+  .mp-tile-name { margin-top: 16px; font-size: 24px; }
+  .mp-tile-enter { margin-top: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-tile, .mp-tile-enter .icon, .mp-tile-icon, .mp-toast { transition: none; }
+  .mp-tile:hover, .mp-tile:active { transform: none; }
+}

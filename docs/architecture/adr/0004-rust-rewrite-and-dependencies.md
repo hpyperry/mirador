@@ -24,7 +24,7 @@ Nuitka 打包，但产物仍是解释器加归档、启动慢、跨平台构建�
    （MSVC + static CRT）。用 CI matrix 构建；不在开发机上硬编码交叉工具链。
 5. **服务器契约**：保留文件下载/源码/Trust/搜索等产品契约（内部 URL 带
    `?__mirador=…` 标记，见 ADR 0017），新增 Trust 与安全级别参数；CLI 现为
-   `--safe`、`--max-preview`、`--port-tries`、TLS 与导出限制等。
+   `run <名字>`、`--safe`、`--max-preview`、TLS 与导出限制等（见 ADR 0055）。
 6. **旧实现**：用 Rust 实现替换 Python；旧 `dist/`、`tools/minify.py` 与 Python
    测试在新实现验收后删除，git 历史保留。
 

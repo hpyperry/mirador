@@ -114,8 +114,8 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
    布局）、`0038`（资源按需加载）、`0041`（媒体预览）、`0043`/`0045`（home 入口与
    Material 3 视觉系统）、`0044`（超大文件轻量源码）、`0046`（Chromium 111 基线）、
    `0047`（设置页与重启）、`0048`（临时源码格式化）、`0049`（插件能力模型）、
-   `0050`（实例与运行码）、`0051`（临时实例与共享 profile）、`0052`（`.xhtml`/`.xht`
-   纳入 HTML 预览）。
+   `0052`（`.xhtml`/`.xht` 纳入 HTML 预览）、`0055`（运行单元模型、`run`/`--from`、
+   两层设置页与端口规则）。
 3. `docs/research/comrak-vs-markdown-it.md`：P0 差分证据；历史重写计划与旧实现归档在
    `docs/archive/`。
 
@@ -135,7 +135,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 | `src/assets.rs` | 内嵌 vendor 资产与 `OUT_DIR` 的 `app.js`/`app.css` |
 | `src/plugin.rs` | 插件宿主/Context/Effect、类型化端口、FormatProvider 与系统工具/manifest 插件探测执行 |
 | `src/plugins/` | 内置插件声明与贡献注册；`format/` 拆分 Prettier core 与 Java 提供者 |
-| `src/settings.rs` / `src/settings_link.rs` / `src/instance.rs` | 临时实例与共享 profile 配置定位/持久化、全局配置路径、设置页一次性链接/会话、按运行码的存活锁/注册表/`instances` 运维；`web/src/format/` 为分提供者 Worker |
+| `src/settings.rs` / `src/settings_link.rs` / `src/instance.rs` | 运行单元配置读写、全局配置路径、设置页一次性链接/会话、运行锁/注册表/`instances` 运维；`web/src/format/` 为分提供者 Worker |
 | `src/fsutil.rs` | 配置文件私有写（Unix 0600）、原子写 temp+rename+回退、文件锁（阻塞/立即/400×5ms 重试）helper |
 | `src/archive.rs` | 压缩包检测、ZIP/tar 家族/7z 解压、路径/编码/上限、临时缓存与淘汰 |
 | `build.rs` | 编译时执行 web 构建；支持 `MIRADOR_WEB_PREBUILT` |
@@ -229,8 +229,8 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     允许 GET/HEAD；不挂 mirador 外壳、导航、搜索、`__mirador` 内部路由与内嵌资产；
     目录请求 404；HTML 原文不套 mirador CSP，SVG 仍带现有 sandbox CSP，其他文件
     也不套 mirador CSP。
-    端口默认实际主端口 + 1，冲突时最多尝试 10 个候选端口，可用 `--html-port`
-    覆盖；全部占用时回退源码页并提示，不要静默回沙箱。第二 origin 的路径仍走
+    端口默认实际主端口 + 1，可用 `--html-port` 覆盖；冲突时启动/重启直接报错并提示
+    换端口，不顺延；只在未信任且非 safe 时检查。第二 origin 的路径仍走
     `resolve_path` 的 canonicalize + `starts_with(root)`。第二 origin 暴露整个
     root（含隐藏文件与 `.git`），和静态服务器一致；不要在含机密的根里运行未信任
     HTML。端口是 origin 边界，不是 cookie 边界；反向代理要单独暴露第二端口。
@@ -389,7 +389,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 | 压缩包页面 | `ArchiveView` + `list_dir_with` 的包根页头 |
 | CSP/安全级别 | `csp_header` + `csp_levels` 测试 |
 | Trust 配置 | `src/trust.rs` + 配置往返测试（全局 `trust.toml` 按根目录加锁合并） |
-| 临时实例/共享 profile/运行码 | `src/instance.rs` + `src/settings.rs` + `src/main.rs`；`instances`/`settings-link <运行码>`，见 ADR 0050/0051 |
+| 运行单元 / 设置页 | `src/instance.rs` + `src/settings.rs` + `src/main.rs`；`run <名字>` / `settings-link <名字>` / `settings-link --global`，见 ADR 0055 |
 | 页面样式 / M3 组件 / 状态层 / ripple | `web/src/styles/app.css`（M3 视觉层）+ `web/src/app.ts`；VS Code 样式在 `assets/*.css` |
 | 图标字体 / 字体资产 / 许可 | `assets/fonts/`、`src/assets.rs`、`src/server.rs::icon()`、`web/src/icons.tsx`、`THIRD-PARTY-NOTICES.md` |
 | 导出内嵌字体 | `web/src/islands/export.ts` 的 `embeddedExportFontFaces()` + `src/offline.rs` 的 `offline_fonts_css()`/`strip_font_faces()` |
