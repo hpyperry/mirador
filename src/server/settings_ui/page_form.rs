@@ -184,9 +184,9 @@ pub(super) fn settings_config_banner(
 ) -> String {
     let copy_icon = icon("copy");
     let (kind_class, kind_label) = if profile_location.is_some() {
-        ("", "持久实例")
+        ("", "运行单元")
     } else {
-        (" is-ephemeral", "临时实例")
+        (" is-ephemeral", "运行单元")
     };
     let (profile_row, config_row) = match profile_location {
         Some(location) => {
@@ -194,8 +194,8 @@ pub(super) fn settings_config_banner(
             let config_dir = escape_html(&normalize_display_path(&location.config_dir));
             (
                 format!(
-                    "<div class=\"settings-config-row\"><dt>Profile</dt><dd><code class=\"settings-config-inline\" id=\"settings-profile-name\">{profile_name}</code>\
-                     <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-profile-name\" aria-label=\"复制 Profile 名称\" title=\"复制 Profile 名称\">{copy_icon}</button></dd></div>"
+                    "<div class=\"settings-config-row\"><dt>运行单元</dt><dd><code class=\"settings-config-inline\" id=\"settings-profile-name\">{profile_name}</code>\
+                     <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-profile-name\" aria-label=\"复制运行单元名称\" title=\"复制运行单元名称\">{copy_icon}</button></dd></div>"
                 ),
                 format!(
                     "<div class=\"settings-config-row\"><dt>配置目录</dt><dd class=\"settings-config-path-row\">\
@@ -213,8 +213,8 @@ pub(super) fn settings_config_banner(
          <span class=\"settings-config-kind{kind_class}\">{kind_label}</span></div>\
          <div class=\"settings-config-grid is-single\"><section class=\"settings-config-section\">\
          <dl class=\"settings-config-rows\">\
-         <div class=\"settings-config-row\"><dt>运行码</dt><dd><code class=\"settings-config-inline\" id=\"settings-instance-code\">{code}</code>\
-         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-instance-code\" aria-label=\"复制运行码\" title=\"复制运行码\">{copy_icon}</button></dd></div>\
+         <div class=\"settings-config-row\"><dt>标识</dt><dd><code class=\"settings-config-inline\" id=\"settings-instance-code\">{code}</code>\
+         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-instance-code\" aria-label=\"复制标识\" title=\"复制标识\">{copy_icon}</button></dd></div>\
          {profile_row}{config_row}</dl>\
          <h3 class=\"settings-instance-subhead\">共享配置</h3>\
          <dl class=\"settings-config-rows\">\
@@ -271,7 +271,7 @@ pub(super) fn settings_dialogs_html(
          <form class=\"settings-profile-form\" id=\"settings-confirm-form\" method=\"dialog\">\
          <div class=\"settings-profile-head\"><span class=\"settings-profile-icon\">{icon}</span>\
          <div class=\"settings-profile-heading\"><h2 class=\"settings-profile-title\" id=\"settings-confirm-title\">确认保存设置</h2>\
-         <p class=\"settings-profile-desc\" id=\"settings-confirm-desc\">确认后立即写入 Profile。</p></div></div>\
+         <p class=\"settings-profile-desc\" id=\"settings-confirm-desc\">确认后立即写入运行单元配置。</p></div></div>\
          <div class=\"settings-confirm-groups\" id=\"settings-confirm-changes-list\"></div>\
          <div class=\"settings-dialog-error-area\" id=\"settings-confirm-error-area\"{confirm_error_hidden}>\
          <p class=\"settings-profile-error\" id=\"settings-confirm-error\" role=\"alert\"{confirm_error_hidden}>{confirm_error_text}</p>\

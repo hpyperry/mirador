@@ -1,0 +1,2813 @@
+
+== web typecheck ==
+(node:6381) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+> mirador-web@4.2.0 typecheck
+> tsc --noEmit
+
+  (1s)
+
+== rust fmt ==
+  (1s)
+
+== rust clippy ==
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.27s
+  (0s)
+
+== rust tests ==
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running unittests src/lib.rs (target/debug/deps/mirador-eab0b2ced9e9dfd3)
+
+running 243 tests
+test archive::tests::budget_rejects_duplicate_paths ... ok
+test archive::tests::budget_rejects_entry_and_total_limits ... ok
+test archive::tests::detects_tar_family_and_zip_containers ... ok
+test archive::tests::cleanup_stale_skips_active_owner_locks ... ok
+test archive::tests::cache_hit_drops_missing_root ... ok
+test archive::tests::evict_skips_entry_with_live_reader ... ok
+test archive::tests::evict_removes_least_recently_used_entry ... ok
+test archive::tests::labels_normalize_tar_aliases_and_keep_zip_containers ... ok
+test archive::tests::password_cache_key_is_fingerprinted ... ok
+test archive::tests::gbk_fallback_decodes ... ok
+test archive::tests::root_directory_entries_are_skipped_but_root_files_rejected ... ok
+test archive::tests::safe_paths_reject_escapes ... ok
+test archive::tests::poisoned_cache_lock_is_recoverable ... ok
+test archive::tests::corrupt_encrypted_zip_is_not_reported_as_wrong_password ... ok
+test archive::tests::skipped_counters_merge_across_nested_layers ... ok
+test archive::tests::sevenz_high_dictionary_is_rejected_before_decode ... ok
+test archive::tests::unlock_sessions_hold_grants_and_one_shot_entry_pass ... ok
+test archive::tests::cache_reuses_extraction ... ok
+test archive::tests::tar_archive_with_dot_root_entry_extracts ... ok
+test archive::tests::zipcrypto_password_required_wrong_then_right ... ok
+test assets::tests::embedded_fonts_present ... ok
+test archive::tests::extraction_cache_invalidates_when_inner_archive_changes ... ok
+test cli::tests::archive_max_depth_is_range_checked ... ok
+test cli::tests::defaults_are_stable ... ok
+test cli::tests::parses_sizes ... ok
+test cli::tests::rejects_bad_sizes ... ok
+test cli::tests::resource_limit_flags_parse_and_validate ... ok
+test cli::tests::run_subcommand_accepts_global_options_and_from ... ok
+test cli::tests::security_level_is_range_checked ... ok
+test cli::tests::tls_requires_cert_and_key_together ... ok
+test cli::tests::trust_flags_conflict ... ok
+test encoding::tests::gbk_and_shift_jis_are_detected ... ok
+test encoding::tests::large_gbk_sample_finds_non_ascii_tail ... ok
+test encoding::tests::no_bom_utf16_ascii_uses_heuristic ... ok
+test encoding::tests::prefix_cut_inside_utf8_char_stays_utf8 ... ok
+test encoding::tests::replacement_chars_are_flagged ... ok
+test encoding::tests::utf16_boms_are_detected_and_stripped ... ok
+test encoding::tests::utf32_bom_is_not_previewed ... ok
+test encoding::tests::utf8_and_ascii_are_utf8 ... ok
+test encoding::tests::utf8_bom_is_detected_and_stripped ... ok
+test archive::tests::encrypted_archives_keep_budget_limits ... ok
+test file_icons::tests::all_icons_inherit_current_color ... ok
+test file_icons::tests::maps_extensions_case_insensitively ... ok
+test file_icons::tests::maps_named_files_and_unknown_fallback ... ok
+test file_icons::tests::every_material_icon_is_embedded_and_self_contained ... ok
+test archive::tests::configured_archive_limits_are_enforced ... ok
+test cli::tests::resource_limits_reject_zero_and_out_of_range_values ... ok
+test fsutil::tests::publish_temp_file_errors_when_fallback_cannot_read_temp ... ok
+test fsutil::tests::immediate_lock_reports_busy_without_waiting ... ok
+test fsutil::tests::read_back_fallback_preserves_unwrap_or_default_behavior ... ok
+test fsutil::tests::publish_temp_file_renames_and_falls_back_with_readback ... ok
+test fsutil::tests::rename_failure_falls_back_to_in_memory_content ... ok
+test fsutil::tests::rename_failure_reads_the_temp_file_back ... ok
+test fsutil::tests::write_atomic_replaces_target_and_cleans_up_temp ... ok
+test fsutil::tests::write_private_creates_owner_only_file_on_unix ... ok
+test fsutil::tests::write_private_leaves_existing_file_permissions_alone ... ok
+test html_escape::tests::escapes_text_and_attribute_characters ... ok
+test instance::tests::ephemeral_context_has_no_config_location ... ok
+test instance::tests::new_profile_rejects_paths_and_duplicates ... ok
+test instance::tests::profile_name_and_path_resolve_differently ... ok
+test instance::tests::reserved_and_trailing_dot_profile_names_are_rejected ... ok
+test fsutil::tests::retry_lock_times_out_while_the_lock_stays_held ... ok
+test instance::tests::runtime_profile_update_rewrites_identity ... ok
+test instance::tests::stale_staging_directories_are_reclaimed ... ok
+test instances_cli::tests::display_width_counts_wide_cjk_and_truncation_is_utf8_safe ... ok
+test instances_cli::tests::empty_output_matches_existing_message_and_json_is_empty_array ... ok
+test instances_cli::tests::narrow_tty_summary_stays_within_width_and_points_to_next_step ... ok
+test instances_cli::tests::narrow_tty_summary_without_truncation_omits_hint ... ok
+test instances_cli::tests::plain_output_keeps_seven_column_tsv_with_full_values ... ok
+test instances_cli::tests::json_output_keeps_full_values_and_settings_state ... ok
+test instances_cli::tests::tty_at_table_threshold_uses_table_and_just_below_uses_summary ... ok
+test instances_cli::tests::wide_tty_table_aligns_columns_and_shows_not_started_next_step ... ok
+test limits::tests::defaults_match_the_previous_hard_coded_limits ... ok
+test instances_cli::tests::wide_tty_table_truncates_long_paths_but_json_and_tsv_keep_them ... ok
+test limits::tests::zero_never_means_unlimited_and_bounds_are_enforced ... ok
+test fsutil::tests::blocking_lock_waits_for_the_holder_to_release ... ok
+test fsutil::tests::retry_lock_acquires_after_the_holder_releases ... ok
+test assets::tests::asset_version_is_stable_hex ... ok
+test assets::tests::app_css_embeds_current_asset_version ... ok
+test archive::tests::aes_zip_and_partial_encryption_need_one_password ... ok
+test offline::tests::build_zip_avoids_package_path_collisions ... ok
+test offline::tests::markdown_refs_preserve_multibyte_links ... ok
+test offline::tests::query_colon_and_entities_are_not_external_links ... ok
+test plugin::tests::builtin_plugins_publish_typed_ports ... ok
+test plugin::tests::builtin_prettier_covers_supported_extensions ... ok
+test plugin::tests::configured_format_limits_govern_output_and_concurrency ... ok
+test plugin::tests::disabled_plugins_and_unavailable_checks_are_reported ... ok
+test plugin::tests::failed_activation_rolls_back_and_effect_reverts ... ok
+test plugin::tests::manifest_relative_command_resolves_against_manifest_dir ... ok
+test plugin::tests::path_probe_providers_outrank_builtin_prettier_with_safe_fallback ... ok
+test plugin::tests::prettier_java_provider_is_an_independent_plugin ... ok
+test offline::tests::build_zip_encodes_hash_and_ampersand_names ... ok
+test plugin::tests::system_tool_probe_order_prefers_fast_implementations ... ok
+test plugin::tests::unmet_dependency_is_inactive_not_fatal ... ok
+test render::tests::code_blocks_get_line_anchors_for_sourcepos ... ok
+test render::tests::double_decode_and_colon_are_safe ... ok
+test render::tests::front_matter_is_consumed_and_raw_html_passes ... ok
+test render::tests::golden_outputs_are_frozen ... ok
+test render::tests::image_zoom_wrapper_respects_links ... ok
+test offline::tests::build_zip_directory_listing_encodes_special_names ... ok
+test render::tests::protocol_policy ... ok
+test render::tests::renders_core_markdown ... ok
+test render::tests::rewrites_relative_urls ... ok
+test render::tests::sourcepos_is_opt_in_for_line_targets ... ok
+test render::tests::table_alignment_uses_style ... ok
+test render::tests::task_checkboxes_are_readonly_and_headings_have_ids ... ok
+test server::archive_unlock::tests::form_parsing_decodes_plus_percent_and_unicode ... ok
+test server::archive_unlock::tests::prompt_cancel_goes_to_parent_or_outer_archive ... ok
+test server::archive_unlock::tests::referer_must_be_same_origin_and_inside_the_archive ... ok
+test server::archive_unlock::tests::reload_and_document_detection_follow_browser_headers ... ok
+test server::archive_unlock::tests::session_cookie_parser_only_accepts_an_opaque_hex_value ... ok
+test server::archive_unlock::tests::target_and_query_validation_reject_traversal_and_header_injection ... ok
+test server::http::tests::fixed_body_responses_set_length_and_security_headers ... ok
+test server::http::tests::immutable_assets_keep_cache_and_length_headers ... ok
+test server::http::tests::redirect_policies_stay_per_status ... ok
+test server::settings_runtime::tests::auto_ports_stay_auto_until_the_actual_value_is_edited ... ok
+test server::settings_runtime::tests::displayed_port_prefers_actual_values_then_pending_saves ... ok
+test server::source::tests::format_attrs_only_appear_when_a_provider_matches ... ok
+test server::source::tests::xsd_dtd_bat_extensions_map_to_labels_and_highlighting ... ok
+test offline::tests::build_zip_exports_linked_directories_as_html ... ok
+test server::tests::archives::archive_container_bypasses_max_preview ... ok
+test offline::tests::build_zip_handles_chinese_markdown_links ... ok
+test server::tests::archives::archive_html_entry_uses_second_origin ... ok
+test server::tests::archives::archive_is_hidden_in_safe_mode ... ok
+test server::tests::archives::archive_markdown_uses_trust_interstitial ... ok
+test server::tests::archives::archive_rejects_bad_paths ... ok
+test server::tests::archives_nested::archive_nested_layers_keep_security_and_budget ... ok
+test server::tests::archives_nested::archive_nested_layers_keep_trust_and_safe_modes ... ok
+test server::tests::browse::assets_and_source_highlight_class ... ok
+test server::tests::browse::dir_rows_expose_file_names_for_return_navigation ... ok
+test server::tests::browse::directory_href_escapes_ampersand_filenames ... ok
+test server::tests::browse::directory_index_is_listed_not_served ... ok
+test server::tests::browse::directory_listing_and_redirect ... ok
+test server::tests::browse::directory_listing_has_sortable_header_and_folder_time ... ok
+test offline::tests::build_zip_decodes_gbk_html_and_escapes_titles ... ok
+test server::tests::browse::directory_zip_download_and_token ... ok
+test server::tests::browse::directory_zip_normalizes_traversal_prefix ... ok
+test server::tests::browse::file_size_display_starts_at_kb ... ok
+test server::tests::browse::directory_zip_requires_trust_and_skips_archives ... ok
+test server::tests::archives::archive_virtual_paths_and_formats ... ok
+test server::tests::browse::file_trailing_slash_is_not_found ... ok
+test server::tests::browse::font_assets_and_versioned_app_css ... ok
+test server::tests::browse::large_few_line_file_is_not_chunked ... ok
+test server::tests::archives_nested::archive_nested_layers_respect_depth_limit ... ok
+test server::tests::browse::raw_mime_prefers_the_real_extension ... ok
+test server::tests::browse::page_head_is_shared_across_page_types ... ok
+test server::tests::browse::source_language_labels_are_friendly ... ok
+test server::tests::browse::large_source_page_renders_full_content_in_chunks ... ok
+test server::tests::browse::wasm_uses_the_webassembly_mime ... ok
+test server::tests::browse::source_page_copy_charset_and_lite_download_policy ... ok
+test server::tests::content::export_markdown_render_requires_trusted_root ... ok
+test server::tests::browse::source_and_download ... ok
+test server::tests::content::markdown_renders_when_trusted ... ok
+test server::tests::content::markdown_extension_scope_matches_adr_0018 ... ok
+test server::tests::content::legacy_encodings_preview_label_search_and_charset ... ok
+test server::tests::content::untrusted_markdown_needs_one_time_token ... ok
+test server::tests::content::render_cache_keeps_rel_for_symlink_aliases ... ok
+test server::tests::html_origin::fetch_kind_handles_legacy_wildcard_accept ... ok
+test server::tests::html_origin::fetch_kind_prefers_fetch_metadata ... ok
+test server::tests::html_origin::html_origin_helpers_strip_ports_and_keep_ipv6 ... ok
+test server::tests::html_origin::html_search_hits_open_source_lines ... ok
+test server::tests::html_origin::html_second_origin_unavailable_falls_back_to_source ... ok
+test offline::tests::build_zip_writes_selected_palette ... ok
+test server::tests::html_origin::html_safe_mode_is_source_only ... ok
+test server::tests::html_origin::https_redirect_keeps_host_port_path_query_and_method ... ok
+test server::tests::content::render_cache_invalidates_on_mtime_and_size ... ok
+test server::tests::html_origin::subresources_bypass_max_preview ... ok
+test server::tests::html_origin::html_subresource_keeps_origin_handoff_and_safe_source ... ok
+test server::tests::html_origin::svg_is_sandboxed ... ok
+test server::tests::html_origin::html_untrusted_redirects_to_second_origin ... ok
+test server::tests::nav_search::configured_search_limits_bound_groups_hits_and_per_file ... ok
+test server::tests::html_origin::trusted_html_is_served_raw ... ok
+test server::tests::nav_search::nav_endpoint_lists_preloaded_tree_without_hidden_dirs ... ok
+test server::tests::nav_search::nav_active_spine_reveals_deep_current_file ... ok
+test server::tests::nav_search::nav_lazy_dir_decodes_percent_encoded_names ... ok
+test server::tests::nav_search::nav_lazy_dir_keeps_safe_and_hidden_rules ... ok
+test server::tests::nav_search::nav_preloads_three_levels_and_lazy_loads_deeper ... ok
+test server::tests::nav_search::nav_lazy_dir_rejects_unsafe_paths ... ok
+test server::tests::html_origin::xhtml_preview_follows_html_trust_and_second_origin ... ok
+test server::tests::nav_search::no_search_disables_route_and_box ... ok
+test server::tests::nav_search::nav_skips_unreadable_directories ... ok
+test server::tests::nav_search::safe_search_skips_blocked_files ... ok
+test server::tests::nav_search::search_groups_docs_text_and_files ... ok
+test server::tests::security_paths::content_disposition_is_ascii_fallback_plus_rfc5987 ... ok
+test server::tests::security_paths::content_disposition_never_has_an_empty_fallback ... ok
+test server::tests::security_paths::content_disposition_sanitizes_header_metacharacters ... ok
+test server::tests::security_paths::binary_type_and_head ... ok
+test server::tests::nav_search::search_resumes_in_batches_from_cursor ... ok
+test server::tests::security_paths::directory_redirect_never_emits_protocol_relative_location ... ok
+test server::tests::security_paths::download_headers_are_hardened ... ok
+test server::tests::security_paths::loggable_uri_redacts_open_token_and_access ... ok
+test server::tests::security_paths::csp_levels ... ok
+test server::tests::html_origin::tls_listener_idle_connection_does_not_block_plain_redirect ... ok
+test server::tests::security_paths::resolve_path_normalizes_and_stays_inside_root ... ok
+test server::tests::security_paths::internal_routes_require_marker_and_real_files_win ... ok
+test server::tests::security_paths::safe_mode_filters_files ... ok
+test server::tests::security_paths::symlink_inside_root_is_allowed ... ok
+test server::tests::security_paths::symlink_escape_is_forbidden ... ok
+test server::tests::security_paths::open_and_zip_token_quotas_are_bounded ... ok
+test server::tests::security_paths::traversal_is_forbidden ... ok
+test server::tests::security_paths::max_preview_uses_lightweight_source ... ok
+test server::tests::security_paths::unicode_filenames_are_addressable ... ok
+test server::tests::security_paths::windows_style_paths_and_encoded_nul_are_rejected ... ok
+test server::tests::settings::managed_tls_cleanup_removes_only_profile_files ... ok
+test server::tests::settings::override_display_compares_with_defaults_for_an_unsaved_profile ... ok
+test server::tests::settings::configured_folder_zip_limit_is_enforced_by_tokens ... ok
+test server::tests::settings::override_display_keeps_saved_profile_value_as_baseline ... ok
+test server::tests::settings::override_display_marks_cli_resource_limits_against_defaults ... ok
+test server::tests::settings::archive_max_depth_form_and_override_display ... ok
+test settings::tests::explicit_flags_tracks_equals_form ... ok
+test server::tests::settings::resource_limit_form_fields_parse_default_and_validate ... ok
+test settings::tests::plugin_overrides_round_trip_with_run_unit_settings ... ok
+test settings::tests::save_stored_to_if_revision_rejects_stale_writes ... ok
+test settings::tests::stored_limits_default_for_old_profiles_and_reject_zero ... ok
+test settings::tests::save_stored_to_round_trips_and_releases_its_lock ... ok
+test settings::tests::stored_limits_round_trip_and_cli_flags_override_them ... ok
+test server::tests::settings::size_display_and_form_fields_parse_units ... ok
+test settings::tests::stored_round_trips_and_respects_explicit_flags ... ok
+test settings_link::tests::expired_link_is_rejected_and_removed ... ok
+test settings_link::tests::moving_link_keeps_token_valid ... ok
+test settings_link::tests::links_are_reusable_within_ttl_and_replaced_or_revoked ... ok
+test theme::tests::boot_script_whitelists_every_manifest_palette_including_tide ... ok
+test theme::tests::manifest_defaults_and_palette_set_are_stable ... ok
+test settings_link::tests::reachability_checks_tcp_listener ... ok
+test theme::tests::palette_options_follow_manifest_order_labels_and_default ... ok
+test trust::tests::missing_config_is_empty_and_malformed_falls_back_to_default ... ok
+test trust::tests::missing_trust_prompts_and_persists ... ok
+test trust::tests::non_tty_prompt_is_not_persisted ... ok
+test trust::tests::security_level_flag_persists_and_stored_level_is_reused ... ok
+test trust::tests::config_round_trips_and_creates_parent_dirs ... ok
+test trust::tests::trust_flags_win_without_persisting ... ok
+test trust::tests::stored_trust_is_used_without_prompting ... ok
+test trust::tests::trust_prompt_explains_same_origin_html_consequence ... ok
+test trust::tests::unset_fields_are_omitted_from_toml ... ok
+test util::tests::hex_encoding_is_lowercase_and_padded ... ok
+test util::tests::sha256_hex_matches_known_digest_and_prefix ... ok
+test util::tests::random_hex_has_requested_length_and_varies ... ok
+test theme::tests::app_css_covers_every_manifest_palette_once ... ok
+test server::tests::browse::offline_package_builds_zip_and_requires_trust ... ok
+test archive::tests::seven_z_header_and_data_encryption_by_password ... ok
+test render::tests::large_input_stays_usable ... ok
+test plugin::tests::rustfmt_edition_fallback_and_offline_env_are_used ... ok
+test server::tests::settings::settings_link_reopens_until_replaced_and_lock_clears_session ... ok
+
+test result: ok. 243 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.39s
+
+     Running unittests src/main.rs (target/debug/deps/mirador-99235d2a166754d9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/archive_folder_zip.rs (target/debug/deps/archive_folder_zip-9162b18c8ddee779)
+
+running 4 tests
+test archive_folder_zip_downloads_nested_subtrees_with_single_use_tokens ... ok
+test archive_folder_zip_is_disabled_for_untrusted_and_safe_modes ... ok
+test archive_folder_zip_rejects_virtual_path_escapes_and_cross_folder_tokens ... ok
+test archive_folder_rows_offer_zip_while_real_folders_stay_unchanged ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/archive_special_entries.rs (target/debug/deps/archive_special_entries-1ef626ab3070ab86)
+
+running 13 tests
+test trusted_hardlinks_refuse_targets_outside_the_extraction_root ... ok
+test seven_z_links_and_fifo_are_skipped_and_counted ... ok
+test tar_links_and_devices_are_skipped_and_counted ... ok
+test clean_archive_has_no_skip_notice ... ok
+test trusted_extraction_never_writes_through_materialized_symlinks ... ok
+test traversing_link_entries_still_reject_the_whole_archive ... ok
+test trusted_zip_symlinks_follow_and_overlong_targets_are_skipped ... ok
+test trusted_policy_materializes_links_and_does_not_share_skip_cache ... ok
+test trusted_sevenz_relative_and_directory_symlinks_follow ... ok
+test trusted_tar_follows_symlinks_and_in_archive_hardlinks ... ok
+test zip_symlinks_and_special_entries_are_skipped_and_counted ... ok
+test fixture_links_archives_report_expected_skips ... ok
+test trusted_fixture_links_materialize_and_still_skip_specials ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/directory_empty.rs (target/debug/deps/directory_empty-d1f3b9fdbd550972)
+
+running 5 tests
+test empty_root_has_no_parent_or_home_action ... ok
+test empty_state_ignores_bookkeeping_files ... ok
+test filled_directory_keeps_existing_table_and_row_actions ... ok
+test empty_subdirectory_shows_empty_state_and_parent_actions ... ok
+test filtered_empty_directory_is_distinguished_from_true_empty ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/golden.rs (target/debug/deps/golden-6c67f20e344df4f3)
+
+running 1 test
+test golden_corpus_matches ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/plugin_formats.rs (target/debug/deps/plugin_formats-c61c08820555b905)
+
+running 2 tests
+test prettier_plugin_description_lists_supported_formats ... ok
+test xsd_uses_builtin_xml_prettier_provider ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/render_compat.rs (target/debug/deps/render_compat-5c149e6397a805ef)
+
+running 138 tests
+test angle_autolink_still_works ... ok
+test angle_autolink_keeps_full_width_punctuation ... ok
+test anchor_only_is_encoded ... ok
+test angle_autolink ... ok
+test absolute_and_external_links ... ok
+test angle_and_percent_forms_are_identical ... ok
+test angle_destination_encodes_inner_space ... ok
+test angle_destination_with_scheme ... ok
+test alt_cannot_escape_its_attribute ... ok
+test angle_destination_keeps_inner_paren ... ok
+test adjacent_and_unmatched_delimiters ... ok
+test angle_destination_not_touched_inside_code_span ... ok
+test asterisk_intraword_follows_commonmark ... ok
+test backslash_escape ... ok
+test autolink_attribute_injection_is_blocked ... ok
+test badge_image_inside_link_is_not_wrapped ... ok
+test bare_dashes_are_setext_not_a_table ... ok
+test bare_email_is_linkified_by_comrak ... ok
+test bare_http_with_port_and_trailing_slash ... ok
+test bare_https_becomes_link ... ok
+test badge_image_is_not_wrapped_in_zoom_for_data_uri ... ok
+test bare_space_destination_is_not_a_link ... ok
+test bare_url_not_linkified_inside_code ... ok
+test blockquote_nested ... ok
+test cjk_inside_url_is_kept ... ok
+test cjk_path_is_encoded ... ok
+test code_span_has_no_placeholder_leak ... ok
+test code_span_protects_markdown ... ok
+test code_fence_html_is_escaped ... ok
+test crlf_input_is_handled ... ok
+test collapsed_reference_image ... ok
+test dangerous_protocol_in_reference_and_image_rejected ... ok
+test data_uri_base64_flag_is_case_insensitive_for_registered_types ... ok
+test dangerous_protocols_are_rejected ... ok
+test data_uri_any_image_type_with_semicolon_is_allowed ... ok
+test data_uri_angle_destination ... ok
+test data_uri_image_is_allowed_in_link_position ... ok
+test data_uri_parameters_before_base64_are_allowed ... ok
+test data_uri_non_image_is_rejected ... ok
+test data_uri_inline_image ... ok
+test data_uri_reference_image ... ok
+test data_uri_without_semicolon_is_rejected ... ok
+test data_uri_registered_types ... ok
+test data_uri_payload_quotes_cannot_break_the_attribute ... ok
+test each_image_wrapped_exactly_once ... ok
+test empty_front_matter_is_consumed ... ok
+test entity_stops_the_url_in_comrak ... ok
+test escaped_gt_has_no_marker_leak ... ok
+test emphasis_inside_inline_link_label ... ok
+test dotdot_is_clamped ... ok
+test entities_decode ... ok
+test explicit_link_text_keeps_full_width_punctuation ... ok
+test fenced_code_language_class ... ok
+test fence_content_not_parsed ... ok
+test front_matter_is_consumed ... ok
+test emphasis_and_strikethrough ... ok
+test full_reference_image ... ok
+test headings_get_ids_and_anchor_links ... ok
+test horizontal_rules ... ok
+test image_alt_is_not_linkified ... ok
+test http_autolink_escapes_text ... ok
+test generated_tags_stay_within_the_attribute_whitelist ... ok
+test heading_ids_are_unique_per_document ... ok
+test image_and_relative_path_rewrite ... ok
+test image_alt_is_plain_text ... ok
+test escapes_and_code_spans_do_not_corrupt_tokens ... ok
+test image_not_wrapped_inside_code ... ok
+test full_width_punctuation_ends_autolink ... ok
+test image_title_is_plain_text ... ok
+test image_wrapped_in_every_block_context ... ok
+test inline_image_is_wrapped ... ok
+test link_title_is_plain_text ... ok
+test linkified_in_heading_and_table ... ok
+test label_url_is_not_nested ... ok
+test literal_percent_round_trips ... ok
+test markdown_link_destination_is_not_linkified ... ok
+test nested_angle_image_in_link ... ok
+test deep_nesting_does_not_crash ... ok
+test md_link_rewritten ... ok
+test no_link_without_a_scheme ... ok
+test nested_lists ... ok
+test nul_is_replaced_not_leaked ... ok
+test nul_in_url_never_produces_an_executable_scheme ... ok
+test nested_image_in_link_label_survives ... ok
+test obfuscated_scheme_never_executes ... ok
+test percent20_in_directory_component ... ok
+test parentheses_balance_like_gfm ... ok
+test ordered_list_start ... ok
+test obfuscated_data_scheme_stays_a_relative_path ... ok
+test percent20_is_decoded_and_encoded_once ... ok
+test query_string_escaped_once ... ok
+test raw_html_img_passes_through ... ok
+test query_and_fragment_are_split_before_decoding ... ok
+test query_only_link_keeps_document_path ... ok
+test raw_html_in_link_label_is_passed_through ... ok
+test link_and_image_share_one_rule ... ok
+test reference_definitions_inside_fences_are_ignored ... ok
+test reference_attributes_are_not_reparsed_as_markdown ... ok
+test raw_html_passes_through_outside_code ... ok
+test query_and_fragment_kept_verbatim ... ok
+test reference_image_source_is_not_corrupted ... ok
+test reference_image_angle_definition_at_eof_is_a_comrak_quirk ... ok
+test reference_image_title ... ok
+test reference_image_needs_definition ... ok
+test reference_image_angle_definition_with_trailing_newline ... ok
+test rejected_reference_protocol_is_removed ... ok
+test rejected_protocol_produces_no_wrapper ... ok
+test reference_image_is_wrapped ... ok
+test repeated_reference_definition_first_wins ... ok
+test reference_link ... ok
+test reference_target_encoding_matches_inline ... ok
+test table_after_rule ... ok
+test scheme_case_is_preserved ... ok
+test shortcut_reference_image ... ok
+test setext_headings ... ok
+test safe_schemes_are_preserved ... ok
+test table_alignment_uses_style ... ok
+test task_list_renders_disabled_checkboxes ... ok
+test tight_and_loose_lists ... ok
+test tilde_fence ... ok
+test title_stays_on_the_image ... ok
+test trailing_space_and_title_still_are_links ... ok
+test trailing_quotes_returned_to_sentence ... ok
+test title_quotes_cannot_escape_attributes ... ok
+test trailing_ascii_punctuation_belongs_to_sentence ... ok
+test underscore_rules ... ok
+test unicode_space_ends_autolink ... ok
+test url_after_markdown_link_is_linkified ... ok
+test triple_emphasis ... ok
+test url_with_balanced_parens ... ok
+test vscode_schemes_are_rejected_on_this_server ... ok
+test url_entities_are_not_double_escaped ... ok
+test www_is_linkified_by_comrak ... ok
+test zoom_href_is_byte_identical_to_src_for_data_uri ... ok
+test zoom_href_is_byte_identical_to_src ... ok
+test delimiter_runs_stay_linear ... ok
+test link_bracket_runs_stay_linear ... ok
+test mixed_links_and_bare_urls_stay_linear ... ok
+
+test result: ok. 138 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+   Doc-tests mirador
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+  (3s)
+
+== doc links ==
+(node:6446) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+doc links: ok (1002 checked)
+  (0s)
+
+== css baseline ==
+(node:6449) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+css baseline: ok (12 stylesheets, Chromium 111+)
+  (0s)
+
+== js baseline ==
+(node:6451) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+js baseline: ok (target chrome111, API baseline 111+)
+  (0s)
+
+== code standards ==
+(node:6453) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+code standards: ok（生产文件145个、测试文件44个、生产函数1902个；超限文件0项、超限函数0项，与基线一致）
+  (1s)
+
+== build release binary ==
+  (0s)
+
+== feature suites ==
+(node:6471) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 16 feature module(s) with 4 job(s)
+
+== feature: archives ==
+  [32mok[0m   sample.zip virtual root
+  [32mok[0m   sample.tar.gz virtual root
+  [32mok[0m   sample.tar.bz2 virtual root
+  [32mok[0m   sample.tar.xz virtual root
+  [32mok[0m   sample.7z virtual root
+  [32mok[0m   sample.jar virtual root
+  [32mok[0m   sample.epub virtual root
+  [32mok[0m   sample.cbz virtual root
+  [32mok[0m   archive markdown status
+  [32mok[0m   archive markdown rendered
+  [32mok[0m   archive image inline
+  [32mok[0m   archive trusted html raw
+  [32mok[0m   archive trusted xhtml status
+  [32mok[0m   archive trusted xhtml mime
+  [32mok[0m   archive trusted xhtml has no CSP
+  [32mok[0m   archive trusted xhtml raw content
+  [32mok[0m   archive trusted xhtml is not source shell
+  [32mok[0m   archive xhtml raw=1 status
+  [32mok[0m   archive xhtml raw=1 source page
+  [32mok[0m   archive xhtml source preview points to archive path
+  [32mok[0m   archive dir xhtml source entry
+  [32mok[0m   xhtml archive virtual root
+  [32mok[0m   xhtml archive lists xhtml
+  [32mok[0m   xhtml archive xhtml source entry
+  [32mok[0m   xhtml archive xht source entry
+  [32mok[0m   xhtml archive mf has no source entry
+  [32mok[0m   archive trusted page.xhtml raw status
+  [32mok[0m   archive trusted page.xhtml xhtml mime
+  [32mok[0m   archive trusted page.xhtml has no CSP
+  [32mok[0m   archive trusted page.xhtml raw content
+  [32mok[0m   archive trusted page.xhtml is not source shell
+  [32mok[0m   archive page.xhtml raw=1 source page
+  [32mok[0m   archive page.xhtml source preview points to archive path
+  [32mok[0m   archive trusted page.xht raw status
+  [32mok[0m   archive trusted page.xht xhtml mime
+  [32mok[0m   archive trusted page.xht has no CSP
+  [32mok[0m   archive trusted page.xht raw content
+  [32mok[0m   archive trusted page.xht is not source shell
+  [32mok[0m   archive page.xht raw=1 source page
+  [32mok[0m   archive page.xht source preview points to archive path
+  [32mok[0m   archive mf stays source page
+  [32mok[0m   archive mf source content
+  [32mok[0m   archive mf has no preview action
+  [32mok[0m   archive download status
+  [32mok[0m   archive download attachment
+  [32mok[0m   encrypted archive prompts with the page shell
+  [32mok[0m   encrypted prompt renders dialog
+  [32mok[0m   encrypted prompt mounts archive island
+  [32mok[0m   encrypted prompt posts only to the internal unlock endpoint
+  [32mok[0m   encrypted prompt names the archive layer
+  [32mok[0m   encrypted prompt lists no entries
+  [32mok[0m   encrypted prompt leaks no content
+  [32mok[0m   encrypted prompt contains no password
+  [32mok[0m   encrypted prompt is no-store
+  [32mok[0m   encrypted prompt uses a password field
+  [32mok[0m   encrypted prompt keeps password out of autofill
+  [32mok[0m   wrong zip password is rejected
+  [32mok[0m   wrong zip password uses the error envelope
+  [32mok[0m   wrong zip password is explicit
+  [32mok[0m   wrong password sets no session cookie
+  [32mok[0m   wrong password response leaks no entry name
+  [32mok[0m   wrong password response leaks no content
+  [32mok[0m   zipcrypto password accepted
+  [32mok[0m   zipcrypto unlock returns ready
+  [32mok[0m   zipcrypto unlock redirect stays on target
+  [32mok[0m   unlock cookie is httponly
+  [32mok[0m   unlock cookie is same-site lax
+  [32mok[0m   unlock cookie carries no password
+  [32mok[0m   unlock response carries no password
+  [32mok[0m   unlocked landing has no prompt
+  [32mok[0m   zipcrypto unlocked listing shows entry
+  [32mok[0m   zipcrypto entry readable via internal navigation
+  [32mok[0m   zipcrypto entry content
+  [32mok[0m   direct re-entry asks for the password again
+  [32mok[0m   direct re-entry hides entries
+  [32mok[0m   direct re-entry clears the saved unlock cookie
+  [32mok[0m   revoked session prompt hides stale entry
+  [32mok[0m   revoked session does not leak entry content
+  [32mok[0m   aes zip password accepted
+  [32mok[0m   aes zip lists markdown entry
+  [32mok[0m   aes zip lists nested docs directory
+  [32mok[0m   aes zip markdown status
+  [32mok[0m   aes zip markdown rendered
+  [32mok[0m   aes zip markdown rewrites image
+  [32mok[0m   aes zip image via session status
+  [32mok[0m   aes zip image via session type
+  [32mok[0m   encrypted image without session is a prompt, not the image
+  [32mok[0m   trusted html inside an encrypted archive renders raw
+  [32mok[0m   trusted html inside an encrypted archive content
+  [32mok[0m   encrypted archive folder zip works with the session
+  [32mok[0m   encrypted archive folder zip contains docs entry
+  [32mok[0m   encrypted container still downloads without password
+  [32mok[0m   encrypted container download stays an attachment
+  [32mok[0m   encrypted container download returns still-encrypted bytes
+  [32mok[0m   refresh asks for the password again
+  [32mok[0m   refresh does not leak entries
+  [32mok[0m   refresh clears the saved unlock cookie
+  [32mok[0m   wrong 7z password rejected
+  [32mok[0m   wrong 7z password explicit
+  [32mok[0m   7z password accepted
+  [32mok[0m   7z lists markdown entry
+  [32mok[0m   7z markdown rendered
+  [32mok[0m   data-only encrypted 7z still prompts
+  [32mok[0m   data-only encrypted 7z leaks entries before unlock
+  [32mok[0m   wrong data-only 7z password rejected
+  [32mok[0m   data-only 7z password accepted
+  [32mok[0m   data-only 7z lists entries
+  [32mok[0m   partially encrypted zip prompts
+  [32mok[0m   partially encrypted zip hides plain entry before unlock
+  [32mok[0m   plain entry of a partial archive also prompts
+  [32mok[0m   plain entry of a partial archive is not leaked
+  [32mok[0m   partial zip wrong password rejected
+  [32mok[0m   partial zip wrong password leaks plain entry
+  [32mok[0m   partial zip password accepted
+  [32mok[0m   partial zip lists its plain entry
+  [32mok[0m   partial zip lists its encrypted entry
+  [32mok[0m   partial zip encrypted entry readable after unlock
+  [32mok[0m   plain outer with encrypted inner lists without a prompt
+  [32mok[0m   plain outer lists its inner archive
+  [32mok[0m   plain outer does not prompt at its root
+  [32mok[0m   encrypted inner of a plain outer prompts
+  [32mok[0m   encrypted inner of a plain outer cancels to the outer root
+  [32mok[0m   encrypted inner of a plain outer leaks no entries
+  [32mok[0m   encrypted inner of a plain outer accepts its password
+  [32mok[0m   encrypted inner of a plain outer lists entries after unlock
+  [32mok[0m   outer encrypted zip password accepted
+  [32mok[0m   outer encrypted listing shows inner zip
+  [32mok[0m   outer encrypted listing shows inner 7z
+  [32mok[0m   nested encrypted zip prompts separately
+  [32mok[0m   nested prompt names the inner layer
+  [32mok[0m   nested prompt cancel returns to the outer layer
+  [32mok[0m   nested prompt leaks inner entries
+  [32mok[0m   nested wrong inner password rejected
+  [32mok[0m   nested wrong inner password reports its layer
+  [32mok[0m   nested wrong inner password leaks nothing
+  [32mok[0m   nested inner password accepted
+  [32mok[0m   nested inner landing lists entries
+  [32mok[0m   nested inner markdown rendered
+  [32mok[0m   nested inner markdown rewrites image
+  [32mok[0m   third encrypted layer prompts separately
+  [32mok[0m   third encrypted layer prompt leaks entries
+  [32mok[0m   inner 7z rejects another layer password
+  [32mok[0m   inner 7z password accepted
+  [32mok[0m   inner 7z landing lists entries
+  [32mok[0m   nested refresh asks the outermost layer again
+  [32mok[0m   nested refresh leaks inner entries
+  [32mok[0m   nested refresh clears the session
+  [32mok[0m   multi-disk zip is rejected as an archive error
+  [32mok[0m   multi-disk error names the limitation
+  [32mok[0m   multi-disk error tells the reader what to do
+  [32mok[0m   multi-disk error hides raw decoder text
+  [32mok[0m   multi-disk error is not reported as wrong password
+  [32mok[0m   multi-disk error shows no password prompt
+  [32mok[0m   multi-disk unlock reports a format error
+  [32mok[0m   multi-disk unlock uses the error envelope
+  [32mok[0m   multi-disk unlock message names the limitation
+  [32mok[0m   corrupt encrypted zip is rejected
+  [32mok[0m   corrupt encrypted zip reports a classified corrupt error
+  [32mok[0m   corrupt encrypted zip hides raw decoder text
+  [32mok[0m   corrupt encrypted zip is not reported as wrong password
+  [32mok[0m   corrupt encrypted zip leaks no content
+  [32mok[0m   unlock endpoint rejects traversal targets
+  [32mok[0m   unlock endpoint rejects non-archive targets
+  [32mok[0m   unlock path without marker is an ordinary missing file
+  [32mok[0m   unlock endpoint requires the internal marker
+  [32mok[0m   unlock endpoint only accepts POST
+  [32mok[0m   high-dict xz rejected
+  [32mok[0m   high-dict xz hides raw memory error
+  [32mok[0m   nested zip redirects into virtual root
+  [32mok[0m   nested zip redirect location
+  [32mok[0m   nested zip virtual root
+  [32mok[0m   nested zip lists inner entries
+  [32mok[0m   nested zip root breadcrumb keeps outer archive
+  [32mok[0m   nested zip entry readable
+  [32mok[0m   nested zip entry rendered as text source
+  [32mok[0m   rich nested outer root
+  [32mok[0m   outer root below depth limit shows no limit notice
+  [32mok[0m   outer markdown link into nested archive
+  [32mok[0m   nested layer virtual root
+  [32mok[0m   nested layer lists markdown
+  [32mok[0m   nested layer lists directory
+  [32mok[0m   nested layer breadcrumb links outer archive
+  [32mok[0m   nested layer breadcrumb current
+  [32mok[0m   nested layer downloads inner archive
+  [32mok[0m   nested layer leaves loading overlay to shared module
+  [32mok[0m   nested layer shows depth limit notice
+  [32mok[0m   nested layer notice names configured depth
+  [32mok[0m   nested markdown status
+  [32mok[0m   nested markdown rendered
+  [32mok[0m   nested markdown content
+  [32mok[0m   nested markdown rewrites relative image
+  [32mok[0m   nested markdown rewrites relative link
+  [32mok[0m   nested markdown breadcrumb outer root
+  [32mok[0m   nested markdown breadcrumb inner root
+  [32mok[0m   nested media image status
+  [32mok[0m   nested media image type
+  [32mok[0m   nested trusted html status
+  [32mok[0m   nested trusted html raw content
+  [32mok[0m   nested directory status
+  [32mok[0m   nested directory breadcrumb outer archive
+  [32mok[0m   nested directory folder zip link
+  [32mok[0m   nested directory media hook
+  [32mok[0m   nested directory markdown status
+  [32mok[0m   nested directory markdown rewrites relative link
+  [32mok[0m   nested directory markdown breadcrumb keeps docs
+  [32mok[0m   zip outer with tar inner root
+  [32mok[0m   zip outer with tar inner lists entries
+  [32mok[0m   zip outer with tar inner breadcrumb
+  [32mok[0m   tar inner markdown status
+  [32mok[0m   tar inner markdown rendered
+  [32mok[0m   tar inner markdown rewrites image
+  [32mok[0m   tar inner subdirectory entry status
+  [32mok[0m   tar inner subdirectory entry content
+  [32mok[0m   tar outer with zip inner entry status
+  [32mok[0m   tar outer with zip inner entry content
+  [32mok[0m   depth-limited nested archive is an ordinary file
+  [32mok[0m   depth-limited archive keeps zip content type
+  [32mok[0m   depth-limited archive bytes inline
+  [32mok[0m   depth-limited archive has no attachment disposition
+  [32mok[0m   depth limit rejects trailing slash
+  [32mok[0m   depth limit rejects deeper entry
+  [32mok[0m   depth-limited archive still downloads
+  [32mok[0m   depth-limited archive download attachment
+  [32mok[0m   nested folder zip status
+  [32mok[0m   nested folder zip filename
+  [32mok[0m   nested folder zip contains docs/a.md
+  [32mok[0m   nested folder zip contains docs/pic.png
+  [32mok[0m   nested folder zip contains docs/sub/b.md
+  [32mok[0m   nested folder zip prepare status
+  [32mok[0m   nested folder zip prepare name
+  [32mok[0m   nested folder zip token bound to virtual folder
+  [32mok[0m   nested folder zip token download status
+  [32mok[0m   nested folder zip token magic
+  [32mok[0m   nested path safety rejects /nested.zip/inner.zip/../outer.md
+  [32mok[0m   nested path safety rejects /nested.zip/inner.zip/docs/../../note.md
+  [32mok[0m   nested path safety rejects /nested.zip/inner.zip/%2e%2e/outer.md
+  [32mok[0m   nested path safety rejects /nested.zip/../sample.zip/
+  [32mok[0m   nested layer keeps single-entry budget
+  [32mok[0m   nested budget error explains limit
+  [32mok[0m   nested budget error keeps the concrete size
+  [32mok[0m   413 error page offers 返回上一页
+  [32mok[0m   413 error page keeps the 返回首页 entry
+  [32mok[0m   nested traversal archive rejected
+  [32mok[0m   nested traversal error explains escape
+  [32mok[0m   trusted nested links archive still previews
+  [32mok[0m   trusted nested links notice aggregates followed symlinks
+  [32mok[0m   trusted nested links skip notice counts only special
+  [32mok[0m   trusted nested outer symlink followed
+  [32mok[0m   trusted nested outer symlink reads host target
+  [32mok[0m   trusted nested inner symlink followed
+  [32mok[0m   trusted nested inner symlink reads host target
+  [32mok[0m   trusted nested links archive keeps normal entry
+  [32mok[0m   trusted nested links still skips FIFO
+  [32mok[0m   trusted tar links archive previews
+  [32mok[0m   trusted tar follows symlink and hardlink notice
+  [32mok[0m   trusted tar notice explains host-path cost
+  [32mok[0m   trusted tar skip notice counts devices only
+  [32mok[0m   trusted tar lists symlink row
+  [32mok[0m   trusted tar lists hardlink row
+  [32mok[0m   trusted tar absolute symlink followed
+  [32mok[0m   trusted tar absolute symlink reads host target
+  [32mok[0m   trusted tar hardlink readable
+  [32mok[0m   trusted tar hardlink shares target content
+  [32mok[0m   trusted tar still skips pipe
+  [32mok[0m   trusted tar still skips dev-null
+  [32mok[0m   trusted tar still skips block-dev
+  [32mok[0m   trusted zip counts followed symlink
+  [32mok[0m   trusted zip skip notice counts devices only
+  [32mok[0m   trusted zip symlink followed
+  [32mok[0m   trusted zip symlink reads host target
+  [32mok[0m   trusted 7z counts followed symlink
+  [32mok[0m   trusted 7z skip notice counts FIFO only
+  [32mok[0m   trusted 7z symlink followed
+  [32mok[0m   trusted 7z symlink reads host target
+  [32mok[0m   trusted-links tar previews
+  [32mok[0m   trusted-links tar followed counts
+  [32mok[0m   trusted-links tar skipped counts
+  [32mok[0m   trusted-links tar lists alias symlink
+  [32mok[0m   trusted-links tar lists hardlink
+  [32mok[0m   trusted-links tar docs list directory symlink
+  [32mok[0m   trusted tar relative symlink status
+  [32mok[0m   trusted tar relative symlink renders markdown
+  [32mok[0m   trusted tar relative symlink content
+  [32mok[0m   trusted tar sibling-relative symlink status
+  [32mok[0m   trusted tar sibling-relative symlink content
+  [32mok[0m   trusted tar directory symlink lists target
+  [32mok[0m   trusted tar directory symlink lists x.md
+  [32mok[0m   trusted tar directory symlink entry readable
+  [32mok[0m   trusted tar directory symlink entry content
+  [32mok[0m   trusted tar in-archive hardlink status
+  [32mok[0m   trusted tar in-archive hardlink content
+  [32mok[0m   trusted tar host symlink status
+  [32mok[0m   trusted tar host symlink reads host target
+  [32mok[0m   trusted tar missing-hard not materialized
+  [32mok[0m   trusted tar pipe not materialized
+  [32mok[0m   trusted tar dev-null not materialized
+  [32mok[0m   trusted tar block-dev not materialized
+  [32mok[0m   trusted-links zip previews
+  [32mok[0m   trusted-links zip followed counts
+  [32mok[0m   trusted-links zip skipped counts
+  [32mok[0m   trusted zip relative symlink status
+  [32mok[0m   trusted zip relative symlink content
+  [32mok[0m   trusted zip directory symlink lists target
+  [32mok[0m   trusted zip directory symlink lists x.md
+  [32mok[0m   trusted zip host symlink status
+  [32mok[0m   trusted zip host symlink reads host target
+  [32mok[0m   trusted zip pipe not materialized
+  [32mok[0m   trusted zip dev-null not materialized
+  [32mok[0m   trusted zip block-dev not materialized
+  [32mok[0m   trusted zip socket not materialized
+  [32mok[0m   trusted-links 7z previews
+  [32mok[0m   trusted-links 7z followed counts
+  [32mok[0m   trusted-links 7z skipped counts
+  [32mok[0m   trusted 7z relative symlink status
+  [32mok[0m   trusted 7z relative symlink content
+  [32mok[0m   trusted 7z directory symlink lists target
+  [32mok[0m   trusted 7z directory symlink lists x.md
+  [32mok[0m   trusted 7z host symlink status
+  [32mok[0m   trusted 7z host symlink reads host target
+  [32mok[0m   trusted 7z FIFO not materialized
+  [32mok[0m   clean archive has no skipped-entry notice
+  [32mok[0m   clean archive renders no notice marker
+  [32mok[0m   archive folder root status
+  [32mok[0m   archive folder row has zip href
+  [32mok[0m   archive folder row keeps data-zip
+  [32mok[0m   archive folder row has zip label
+  [32mok[0m   archive folder page leaves the loading overlay to the shared module
+  [32mok[0m   archive empty folder renders the shared empty state
+  [32mok[0m   archive empty folder uses the direction A layout
+  [32mok[0m   archive empty folder is a deep empty state
+  [32mok[0m   archive empty folder keeps the dedicated icon
+  [32mok[0m   archive empty folder uses formal copy
+  [32mok[0m   archive empty folder primary action returns to the virtual parent
+  [32mok[0m   archive empty folder offers a home action from deep directories
+  [32mok[0m   archive empty folder does not expose internal filter rules
+  [32mok[0m   archive empty folder is not called root
+  [32mok[0m   archive nested folder row has zip href
+  [32mok[0m   archive folder zip status
+  [32mok[0m   archive folder zip content type
+  [32mok[0m   archive folder zip filename
+  [32mok[0m   archive folder zip magic
+  [32mok[0m   archive folder zip contains docs/a.md
+  [32mok[0m   archive folder zip contains docs/pic.png
+  [32mok[0m   archive folder zip contains docs/sub/b.md
+  [32mok[0m   archive nested folder zip status
+  [32mok[0m   archive nested folder zip filename
+  [32mok[0m   archive nested folder zip contains sub/b.md
+  [32mok[0m   archive folder zip prepare status
+  [32mok[0m   archive folder zip prepare name
+  [32mok[0m   archive folder zip token bound to virtual folder
+  [32mok[0m   archive folder zip token download status
+  [32mok[0m   archive folder zip token download magic
+  [32mok[0m   archive folder zip token single use
+  [32mok[0m   browser trusted archive exposes followed link rows
+  [32mok[0m   browser trusted archive shows the outside-package link notice
+  [32mok[0m   archive notices merge into one top-right marker
+  [32mok[0m   archive notice bubble lists both notice kinds
+  [32mok[0m   archive notice marker count matches the merged items
+  [32mok[0m   archive notice bubble starts closed
+  [32mok[0m   archive notice marker does not push the directory header
+  [32mok[0m   archive notice bubble opens on hover
+  [32mok[0m   archive notice bubble closes after hover leaves
+  [32mok[0m   archive notice bubble opens on keyboard focus
+  [32mok[0m   archive notice bubble opens on touch-style click
+  [32mok[0m   browser trusted archive exposes directory symlink row
+  [32mok[0m   browser trusted relative symlink renders markdown
+  [32mok[0m   browser trusted directory symlink lists target entries
+  [32mok[0m   archive page shows breadcrumb
+  [32mok[0m   nested browser breadcrumb chain
+  [32mok[0m   nested browser current crumb
+  [32mok[0m   nested browser renders note
+  [32mok[0m   nested browser resolves relative image
+  [32mok[0m   nested browser keeps document islands
+  [32mok[0m   nested browser folder row exposes zip wiring
+  [32mok[0m   archive dir topbar search link omits virtual dir
+  [32mok[0m   archive dir topbar search form has no virtual dir input
+  [32mok[0m   archive doc topbar search form has no virtual dir input
+  [32mok[0m   stale archive search dir redirects to canonical search
+  [32mok[0m   stale archive search dir location drops dir
+  [32mok[0m   archive search fallback form has no dir input
+  [32mok[0m   archive search fallback returns real global result
+  [32mok[0m   archive topbar search link has no dir
+  [32mok[0m   archive topbar search popover opens without dir
+  [32mok[0m   archive topbar search lands on canonical global search URL
+  [32mok[0m   archive topbar search results match global form scope
+  [32mok[0m   archive folder row exposes zip island wiring
+  [32mok[0m   archive folder zip shows unified loading card while preparing
+  [32mok[0m   archive folder zip click requests prepare for virtual folder
+  [32mok[0m   archive folder zip click appends one-time token
+  [32mok[0m   archive folder zip loading card removed after prepare
+  [32mok[0m   archive folder zip cancel is reachable from the loading card
+  [32mok[0m   archive folder zip cancel aborts prepare and removes overlay
+  [32mok[0m   archive folder zip Escape probe shows the cancelable overlay
+  [32mok[0m   archive folder zip Escape cancels prepare and removes overlay
+  [32mok[0m   archive folder zip failure keeps the unified card in error tone
+  [32mok[0m   archive folder zip error stays until dismissed
+  [32mok[0m   archive folder zip error closes from its button
+  [32mok[0m   archive folder zip second failure shows the error card
+  [32mok[0m   archive folder zip error dismisses with Escape through the layer stack
+  [32mok[0m   archive empty folder renders the redesigned empty state in Chrome
+  [32mok[0m   archive empty folder parent action returns to the virtual parent
+  [32mok[0m   archive entry lands on the virtual root
+  [32mok[0m   archive entry shows the unified 正在解压 loading card with the extract scene
+  [32mok[0m   archive entry loading card appears after the anti-flash delay
+  [32mok[0m   archive entry page has no leftover loading card
+  [32mok[0m   nested archive directory navigation lands
+  [32mok[0m   nested archive directory entry shows the 正在解压 loading card
+  [32mok[0m   leaving the archive lands on the real root
+  [32mok[0m   leaving an archive uses the generic 正在加载 fallback, not the extract scene
+  [32mok[0m   browser encrypted prompt is a modal dialog
+  [32mok[0m   browser encrypted prompt mounts archive island
+  [32mok[0m   browser encrypted prompt focuses the password field
+  [32mok[0m   browser encrypted prompt leaks no content
+  [32mok[0m   browser empty password shows an inline dialog error
+  [32mok[0m   browser empty password keeps the prompt open
+  [32mok[0m   browser wrong password shows an inline error
+  [32mok[0m   browser wrong password keeps the dialog open and hides content
+  [32mok[0m   browser password never appears in the URL
+  [32mok[0m   browser right password opens the listing
+  [32mok[0m   browser listing removes the prompt and keeps the URL clean
+  [32mok[0m   browser in-archive markdown link opens without a second prompt
+  [32mok[0m   browser in-archive markdown renders with its image subresource
+  [32mok[0m   browser reload asks for the password again
+  [32mok[0m   browser reload before unlocking hides archived content
+  [32mok[0m   browser reload prompt still names the encrypted layer
+  [32mok[0m   browser nested outer prompt appears
+  [32mok[0m   browser nested outer password opens the outer listing
+  [32mok[0m   browser inner archive prompts with its own layer name
+  [32mok[0m   browser inner prompt hides inner entries
+  [32mok[0m   browser wrong inner password error stays in the dialog
+  [32mok[0m   browser inner password opens the inner listing
+  [32mok[0m   browser nested inner markdown renders and loads its image
+  [32mok[0m   browser direct entry into nested 7z asks the outermost password again
+  [32mok[0m   browser 7z password opens the listing
+  [32mok[0m   browser 7z markdown renders
+  [32mok[0m   browser data-only encrypted 7z prompts
+  [32mok[0m   browser data-only 7z password opens the listing
+  [32mok[0m   browser partial archive prompt hides plain entries
+  [32mok[0m   browser partial archive lists both entry kinds
+  [32mok[0m   browser prompt cancel link returns to the real parent
+  [32mok[0m   browser cancel leaves the encrypted archive
+  [32mok[0m   untrusted archive root still previews
+  [32mok[0m   untrusted archive has no folder zip link
+  [32mok[0m   untrusted archive has no data-zip
+  [32mok[0m   untrusted archive has no loading overlay markup
+  [32mok[0m   untrusted archive folder zip forbidden
+  [32mok[0m   403 error page offers 返回上一页
+  [32mok[0m   403 error page keeps the 返回首页 entry
+  [32mok[0m   untrusted archive folder zip prepare forbidden
+  [32mok[0m   untrusted nested markdown status
+  [32mok[0m   untrusted nested markdown uses trust interstitial
+  [32mok[0m   untrusted nested html redirects to second origin
+  [32mok[0m   nested html second-origin location keeps nested path
+  [32mok[0m   nested html second origin raw status
+  [32mok[0m   nested html second origin raw content
+  [32mok[0m   untrusted archive page.xhtml redirects to second origin
+  [32mok[0m   untrusted archive page.xhtml second-origin location keeps archive path
+  [32mok[0m   untrusted archive page.xhtml second origin raw status
+  [32mok[0m   untrusted archive page.xhtml second origin xhtml mime
+  [32mok[0m   untrusted archive page.xhtml second origin has no CSP
+  [32mok[0m   untrusted archive page.xhtml second origin raw content
+  [32mok[0m   untrusted archive page.xht redirects to second origin
+  [32mok[0m   untrusted archive page.xht second-origin location keeps archive path
+  [32mok[0m   untrusted archive page.xht second origin raw status
+  [32mok[0m   untrusted archive page.xht second origin xhtml mime
+  [32mok[0m   untrusted archive page.xht second origin has no CSP
+  [32mok[0m   untrusted archive page.xht second origin raw content
+  [32mok[0m   untrusted nested folder zip forbidden
+  [32mok[0m   untrusted links.tar.gz with links/devices still previews
+  [32mok[0m   untrusted links.tar.gz shows skipped-entry notice
+  [32mok[0m   untrusted links.tar.gz notice uses archive-notice
+  [32mok[0m   untrusted links.tar.gz has no trust link notice
+  [32mok[0m   untrusted links.tar.gz keeps normal directory row
+  [32mok[0m   untrusted links.tar.gz normal entry readable
+  [32mok[0m   untrusted links.tar.gz normal entry uses trust interstitial
+  [32mok[0m   untrusted links.tar.gz normal text entry readable
+  [32mok[0m   untrusted links.tar.gz link-sym not extracted
+  [32mok[0m   untrusted links.tar.gz link-hard not extracted
+  [32mok[0m   untrusted links.tar.gz pipe not extracted
+  [32mok[0m   untrusted links.tar.gz dev-null not extracted
+  [32mok[0m   untrusted links.tar.gz block-dev not extracted
+  [32mok[0m   untrusted links.zip with links/devices still previews
+  [32mok[0m   untrusted links.zip shows skipped-entry notice
+  [32mok[0m   untrusted links.zip notice uses archive-notice
+  [32mok[0m   untrusted links.zip has no trust link notice
+  [32mok[0m   untrusted links.zip keeps normal directory row
+  [32mok[0m   untrusted links.zip normal entry readable
+  [32mok[0m   untrusted links.zip normal entry uses trust interstitial
+  [32mok[0m   untrusted links.zip normal text entry readable
+  [32mok[0m   untrusted links.zip link-sym not extracted
+  [32mok[0m   untrusted links.zip pipe not extracted
+  [32mok[0m   untrusted links.zip dev-null not extracted
+  [32mok[0m   untrusted links.zip block-dev not extracted
+  [32mok[0m   untrusted links.7z with links/devices still previews
+  [32mok[0m   untrusted links.7z shows skipped-entry notice
+  [32mok[0m   untrusted links.7z notice uses archive-notice
+  [32mok[0m   untrusted links.7z has no trust link notice
+  [32mok[0m   untrusted links.7z keeps normal directory row
+  [32mok[0m   untrusted links.7z normal entry readable
+  [32mok[0m   untrusted links.7z normal entry uses trust interstitial
+  [32mok[0m   untrusted links.7z normal text entry readable
+  [32mok[0m   untrusted links.7z leak not extracted
+  [32mok[0m   untrusted links.7z pipe not extracted
+  [32mok[0m   untrusted archive nested directory repeats skipped-entry notice
+  [32mok[0m   untrusted nested links archive still previews
+  [32mok[0m   untrusted nested links notice aggregates layers
+  [32mok[0m   untrusted nested skipped entry not extracted /nested-links.zip/outer-link
+  [32mok[0m   untrusted nested skipped entry not extracted /nested-links.zip/inner-links.zip/leak
+  [32mok[0m   untrusted nested skipped entry not extracted /nested-links.zip/inner-links.zip/pipe
+  [32mok[0m   untrusted trusted-links tar previews
+  [32mok[0m   untrusted trusted-links tar keeps all links skipped
+  [32mok[0m   untrusted trusted-links tar has no trust link notice
+  [32mok[0m   untrusted trusted-links tar alias.md not extracted
+  [32mok[0m   untrusted trusted-links tar docs/rel.md not extracted
+  [32mok[0m   untrusted trusted-links tar docs/sub-link not extracted
+  [32mok[0m   untrusted trusted-links tar hard-copy.md not extracted
+  [32mok[0m   untrusted trusted-links tar host-link not extracted
+  [32mok[0m   untrusted trusted-links zip keeps all links skipped
+  [32mok[0m   untrusted trusted-links zip alias.md not extracted
+  [32mok[0m   untrusted trusted-links zip docs/sub-link not extracted
+  [32mok[0m   untrusted trusted-links zip host-link not extracted
+  [32mok[0m   untrusted trusted-links zip socket not extracted
+  [32mok[0m   untrusted trusted-links 7z keeps all links skipped
+  [32mok[0m   untrusted trusted-links 7z alias.md not extracted
+  [32mok[0m   untrusted trusted-links 7z docs/sub-link not extracted
+  [32mok[0m   untrusted trusted-links 7z host-link not extracted
+  [32mok[0m   untrusted trusted-links 7z pipe not extracted
+  [32mok[0m   untrusted encrypted archive unlock status
+  [32mok[0m   untrusted encrypted html redirects to second origin
+  [32mok[0m   untrusted encrypted html location keeps archive path
+  [32mok[0m   untrusted encrypted html second origin status
+  [32mok[0m   untrusted encrypted html second origin content
+  [32mok[0m   untrusted encrypted html source preview goes through the main origin
+  [32mok[0m   untrusted encrypted html source preview leaks no second-origin link
+  [32mok[0m   untrusted encrypted html second origin requires a fresh entry pass
+  [32mok[0m   untrusted encrypted html second origin 403 leaks no content
+  [32mok[0m   safe archive stays hidden
+  [32mok[0m   safe archive folder zip stays hidden
+  [32mok[0m   safe nested archive hidden /nested.zip/
+  [32mok[0m   safe nested archive hidden /nested.zip/inner.zip
+  [32mok[0m   safe nested archive hidden /nested.zip/inner.zip/note.md
+  [32mok[0m   safe nested archive hidden /trusted-links.tar.gz/
+  [32mok[0m   safe nested archive hidden /trusted-links.zip/alias.md
+  [32mok[0m   safe nested archive hidden /trusted-links.7z/
+  [32mok[0m   safe encrypted archive stays hidden
+  [32mok[0m   safe unlock endpoint stays hidden
+  [32mok[0m   settings page exposes archive max depth field
+  [32mok[0m   settings page default archive max depth
+  [32mok[0m   settings rejects out-of-range archive depth
+  [32mok[0m   settings archive depth range error
+  [32mok[0m   settings saves archive depth
+  [32mok[0m   settings page reflects saved archive depth
+  [32mok[0m   archive max depth CLI rejects out of range
+  [32mok[0m   archive-max-depth 1 treats nested archive as ordinary file
+  [32mok[0m   archive-max-depth 1 nested content type
+  [32mok[0m   archive-max-depth 1 blocks nested directory
+  [32mok[0m   archive-max-depth 1 blocks nested entry
+  [32mok[0m   archive-max-depth 1 explains limit on outer root
+  [32mok[0m   archive-max-depth 3 enters third layer
+  [32mok[0m   archive-max-depth 3 lists deep entries
+  [32mok[0m   archive-max-depth 3 explains boundary
+  [32mok[0m   archive-max-depth 3 renders deep markdown
+  [32mok[0m   archive-max-depth 3 deep content
+  [32mok[0m   archive-max-depth 3 parent link rewritten
+  [32mok[0m   archive-max-depth 3 boundary is ordinary file
+  [32mok[0m   archive-max-depth 3 boundary content type
+  [32mok[0m   archive-max-depth 3 blocks fourth layer
+  [32mok[0m   archive-max-depth 5 reaches fifth layer
+  [32mok[0m   archive-max-depth 5 renders deepest markdown
+  [32mok[0m   archive-max-depth 5 boundary beyond is ordinary file
+  [32mok[0m   archive-max-depth 5 boundary content type
+  [32mok[0m   archive-max-depth 5 blocks sixth layer
+  [32mok[0m   long archive directory scrolls before the archive row is clicked
+  [32mok[0m   clicking the archive row opens the archive virtual root
+  [32mok[0m   the archive virtual root does not consume the real directory record
+  [32mok[0m   browser back returns from the archive to the real directory
+  [32mok[0m   browser back restores the real directory scroll offset and highlights the archive row
+  [32mok[0m   the archive row highlight is temporary
+  [32mok[0m   entering an archive inner directory lands on the virtual path
+  [32mok[0m   real and virtual directories keep separate source records
+  [32mok[0m   breadcrumb from inside an archive returns to the real directory
+  [32mok[0m   breadcrumb return restores the real directory scroll offset and highlights the archive row
+  [32mok[0m   nested archive row opens the inner virtual root
+  [32mok[0m   browser back returns from the nested archive to its outer virtual directory
+  [32mok[0m   nested archive return highlights the inner archive row
+  [32mok[0m   archive inner markdown opens
+  [32mok[0m   browser back from an archive file returns to its virtual directory
+  [32mok[0m   browser back from an archive file highlights its row
+  [32mok[0m   archive file breadcrumb returns to the parent virtual directory
+  [32mok[0m   archive file breadcrumb highlights the source row
+  [32mok[0m   an archive inner folder opens its virtual subdirectory
+  [32mok[0m   browser back returns to the parent virtual directory
+  [32mok[0m   browser back to the parent virtual directory highlights the folder row
+  [32mok[0m   breadcrumb returns to the parent archive virtual root
+  [32mok[0m   breadcrumb back to the archive virtual root highlights the folder row
+  [32mok[0m   real docs directory file opens
+  [32mok[0m   a real directory record never applies to the same-named virtual directory
+  [32mok[0m   browser back returns to the virtual docs directory
+  [32mok[0m   only the virtual directory row is highlighted, not the real directory target
+  [32mok[0m   the preserved real directory record applies only when returning to the real directory
+  [32mok[0m   deep archive file opens from the virtual directory
+  [32mok[0m   first browser back locates the archive file row
+  [32mok[0m   second browser back returns to the archive virtual root
+  [32mok[0m   second browser back highlights the archive folder row
+  [32mok[0m   third browser back returns to the real directory
+  [32mok[0m   multi-level browser back restores the real directory scroll and archive row
+  [32mok[0m   no-JS directory keeps real archive links
+  [32mok[0m   no-JS archive entry still navigates to the virtual root
+  [32mok[0m   no-JS breadcrumb still returns to the real directory
+  [32mok[0m   verbose access log never contains the password
+  [32mok[0m   verbose access log records the unlock route without a body
+
+[archives] PASS=611 FAIL=0
+(node:6472) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [archives] 139.5s
+
+== feature: baseline ==
+  [32mok[0m   baseline fixture exists
+  [32mok[0m   baseline probe exits 0
+  [32mok[0m   baseline probe passes 111 profile
+
+[baseline] PASS=3 FAIL=0
+(node:6473) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [baseline] 1.0s
+
+== feature: directory ==
+  [32mok[0m   directory header present
+  [32mok[0m   sort controls present
+  [32mok[0m   folders and files listed
+  [32mok[0m   file type icons rendered
+  [32mok[0m   media row marked
+  [32mok[0m   no implicit index
+  [32mok[0m   no group headings
+  [32mok[0m   directory missing slash redirects
+  [32mok[0m   file trailing slash is 404
+  [32mok[0m   download disposition
+  [32mok[0m   download filename
+  [32mok[0m   folder zip entry available
+  [32mok[0m   pdf inline mime
+  [32mok[0m   image inline 200
+  [32mok[0m   hash filename reachable
+  [32mok[0m   directory header sticky
+  [32mok[0m   directory header opaque background
+  [32mok[0m   directory header flush at rest
+  [32mok[0m   directory header stays at card top after scroll
+  [32mok[0m   scrollbar stays inside island right edge
+  [32mok[0m   back-to-top clears scrollbar gap
+  [32mok[0m   desktop row hover keeps rounded row highlight without filename outline
+  [32mok[0m   mobile directory keeps size and time visible
+  [32mok[0m   mobile directory keeps size/time sort controls visible
+  [32mok[0m   mobile row actions show text labels
+  [32mok[0m   mobile long filename wraps without clipping
+  [32mok[0m   mobile directory has no horizontal overflow
+  [32mok[0m   mobile size sort reorders rows
+  [32mok[0m   mobile size sort marks header
+  [32mok[0m   mobile directory header sticks at island top
+  [32mok[0m   mobile directory scrollbar stays inside island without page bounce
+  [32mok[0m   mobile folder row metadata opens folder
+  [32mok[0m   mobile file row icon opens file
+  [32mok[0m   mobile file row metadata opens file
+  [32mok[0m   mobile row source action keeps its own target
+  [32mok[0m   mobile row press shows whole-row highlight
+  [32mok[0m   mobile row press highlight stays briefly after release
+  [32mok[0m   mobile row press highlight clears if navigation is blocked
+  [32mok[0m   320 directory keeps fields and stays within viewport
+  [32mok[0m   mobile short source island fills viewport
+  [32mok[0m   mobile more menu is not clipped by short island
+  [32mok[0m   empty directory renders redesigned empty state
+  [32mok[0m   1440 empty icon is geometrically centered in its 72px circle
+  [32mok[0m   1440 empty state top-aligns with the content island like other notices
+  [32mok[0m   empty state never leaks old colloquial copy or internal filter rules
+  [32mok[0m   empty directory primary action returns to parent
+  [32mok[0m   empty root-level directory has no separate home action
+  [32mok[0m   empty directory parent click lands on parent page
+  [32mok[0m   nested empty directory offers parent and home
+  [32mok[0m   deep empty state exposes a filled primary and a text secondary action
+  [32mok[0m   nested empty directory parent click returns up
+  [32mok[0m   filtered-only directory is not called empty
+  [32mok[0m   SKIP_DIRS-only directory is filtered-empty
+  [32mok[0m   encoded empty directory returns to encoded parent
+  [32mok[0m   filled directory keeps table header and rows
+  [32mok[0m   empty root shows empty state without parent actions
+  [32mok[0m   empty root keeps the centered icon and formal copy
+  [32mok[0m   safe-filtered directory is distinguished from true empty
+  [32mok[0m   safe-filtered shallow directory keeps only the parent action
+  [32mok[0m   safe server keeps allowed directory content
+  [32mok[0m   390 empty icon stays geometrically centered in its 64px circle
+  [32mok[0m   390 empty state top-aligns inside the content island
+  [32mok[0m   390 empty actions stack with a full-width primary
+  [32mok[0m   320 empty state keeps both actions visible without horizontal overflow
+  [32mok[0m   no-JS empty state keeps server-rendered copy and real links
+  [32mok[0m   folder rows expose data-name for return matching and keep data-kind
+  [32mok[0m   clicking a folder row opens the subdirectory
+  [32mok[0m   browser back from a subdirectory returns to the parent directory
+  [32mok[0m   browser back from a subdirectory highlights the folder row and restores scroll
+  [32mok[0m   encoded folder name opens the encoded directory URL
+  [32mok[0m   browser back from an encoded directory returns to the parent
+  [32mok[0m   encoded folder row is located again after browser back
+  [32mok[0m   a lower file row is scrolled into view before clicking
+  [32mok[0m   clicking a file row opens the source page
+  [32mok[0m   browser back from a file returns to the directory
+  [32mok[0m   browser back from a file restores scroll and highlights the source file row
+  [32mok[0m   subdirectory file opens
+  [32mok[0m   file breadcrumb returns to its directory
+  [32mok[0m   file breadcrumb return still locates and highlights the source file
+  [32mok[0m   no-JS directory rows keep real links
+  [32mok[0m   no-JS folder row opens the subdirectory
+  [32mok[0m   no-JS subdirectory has a real parent breadcrumb link
+  [32mok[0m   no-JS breadcrumb returns to the parent directory
+
+[directory] PASS=83 FAIL=0
+(node:6474) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [directory] 15.7s
+
+== feature: encoding ==
+  [32mok[0m   gbk markdown status
+  [32mok[0m   gbk decoded preview
+  [32mok[0m   gbk detected label
+  [32mok[0m   gbk text source label
+  [32mok[0m   utf16 decoded preview
+  [32mok[0m   download charset uses detection
+  [32mok[0m   utf32 treated as binary
+  [32mok[0m   utf32 bytes preserved
+  [32mok[0m   encoding chip rendered
+
+[encoding] PASS=9 FAIL=0
+(node:6475) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [encoding] 4.2s
+
+== feature: export ==
+  [32mok[0m   export buttons present
+  [32mok[0m   export html menu opens
+  [32mok[0m   menu has single html and offline package options
+  [32mok[0m   export menu focuses first item on open
+  [32mok[0m   export menu arrow key moves to offline package
+  [32mok[0m   export menu escape closes and restores focus
+  [32mok[0m   export menu closes on outside click
+  [32mok[0m   png export blob type and filename
+  [32mok[0m   png export has png magic bytes
+  [32mok[0m   png export is 2x and has positive height
+  [32mok[0m   png export has light background
+  [32mok[0m   png export marks done state
+  [32mok[0m   png export button recovers after done
+  [32mok[0m   export test starts with moss palette
+  [32mok[0m   single html progress reports collection stages
+  [32mok[0m   single html export title uses 正在导出 with the real percentage
+  [32mok[0m   single html export uses the export scene animation
+  [32mok[0m   single html progress advances monotonically to completion
+  [32mok[0m   single html export completes with html blob
+  [32mok[0m   single html starts with doctype
+  [32mok[0m   single html writes current dark theme
+  [32mok[0m   single html writes current palette
+  [32mok[0m   single html embeds current palette css only
+  [32mok[0m   single html embeds png data uri
+  [32mok[0m   single html embeds jpeg data uri
+  [32mok[0m   single html embeds svg image
+  [32mok[0m   single html embeds fonts
+  [32mok[0m   single html hides copy UI without js and in print
+  [32mok[0m   single html excludes external asset urls
+  [32mok[0m   single html recursively embeds linked documents
+  [32mok[0m   single html embeds runtime navigation script
+  [32mok[0m   single html embeds linked guide copy
+  [32mok[0m   complete single html export shows no warning toast
+  [32mok[0m   exported html opens offline and runs runtime script
+  [32mok[0m   exported linked document uses in-file hash
+  [32mok[0m   exported in-file navigation shows linked document
+  [32mok[0m   exported copy button updates label
+  [32mok[0m   exported copy button uses copied state and check path
+  [32mok[0m   exported copy button runs pop animation
+  [32mok[0m   exported copy button returns to idle after delay
+  [32mok[0m   raw export keeps inline script
+  [32mok[0m   raw export keeps onclick handler
+  [32mok[0m   raw export keeps copy runtime
+  [32mok[0m   raw export script executes offline
+  [32mok[0m   raw export inline handler still works
+  [32mok[0m   partial export opens confirmation dialog before download
+  [32mok[0m   confirmation dialog appears before any download
+  [32mok[0m   confirmation dialog focuses cancel by default
+  [32mok[0m   partial export dialog names missing image
+  [32mok[0m   partial export dialog names media
+  [32mok[0m   partial export dialog explains offline missing
+  [32mok[0m   partial export dialog keeps offline package suggestion
+  [32mok[0m   partial export dialog asks to continue
+  [32mok[0m   partial export dialog replaces vague old text
+  [32mok[0m   cancel closes dialog without downloading
+  [32mok[0m   after cancel offline package remains available
+  [32mok[0m   escape cancels partial export without downloading
+  [32mok[0m   confirm downloads partial single html
+  [32mok[0m   confirmed partial export shows no vague post-export toast
+  [32mok[0m   page limit confirmation blocks until confirmed
+  [32mok[0m   page limit dialog names linked docs
+  [32mok[0m   page limit dialog states limit reason
+  [32mok[0m   page limit details name page setting
+  [32mok[0m   page limit details keep group label
+  [32mok[0m   page limit details show each skipped path
+  [32mok[0m   page limit tooltip explains the cap
+  [32mok[0m   page limit tooltip names the setting
+  [32mok[0m   budget limit confirmation still allows export after confirm
+  [32mok[0m   budget limit dialog names missing items
+  [32mok[0m   budget limit dialog states size reason
+  [32mok[0m   budget limit details name byte setting
+  [32mok[0m   budget limit details list skipped paths
+  [32mok[0m   image-only budget dialog names byte setting
+  [32mok[0m   image-only budget dialog adds a limit group
+  [32mok[0m   image-only budget dialog explains missing resources
+  [32mok[0m   broken link export opens the details dialog
+  [32mok[0m   broken link dialog still counts linked docs
+  [32mok[0m   broken link details name HTTP status group
+  [32mok[0m   broken link details list first path
+  [32mok[0m   broken link details list second path
+  [32mok[0m   broken link group lists both paths once
+  [32mok[0m   broken link group uses plain-language label
+  [32mok[0m   broken link details do not blame export limits
+  [32mok[0m   broken link info starts collapsed
+  [32mok[0m   broken link info opens on hover
+  [32mok[0m   broken link tooltip explains cause in plain language
+  [32mok[0m   broken link info trigger uses the homepage info glyph
+  [32mok[0m   broken link tooltip separates cause and advice into lines
+  [32mok[0m   broken link tooltip says settings are unrelated
+  [32mok[0m   broken link tooltip suggests next step
+  [32mok[0m   broken link tooltip keeps status code as diagnostic
+  [32mok[0m   broken link tooltip stays inside the viewport
+  [32mok[0m   broken link tooltip is unobscured at its edges
+  [32mok[0m   broken link tooltip does not move the hover trigger
+  [32mok[0m   broken link tooltip stays open when pointer moves into it
+  [32mok[0m   broken link tooltip text is selectable DOM text
+  [32mok[0m   broken link info closes after pointer leaves
+  [32mok[0m   broken link feedback includes source page
+  [32mok[0m   broken link feedback includes missing path
+  [32mok[0m   broken link feedback states cause and advice
+  [32mok[0m   broken link feedback includes diagnostic code
+  [32mok[0m   broken link copy feedback enters copied state
+  [32mok[0m   broken link copy feedback swaps to check icon
+  [32mok[0m   broken link copy feedback updates label
+  [32mok[0m   broken link copy feedback updates aria label
+  [32mok[0m   broken link copy feedback shows no success toast
+  [32mok[0m   broken link copy feedback returns to idle after delay
+  [32mok[0m   broken link click pins then closes tooltip
+  [32mok[0m   broken link tooltip stays open while its text is selected
+  [32mok[0m   broken link Escape closes tooltip without closing dialog
+  [32mok[0m   focus trap dialog opens for keyboard test
+  [32mok[0m   export confirm exposes aria-modal
+  [32mok[0m   export confirm starts focus on cancel
+  [32mok[0m   export confirm Tab trap visits every focusable child
+  [32mok[0m   export confirm Tab stays inside and loops back to the start
+  [32mok[0m   export confirm Shift+Tab wraps to the last focusable child
+  [32mok[0m   export confirm Tab wraps from the last focusable child to the first
+  [32mok[0m   closing export confirm restores focus to the export trigger
+  [32mok[0m   offline export shows indeterminate progress while server builds
+  [32mok[0m   offline indeterminate bar is animated
+  [32mok[0m   offline export completes after indeterminate phase
+  [32mok[0m   offline prepare returns token
+  [32mok[0m   offline package download status
+  [32mok[0m   offline package zip magic
+  [32mok[0m   offline package contains assets dir
+  [32mok[0m   offline package contains linked doc
+  [32mok[0m   offline package writes dark theme
+  [32mok[0m   offline package writes selected palette
+  [32mok[0m   offline package embeds marked content
+  [32mok[0m   offline package rewrites relative link
+  [32mok[0m   offline package copy enters copied state with check icon
+  [32mok[0m   offline package copy runs pop animation
+  [32mok[0m   offline package copy returns to idle after delay
+  [32mok[0m   wide table single html export completes
+  [32mok[0m   single html extra print carries table fixed layout
+  [32mok[0m   single html extra print carries table anywhere wrapping
+  [32mok[0m   single html extra print keeps table cells able to shrink
+  [32mok[0m   exported html screen keeps the wide table inside table-scroll
+  [32mok[0m   exported html print: JDBC table uses fixed layout
+  [32mok[0m   exported html print: table fills the printable content box without clipping cells
+  [32mok[0m   exported html print: fixed table relaxes wrapping to anywhere
+  [32mok[0m   exported html print: long JDBC URL wraps inside its column instead of clipping
+  [32mok[0m   exported html print: table-scroll overflow becomes visible
+  [32mok[0m   exported html print produces a PDF
+  [32mok[0m   offline package prepare for wide table returns token
+  [32mok[0m   offline package print css keeps table fixed layout
+  [32mok[0m   offline package print css keeps anywhere wrapping
+  [32mok[0m   offline package print: JDBC table uses fixed layout
+  [32mok[0m   offline package print: table fills the printable content box without clipping cells
+  [32mok[0m   offline package print: fixed table relaxes wrapping to anywhere
+  [32mok[0m   offline package print: long JDBC URL wraps inside its column instead of clipping
+  [32mok[0m   offline package print: table-scroll overflow becomes visible
+  [32mok[0m   offline package print produces a PDF
+  [32mok[0m   safe mode offline export option disabled
+  [32mok[0m   export render endpoint status
+  [32mok[0m   export render contains article
+
+[export] PASS=156 FAIL=0
+(node:6521) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [export] 401.1s
+
+== feature: html ==
+  [32mok[0m   trusted html raw status
+  [32mok[0m   trusted html returns original
+  [32mok[0m   trusted html has no CSP
+  [32mok[0m   trusted html mime
+  [32mok[0m   trusted page.xhtml raw status
+  [32mok[0m   trusted page.xhtml xhtml mime
+  [32mok[0m   trusted page.xhtml has no CSP
+  [32mok[0m   trusted page.xhtml returns original
+  [32mok[0m   trusted page.xhtml keeps document title
+  [32mok[0m   trusted page.xhtml is not the source shell
+  [32mok[0m   trusted page.xhtml has no mirador toolbar
+  [32mok[0m   trusted page.xhtml raw=1 status
+  [32mok[0m   trusted page.xhtml raw=1 stays source page
+  [32mok[0m   trusted page.xhtml raw=1 shows XHTML kind
+  [32mok[0m   trusted page.xhtml source preview points to main origin
+  [32mok[0m   trusted page.xhtml source page is not raw
+  [32mok[0m   trusted page.xhtml download status
+  [32mok[0m   trusted page.xhtml download mime
+  [32mok[0m   trusted page.xhtml download attachment
+  [32mok[0m   trusted page.xht raw status
+  [32mok[0m   trusted page.xht xhtml mime
+  [32mok[0m   trusted page.xht has no CSP
+  [32mok[0m   trusted page.xht returns original
+  [32mok[0m   trusted page.xht keeps document title
+  [32mok[0m   trusted page.xht is not the source shell
+  [32mok[0m   trusted page.xht has no mirador toolbar
+  [32mok[0m   trusted page.xht raw=1 status
+  [32mok[0m   trusted page.xht raw=1 stays source page
+  [32mok[0m   trusted page.xht raw=1 shows XHTML kind
+  [32mok[0m   trusted page.xht source preview points to main origin
+  [32mok[0m   trusted page.xht source page is not raw
+  [32mok[0m   trusted page.xht download status
+  [32mok[0m   trusted page.xht download mime
+  [32mok[0m   trusted page.xht download attachment
+  [32mok[0m   trusted mf stays a source page
+  [32mok[0m   trusted mf source shell
+  [32mok[0m   trusted mf source content
+  [32mok[0m   trusted mf has no preview action
+  [32mok[0m   trusted mf is not raw html
+  [32mok[0m   trusted dir xhtml source entry
+  [32mok[0m   trusted dir xht source entry
+  [32mok[0m   trusted dir xhtml source label
+  [32mok[0m   trusted dir mf has no source entry
+  [32mok[0m   xhtml search hit opens raw source line
+  [32mok[0m   xht search hit opens raw source line
+  [32mok[0m   untrusted html redirects to second origin
+  [32mok[0m   second origin location is separate port
+  [32mok[0m   second origin reachable
+  [32mok[0m   second origin html status
+  [32mok[0m   second origin html has no CSP
+  [32mok[0m   second origin css mime
+  [32mok[0m   second origin directory 404
+  [32mok[0m   second origin has no internal nav route
+  [32mok[0m   svg direct open sandbox csp
+  [32mok[0m   untrusted page.xhtml redirects to second origin
+  [32mok[0m   untrusted page.xhtml redirects to its own path
+  [32mok[0m   untrusted page.xhtml raw=1 stays on main origin
+  [32mok[0m   untrusted page.xhtml raw=1 stays source page
+  [32mok[0m   untrusted page.xhtml source preview points to second origin
+  [32mok[0m   second origin page.xhtml status
+  [32mok[0m   second origin page.xhtml xhtml mime
+  [32mok[0m   second origin page.xhtml has no CSP
+  [32mok[0m   second origin page.xhtml raw content
+  [32mok[0m   second origin page.xhtml keeps document title
+  [32mok[0m   second origin page.xhtml is not a mirador shell
+  [32mok[0m   untrusted page.xht redirects to second origin
+  [32mok[0m   untrusted page.xht redirects to its own path
+  [32mok[0m   untrusted page.xht raw=1 stays on main origin
+  [32mok[0m   untrusted page.xht raw=1 stays source page
+  [32mok[0m   untrusted page.xht source preview points to second origin
+  [32mok[0m   second origin page.xht status
+  [32mok[0m   second origin page.xht xhtml mime
+  [32mok[0m   second origin page.xht has no CSP
+  [32mok[0m   second origin page.xht raw content
+  [32mok[0m   second origin page.xht keeps document title
+  [32mok[0m   second origin page.xht is not a mirador shell
+  [32mok[0m   untrusted mf stays a source page on main origin
+  [32mok[0m   untrusted mf source shell
+  [32mok[0m   untrusted mf source content
+  [32mok[0m   untrusted mf has no preview action
+  [32mok[0m   untrusted html source page on main origin
+  [32mok[0m   source preview points to second origin
+  [32mok[0m   legacy subresource js mime
+  [32mok[0m   second origin module script runs
+  [32mok[0m   second origin storage works
+  [32mok[0m   second origin fetch works
+  [32mok[0m   legacy script runs in second origin
+  [32mok[0m   second origin xhtml classic script runs
+  [32mok[0m   second origin xhtml storage works
+  [32mok[0m   second origin xhtml fetch works
+  [32mok[0m   second origin xhtml reads its CSS mime
+  [32mok[0m   second origin xhtml document title updates
+  [32mok[0m   second origin xht inline script runs
+  [32mok[0m   trusted xhtml classic script runs on main origin
+  [32mok[0m   trusted xht inline script runs on main origin
+  [32mok[0m   safe page.xhtml status
+  [32mok[0m   safe page.xhtml stays source page
+  [32mok[0m   safe page.xhtml shows XHTML kind
+  [32mok[0m   safe page.xhtml has no preview action
+  [32mok[0m   safe page.xhtml does not serve raw xhtml
+  [32mok[0m   safe page.xht status
+  [32mok[0m   safe page.xht stays source page
+  [32mok[0m   safe page.xht shows XHTML kind
+  [32mok[0m   safe page.xht has no preview action
+  [32mok[0m   safe page.xht does not serve raw xhtml
+  [32mok[0m   safe dir lists xhtml
+  [32mok[0m   safe dir has no xhtml source entry
+
+[html] PASS=107 FAIL=0
+(node:6571) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [html] 5.0s
+
+== feature: layout ==
+  [32mok[0m   topbar shows filename
+  [32mok[0m   desktop file preview avoids blank fade-in frame
+  [32mok[0m   gap breadcrumb present
+  [32mok[0m   island head is sticky
+  [32mok[0m   toc island visible at 1440
+  [32mok[0m   toc lists headings
+  [32mok[0m   reading width capped at 1200
+  [32mok[0m   desktop keeps metadata inline without info button
+  [32mok[0m   blockquote padding symmetric
+  [32mok[0m   toc rail at 1200
+  [32mok[0m   inline toc below 1100
+  [32mok[0m   inline toc target link is visible after opening details
+  [32mok[0m   inline toc link real mouse click scrolls content
+  [32mok[0m   no horizontal overflow on mobile
+  [32mok[0m   mobile main island spans app width
+  [32mok[0m   mobile file preview avoids blank fade-in frame
+  [32mok[0m   mobile doc collapses metadata behind labeled info button
+  [32mok[0m   mobile more and info buttons share one row
+  [32mok[0m   mobile tap highlight is disabled globally
+  [32mok[0m   mobile info menu keeps every metadata chip visible
+  [32mok[0m   mobile more menu lists labeled actions
+  [32mok[0m   mobile pre-JS island head already renders collapsed row
+  [32mok[0m   mobile post-JS island head keeps same layout
+  [32mok[0m   mobile search header is left aligned
+  [32mok[0m   mobile long breadcrumb grows instead of clipping
+  [32mok[0m   mobile inner scrollbar appears inside island
+  [32mok[0m   touch device disables hover styles
+  [32mok[0m   touch tap opens menu without sticky tooltip
+  [32mok[0m   touch tap does not leave hover shadow on back-to-top
+  [32mok[0m   320 doc collapses metadata in one aligned row
+  [32mok[0m   320 info menu keeps every metadata chip
+  [32mok[0m   320 long breadcrumb stays above content
+  [32mok[0m   appearance popover opens
+  [32mok[0m   dark theme persists to localStorage
+  [32mok[0m   dark theme applied
+  [32mok[0m   palette options available
+  [32mok[0m   default palette is tide
+  [32mok[0m   default palette tokens live in :root for both themes
+  [32mok[0m   fog palette has its own explicit tokens
+  [32mok[0m   fog palette persists to localStorage
+  [32mok[0m   palette switches data attribute
+  [32mok[0m   palette persists to localStorage
+  [32mok[0m   palette changes computed primary token
+  [32mok[0m   palette survives navigation
+  [32mok[0m   long document toc scrolls independently
+  [32mok[0m   toc island target link is visible before click
+  [32mok[0m   toc island link keeps its height while ripple is pressed
+  [32mok[0m   real mouse click on toc island scrolls content and activates target
+  [32mok[0m   keyboard enter on toc island link still navigates
+  [32mok[0m   no-toc stays single column
+  [32mok[0m   appearance escape closes and restores focus
+  [32mok[0m   slash opens search above the appearance popover
+  [32mok[0m   first Escape closes only the top search layer
+  [32mok[0m   second Escape closes the remaining appearance layer and restores focus
+  [32mok[0m   opening the more menu dismisses the search popover
+  [32mok[0m   opening appearance dismisses the more menu
+  [32mok[0m   outside click closes the top layer
+  [32mok[0m   nav escape closes and restores focus
+  [32mok[0m   toc overlay opens
+  [32mok[0m   thin rail toc target link is visible in popover
+  [32mok[0m   thin rail toc link real mouse click scrolls content
+  [32mok[0m   toc close returns focus to trigger
+  [32mok[0m   modified slash shortcut is not hijacked
+  [32mok[0m   plain slash opens search and focuses input
+  [32mok[0m   fast preview navigation lands
+  [32mok[0m   fast navigation below the delay never shows a loading overlay
+  [32mok[0m   slow preview navigation lands
+  [32mok[0m   slow preview navigation shows the unified loading card once
+  [32mok[0m   slow preview loading card appears after the ~180ms anti-flash delay
+  [32mok[0m   navigation loading overlay uses the shared fade-in and inline preview scene animations
+  [32mok[0m   slow preview loading overlay is a compact centered card over a full-screen fixed scrim
+  [32mok[0m   pagehide clears the loading overlay before the bfcache snapshot
+  [32mok[0m   history back restores the previous page
+  [32mok[0m   history back restores the page without a stale loading overlay
+  [32mok[0m   returning to the page shows no extra loading overlay
+  [32mok[0m   slow navigation with shortened fallback still lands
+  [32mok[0m   stalled navigation overlay auto-recovers after the fallback timeout before pagehide
+  [32mok[0m   hash-only in-page link never shows the loading overlay
+  [32mok[0m   new-tab link is not intercepted by the loading overlay
+  [32mok[0m   download links are not intercepted by the loading overlay
+  [32mok[0m   modified click (Cmd) is not intercepted by the loading overlay
+  [32mok[0m   middle click is not intercepted by the loading overlay
+  [32mok[0m   external link navigates normally
+  [32mok[0m   slower external navigation never shows the loading overlay
+  [32mok[0m   data-loading navigation lands
+  [32mok[0m   data-loading overrides the navigation status copy and data-loading-scene overrides the scene
+  [32mok[0m   directory navigation lands on the root
+  [32mok[0m   directory navigation uses the restrained generic fallback scene
+  [32mok[0m   no-js keeps html no-js class
+  [32mok[0m   no-js markdown content readable
+  [32mok[0m   no-js hides dead export/appearance/nav controls
+  [32mok[0m   no-js server html carries no loading overlay markup
+  [32mok[0m   no-js search form submits to a readable results page
+  [32mok[0m   no-js search submit shows no loading overlay
+  [32mok[0m   no-js source page full text readable
+  [32mok[0m   reduced motion matches media
+  [32mok[0m   reduced motion zeroes transitions and animations
+  [32mok[0m   reduced motion disables ripple
+  [32mok[0m   reduced motion navigation lands
+  [32mok[0m   reduced motion still reveals the loading overlay
+  [32mok[0m   reduced motion disables loading overlay, card and scene animation but keeps the static preview frame
+  [32mok[0m   1440: JDBC table renders five columns
+  [32mok[0m   1440: short table headers stay single-line
+  [32mok[0m   1440: short table headers keep content width
+  [32mok[0m   1440: short table cells stay single-line
+  [32mok[0m   1440: long JDBC URL stays on one line and is complete
+  [32mok[0m   1440: long column scrolls inside table-scroll instead of squeezing short columns
+  [32mok[0m   1440: wide table does not overflow the page
+  [32mok[0m   1440: table-scroll scrolls horizontally to reveal the long URL
+  [32mok[0m   1280: JDBC table renders five columns
+  [32mok[0m   1280: short table headers stay single-line
+  [32mok[0m   1280: short table headers keep content width
+  [32mok[0m   1280: short table cells stay single-line
+  [32mok[0m   1280: long JDBC URL stays on one line and is complete
+  [32mok[0m   1280: long column scrolls inside table-scroll instead of squeezing short columns
+  [32mok[0m   1280: wide table does not overflow the page
+  [32mok[0m   1280: table-scroll scrolls horizontally to reveal the long URL
+  [32mok[0m   390: wide JDBC table keeps the page within the viewport
+  [32mok[0m   390: wide JDBC table scrolls inside table-scroll
+  [32mok[0m   390: short headers stay single-line while the table scrolls
+  [32mok[0m   390: long-prose table also scrolls inside table-scroll without page overflow
+  [32mok[0m   main page print: JDBC table uses fixed layout
+  [32mok[0m   main page print: table fills the printable content box without clipping cells
+  [32mok[0m   main page print: header and cell wrapping relaxes to anywhere
+  [32mok[0m   main page print: long JDBC URL wraps inside its column instead of clipping
+  [32mok[0m   main page print: table-scroll overflow becomes visible
+  [32mok[0m   main page export PDF button calls window.print()
+  [32mok[0m   main page print produces a PDF
+  [32mok[0m   1440px: dir sort controls are enabled
+  [32mok[0m   1440px: sort arrows stay hidden before sorting
+  [32mok[0m   1440px: name label aligns with row names
+  [32mok[0m   1440px: size label right edge aligns with row size values
+  [32mok[0m   1440px: time label right edge aligns with row time values
+  [32mok[0m   1440px: page stays within the viewport before sorting
+  [32mok[0m   1440px: empty arrow slot stays reserved without joining the state layer
+  [32mok[0m   1440px: name hover shows the state layer
+  [32mok[0m   1440px: name hover layer pads the label symmetrically
+  [32mok[0m   1440px: name hover layer covers the padded button box vertically
+  [32mok[0m   1440px: name hover keeps the button background transparent
+  [32mok[0m   1440px: name hover does not move the label
+  [32mok[0m   1440px: name hover keeps the page within the viewport
+  [32mok[0m   1440px: size hover shows the state layer
+  [32mok[0m   1440px: size hover layer pads the label symmetrically
+  [32mok[0m   1440px: size hover layer covers the padded button box vertically
+  [32mok[0m   1440px: size hover keeps the button background transparent
+  [32mok[0m   1440px: size hover does not move the label
+  [32mok[0m   1440px: size hover keeps the page within the viewport
+  [32mok[0m   1440px: time hover shows the state layer
+  [32mok[0m   1440px: time hover layer pads the label symmetrically
+  [32mok[0m   1440px: time hover layer covers the padded button box vertically
+  [32mok[0m   1440px: time hover keeps the button background transparent
+  [32mok[0m   1440px: time hover does not move the label
+  [32mok[0m   1440px: time hover keeps the page within the viewport
+  [32mok[0m   1440px: clicking size enters ascending sort
+  [32mok[0m   1440px: ascending arrow appears only on the size column
+  [32mok[0m   1440px: appearing arrow does not move any label
+  [32mok[0m   1440px: ascending arrow fills the reserved slot before the size label
+  [32mok[0m   1440px: hover layer stays symmetric while the size column is sorted
+  [32mok[0m   1440px: sorted hover layer now covers both the arrow and the label
+  [32mok[0m   1440px: sorted hover does not move the size label
+  [32mok[0m   1440px: clicking size again enters descending sort
+  [32mok[0m   1440px: descending arrow appears without moving the size label
+  [32mok[0m   1440px: mouse press activates the name sort button
+  [32mok[0m   1440px: active state layer is pressed rather than hover
+  [32mok[0m   1440px: active state layer pads the label symmetrically
+  [32mok[0m   1440px: active press does not move the label
+  [32mok[0m   1440px: releasing the press sorts by name
+  [32mok[0m   1440px: switching the sort key keeps every label in place
+  [32mok[0m   1440px: the previous size column drops its arrow after switching
+  [32mok[0m   1440px: hover on the now-unsorted size column is symmetric again
+  [32mok[0m   1440px: clicking the sorted arrow still toggles the sort
+  [32mok[0m   1440px: arrow click keeps the name label in place
+  [32mok[0m   1440px: keyboard Tab reaches a dir sort button
+  [32mok[0m   1440px: focused sort button matches :focus-visible
+  [32mok[0m   1440px: focus ring is a solid 2px outline with 2px offset
+  [32mok[0m   1440px: focus ring hugs the label with symmetric padding
+  [32mok[0m   1440px: focusing does not resize or move the sort button
+  [32mok[0m   1440px: focus keeps the page within the viewport
+  [32mok[0m   1280px: dir sort controls are enabled
+  [32mok[0m   1280px: sort arrows stay hidden before sorting
+  [32mok[0m   1280px: name label aligns with row names
+  [32mok[0m   1280px: size label right edge aligns with row size values
+  [32mok[0m   1280px: time label right edge aligns with row time values
+  [32mok[0m   1280px: page stays within the viewport before sorting
+  [32mok[0m   1280px: empty arrow slot stays reserved without joining the state layer
+  [32mok[0m   1280px: name hover shows the state layer
+  [32mok[0m   1280px: name hover layer pads the label symmetrically
+  [32mok[0m   1280px: name hover layer covers the padded button box vertically
+  [32mok[0m   1280px: name hover keeps the button background transparent
+  [32mok[0m   1280px: name hover does not move the label
+  [32mok[0m   1280px: name hover keeps the page within the viewport
+  [32mok[0m   1280px: size hover shows the state layer
+  [32mok[0m   1280px: size hover layer pads the label symmetrically
+  [32mok[0m   1280px: size hover layer covers the padded button box vertically
+  [32mok[0m   1280px: size hover keeps the button background transparent
+  [32mok[0m   1280px: size hover does not move the label
+  [32mok[0m   1280px: size hover keeps the page within the viewport
+  [32mok[0m   1280px: time hover shows the state layer
+  [32mok[0m   1280px: time hover layer pads the label symmetrically
+  [32mok[0m   1280px: time hover layer covers the padded button box vertically
+  [32mok[0m   1280px: time hover keeps the button background transparent
+  [32mok[0m   1280px: time hover does not move the label
+  [32mok[0m   1280px: time hover keeps the page within the viewport
+  [32mok[0m   1280px: clicking size enters ascending sort
+  [32mok[0m   1280px: ascending arrow appears only on the size column
+  [32mok[0m   1280px: appearing arrow does not move any label
+  [32mok[0m   1280px: ascending arrow fills the reserved slot before the size label
+  [32mok[0m   1280px: hover layer stays symmetric while the size column is sorted
+  [32mok[0m   1280px: sorted hover layer now covers both the arrow and the label
+  [32mok[0m   1280px: sorted hover does not move the size label
+  [32mok[0m   1280px: clicking size again enters descending sort
+  [32mok[0m   1280px: descending arrow appears without moving the size label
+  [32mok[0m   1280px: mouse press activates the name sort button
+  [32mok[0m   1280px: active state layer is pressed rather than hover
+  [32mok[0m   1280px: active state layer pads the label symmetrically
+  [32mok[0m   1280px: active press does not move the label
+  [32mok[0m   1280px: releasing the press sorts by name
+  [32mok[0m   1280px: switching the sort key keeps every label in place
+  [32mok[0m   1280px: the previous size column drops its arrow after switching
+  [32mok[0m   1280px: hover on the now-unsorted size column is symmetric again
+  [32mok[0m   1280px: clicking the sorted arrow still toggles the sort
+  [32mok[0m   1280px: arrow click keeps the name label in place
+  [32mok[0m   1280px: keyboard Tab reaches a dir sort button
+  [32mok[0m   1280px: focused sort button matches :focus-visible
+  [32mok[0m   1280px: focus ring is a solid 2px outline with 2px offset
+  [32mok[0m   1280px: focus ring hugs the label with symmetric padding
+  [32mok[0m   1280px: focusing does not resize or move the sort button
+  [32mok[0m   1280px: focus keeps the page within the viewport
+  [32mok[0m   390px: dir sort controls are enabled
+  [32mok[0m   390px: sort arrows stay hidden before sorting
+  [32mok[0m   390px: name label aligns with row names
+  [32mok[0m   390px: page stays within the viewport before sorting
+  [32mok[0m   390px: empty arrow slot stays reserved without joining the state layer
+  [32mok[0m   390px: name hover shows the state layer
+  [32mok[0m   390px: name hover layer pads the label symmetrically
+  [32mok[0m   390px: name hover layer covers the padded button box vertically
+  [32mok[0m   390px: name hover keeps the button background transparent
+  [32mok[0m   390px: name hover does not move the label
+  [32mok[0m   390px: name hover keeps the page within the viewport
+  [32mok[0m   390px: size hover shows the state layer
+  [32mok[0m   390px: size hover layer pads the label symmetrically
+  [32mok[0m   390px: size hover layer covers the padded button box vertically
+  [32mok[0m   390px: size hover keeps the button background transparent
+  [32mok[0m   390px: size hover does not move the label
+  [32mok[0m   390px: size hover keeps the page within the viewport
+  [32mok[0m   390px: time hover shows the state layer
+  [32mok[0m   390px: time hover layer pads the label symmetrically
+  [32mok[0m   390px: time hover layer covers the padded button box vertically
+  [32mok[0m   390px: time hover keeps the button background transparent
+  [32mok[0m   390px: time hover does not move the label
+  [32mok[0m   390px: time hover keeps the page within the viewport
+  [32mok[0m   390px: clicking size enters ascending sort
+  [32mok[0m   390px: ascending arrow appears only on the size column
+  [32mok[0m   390px: appearing arrow does not move any label
+  [32mok[0m   390px: ascending arrow fills the reserved slot before the size label
+  [32mok[0m   390px: hover layer stays symmetric while the size column is sorted
+  [32mok[0m   390px: sorted hover layer now covers both the arrow and the label
+  [32mok[0m   390px: sorted hover does not move the size label
+  [32mok[0m   390px: clicking size again enters descending sort
+  [32mok[0m   390px: descending arrow appears without moving the size label
+  [32mok[0m   390px: mouse press activates the name sort button
+  [32mok[0m   390px: active state layer is pressed rather than hover
+  [32mok[0m   390px: active state layer pads the label symmetrically
+  [32mok[0m   390px: active press does not move the label
+  [32mok[0m   390px: releasing the press sorts by name
+  [32mok[0m   390px: switching the sort key keeps every label in place
+  [32mok[0m   390px: the previous size column drops its arrow after switching
+  [32mok[0m   390px: hover on the now-unsorted size column is symmetric again
+  [32mok[0m   390px: clicking the sorted arrow still toggles the sort
+  [32mok[0m   390px: arrow click keeps the name label in place
+  [32mok[0m   390px: keyboard Tab reaches a dir sort button
+  [32mok[0m   390px: focused sort button matches :focus-visible
+  [32mok[0m   390px: focus ring is a solid 2px outline with 2px offset
+  [32mok[0m   390px: focus ring hugs the label with symmetric padding
+  [32mok[0m   390px: focusing does not resize or move the sort button
+  [32mok[0m   390px: focus keeps the page within the viewport
+  [32mok[0m   404 keeps the status and shared error template
+  [32mok[0m   error page keeps the red trust icon separate from the directory empty icon
+  [32mok[0m   error page keeps the home entry and adds 返回上一页 with a no-JS home fallback
+  [32mok[0m   error page action icons stay 18px and inherit their button color
+  [32mok[0m   a directly opened error page reports no history to go back to
+  [32mok[0m   返回上一页 falls back to the home page without history
+  [32mok[0m   home fallback replaces the error entry instead of stacking a back loop
+  [32mok[0m   navigating from a page to a missing URL lands on the error page
+  [32mok[0m   返回上一页 prefers history.back() and returns to the real previous page
+  [32mok[0m   keyboard Enter on 返回上一页 returns to the previous page
+  [32mok[0m   返回首页 still navigates straight to the home page
+  [32mok[0m   error page actions stay visible and overflow-free at 1440 light and 360 dark
+  [32mok[0m   error page dark theme uses dark tokens
+  [32mok[0m   mobile touch on 返回上一页 returns to the previous page
+  [32mok[0m   no-JS error page keeps usable 返回上一页/返回首页 home links
+  [32mok[0m   no-JS 返回上一页 falls back to the home page
+  [32mok[0m   empty state layout samples stay inside the viewport
+  [32mok[0m   empty icon stays geometrically centered at every width
+  [32mok[0m   empty state top-aligns at 48px desktop and 52px mobile like other notices
+  [32mok[0m   empty actions stack inside the viewport at mobile widths
+  [32mok[0m   empty state follows light/dark tokens
+  [32mok[0m   shallow empty state renders only the parent action
+  [32mok[0m   filtered empty state keeps its badge inside the viewport in dark mode
+
+[layout] PASS=299 FAIL=0
+(node:6643) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [layout] 90.5s
+
+== feature: limits ==
+  [32mok[0m   CLI rejects --archive-max-bytes 0
+  [32mok[0m   CLI rejects --archive-max-extracted-bytes 0
+  [32mok[0m   CLI rejects --archive-max-entries 0
+  [32mok[0m   CLI rejects --archive-max-entry-bytes 0
+  [32mok[0m   CLI rejects --archive-cache-bytes 0
+  [32mok[0m   CLI rejects --search-scan-files 0
+  [32mok[0m   CLI rejects --search-scan-time-ms 0
+  [32mok[0m   CLI rejects --search-max-groups 0
+  [32mok[0m   CLI rejects --search-max-hits 0
+  [32mok[0m   CLI rejects --search-hits-per-file 0
+  [32mok[0m   CLI rejects --folder-zip-max-bytes 0
+  [32mok[0m   CLI rejects --format-max-upload-bytes 0
+  [32mok[0m   CLI rejects --format-max-output-bytes 0
+  [32mok[0m   CLI rejects --format-max-concurrency 0
+  [32mok[0m   CLI rejects --format-max-concurrency 17
+  [32mok[0m   CLI rejects --search-scan-files 10000001
+  [32mok[0m   CLI rejects --archive-max-entries abc
+  [32mok[0m   settings page opens the resource limits group
+  [32mok[0m   resource limits group is a collapsible settings group
+  [32mok[0m   resource limit fields expose `?` help with default, advice and boundary
+  [32mok[0m   client validates zero resource limit inline
+  [32mok[0m   resource limit error clears and group edit flag appears
+  [32mok[0m   save confirmation groups resource limit edits under 资源限制
+  [32mok[0m   confirmation lists the resource limit group and final value
+  [32mok[0m   settings page renders the resource limits defaults
+  [32mok[0m   resource limit size fields use number + unit controls
+  [32mok[0m   default live archive still previews before any save
+  [32mok[0m   all invalid resource limit posts are rejected inside the confirm dialog
+  [32mok[0m   invalid resource limit posts leave settings.toml unchanged
+  [32mok[0m   valid resource limits save redirects
+  [32mok[0m   resource limits persist to settings.toml
+  [32mok[0m   settings page shows saved resource limits
+  [32mok[0m   saved resource limits are not applied before restart
+  [32mok[0m   save-and-restart with resource limits redirects
+  [32mok[0m   server answers after resource limit restart
+  [32mok[0m   restart applies saved search limits
+  [32mok[0m   restart applies saved archive entry limit
+  [32mok[0m   restart applies saved folder zip limit
+  [32mok[0m   restart applies saved formatter output limit
+  [32mok[0m   run options persist into settings.toml without CLI override marks
+  [32mok[0m   settings page shows the persisted run-unit values for resource limits
+  [32mok[0m   CLI search limits drive runtime batch size
+  [32mok[0m   CLI archive limit rejects the fixture archive with a dynamic message
+  [32mok[0m   CLI folder zip limit applies to prepare requests
+  [32mok[0m   CLI formatter output limit rejects oversized stdout
+  [32mok[0m   CLI formatter upload limit rejects oversized executable uploads
+  [32mok[0m   rejected formatter upload writes no tool file
+  [32mok[0m   archive cap --archive-max-entries 2 is enforced
+  [32mok[0m   archive cap --archive-max-entry-bytes 30 is enforced
+  [32mok[0m   archive cap --archive-max-extracted-bytes 300 is enforced
+  [32mok[0m   CLI search hit cap stops scanning and shows partial counts
+
+[limits] PASS=51 FAIL=0
+(node:6707) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [limits] 6.5s
+
+== feature: markdown ==
+  [32mok[0m   heading id/anchor
+  [32mok[0m   task list readonly checkboxes
+  [32mok[0m   table cells use text-align style
+  [32mok[0m   code fence language class
+  [32mok[0m   code copy button starts idle
+  [32mok[0m   code copy enters copied state with check icon and label
+  [32mok[0m   code copy writes code text
+  [32mok[0m   code copy runs pop animation
+  [32mok[0m   code copy returns to idle after feedback delay
+  [32mok[0m   code copy failure shows failure state and recovers
+  [32mok[0m   code copy failure state also recovers
+  [32mok[0m   extensions render
+  [32mok[0m   relative link rewritten
+  [32mok[0m   image wrapped and points to fixture
+  [32mok[0m   raw HTML passthrough
+  [32mok[0m   no external resource requests
+  [32mok[0m   javascript link rejected
+  [32mok[0m   non-image data link rejected
+  [32mok[0m   data:image image allowed
+  [32mok[0m   raw markdown anchor
+
+[markdown] PASS=20 FAIL=0
+(node:6878) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [markdown] 8.6s
+
+== feature: media ==
+  [32mok[0m   media rows marked
+  [32mok[0m   media viewer opens on image click
+  [32mok[0m   media viewer is marked aria-modal
+  [32mok[0m   media viewer shows image
+  [32mok[0m   media viewer playlist counter shows position
+  [32mok[0m   playlist toolbar marks nav layout
+  [32mok[0m   media viewer open animation settles
+  [32mok[0m   next switches to audio media
+  [32mok[0m   playlist nav stays fixed when media name and actions change
+  [32mok[0m   prev returns to image media
+  [32mok[0m   media viewer has close button
+  [32mok[0m   media viewer closes
+  [32mok[0m   media row metadata opens row preview
+  [32mok[0m   media viewer Esc closes through native dialog cancel
+  [32mok[0m   markdown image zoom link present
+  [32mok[0m   pdf inline mime
+  [32mok[0m   video mime
+  [32mok[0m   audio mime
+  [32mok[0m   trusted xhtml media page status
+  [32mok[0m   trusted xhtml media page mime
+  [32mok[0m   trusted xhtml media page has no CSP
+  [32mok[0m   xhtml row is not marked as media
+  [32mok[0m   xhtml row keeps the html source entry
+  [32mok[0m   trusted xhtml page runs inline script
+  [32mok[0m   trusted xhtml page loads its relative media
+
+[media] PASS=25 FAIL=0
+(node:6937) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [media] 3.8s
+
+== feature: navigation ==
+  [32mok[0m   nav endpoint status
+  [32mok[0m   nav endpoint contains root file
+  [32mok[0m   nav preloads level 3 placeholder
+  [32mok[0m   nav does not preload level 4 deep file
+  [32mok[0m   lazy dir status
+  [32mok[0m   lazy dir returns direct child
+  [32mok[0m   lazy dir returns level4 placeholder
+  [32mok[0m   lazy dir does not recurse
+  [32mok[0m   active spine includes current file
+  [32mok[0m   unsafe dir rejected
+  [32mok[0m   unmarked _nav treated as file path
+  [32mok[0m   nav default closed
+  [32mok[0m   nav opens and shows active file
+  [32mok[0m   nav has root and sibling entries
+  [32mok[0m   mobile nav drawer opens
+
+[navigation] PASS=15 FAIL=0
+(node:6960) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [navigation] 2.6s
+
+== feature: plugins ==
+  [32mok[0m   browser opens settings via one-time link
+  [32mok[0m   settings lists built-in prettier plugin
+  [32mok[0m   settings lists independent prettier java plugin
+  [32mok[0m   settings renders java plugin switch
+  [32mok[0m   settings lists syntax highlight plugin
+  [32mok[0m   source page loads bundled highlight assets
+  [32mok[0m   settings lists detected system formatter
+  [32mok[0m   settings lists rustfmt plugin card
+  [32mok[0m   settings lists external manifest plugin
+  [32mok[0m   settings reports broken manifest diagnostic
+  [32mok[0m   settings reports unavailable plugin reason
+  [32mok[0m   settings shows plugin directory
+  [32mok[0m   settings shows detector section id
+  [32mok[0m   settings groups core capabilities
+  [32mok[0m   settings groups content plugins
+  [32mok[0m   settings groups formatters
+  [32mok[0m   formatter cards do not show provider count chip
+  [32mok[0m   prettier help describes handled file types
+  [32mok[0m   system formatter help describes handled languages and extensions
+  [32mok[0m   formatter capabilities live in the `?` panel not the visible card body
+  [32mok[0m   every plugin card exposes its own `?` help
+  [32mok[0m   settings renders plugin switch checked
+  [32mok[0m   settings sections are collapsible details
+  [32mok[0m   settings sections start collapsed
+  [32mok[0m   settings summaries omit question help icons
+  [32mok[0m   settings plugin section expands
+  [32mok[0m   plugin capability groups are nested disclosures
+  [32mok[0m   formatter plugin cards expose per-tool path config
+  [32mok[0m   formatter path config expands inside plugin card
+  [32mok[0m   expanded formatter path config keeps small typography
+  [32mok[0m   all formatter titles match capability group title size
+  [32mok[0m   formatter help opens from keyboard focus inside its card
+  [32mok[0m   formatter help panel floats without being clipped by its card
+  [32mok[0m   formatter help text is selectable DOM text
+  [32mok[0m   formatter help panel is linked by aria-describedby
+  [32mok[0m   formatter help text is not user-select disabled
+  [32mok[0m   formatter help closes on Escape and returns focus
+  [32mok[0m   formatter path config carries its own `?` help
+  [32mok[0m   settings shows plugin dependency chips
+  [32mok[0m   export plugin card lists markdown and html dependencies with help
+  [32mok[0m   settings core plugin has no switch
+  [32mok[0m   no format button without provider
+  [32mok[0m   no formatter notice without provider
+  [32mok[0m   system tool adds format button
+  [32mok[0m   system provider attrs exposed
+  [32mok[0m   system formatter formats via server endpoint
+  [32mok[0m   system format toggle restores original
+  [32mok[0m   manifest plugin adds format button
+  [32mok[0m   manifest plugin formatter executes
+  [32mok[0m   relative manifest plugin adds format button
+  [32mok[0m   relative manifest plugin executes from plugin dir
+  [32mok[0m   failing formatter returns error status
+  [32mok[0m   failing formatter returns a classified failure
+  [32mok[0m   failing formatter explains itself in product language
+  [32mok[0m   failing formatter hides raw stderr
+  [32mok[0m   unmarked _format is a file path
+  [32mok[0m   unknown provider rejected
+  [32mok[0m   source page keeps plain HTML fallback
+  [32mok[0m   content search plugin finds body matches
+  [32mok[0m   new one-time link reopens settings
+  [32mok[0m   settings offers save and save-and-restart
+  [32mok[0m   save confirmation dialog opens for page edits
+  [32mok[0m   confirmation dialog lists page edits
+  [32mok[0m   settings save-and-restart invalidates page immediately
+  [32mok[0m   invalidated restart page hides settings form
+  [32mok[0m   server answers after plugin restart
+  [32mok[0m   settings switch persists to run-unit settings.toml
+  [32mok[0m   settings highlight switch persists to run-unit settings.toml
+  [32mok[0m   toggled off plugin hides format button after restart
+  [32mok[0m   toggled off plugin leaves no missing-formatter notice
+  [32mok[0m   highlight plugin off omits highlight assets and language class
+  [32mok[0m   highlight plugin off keeps source readable
+  [32mok[0m   settings shows switch off after restart
+  [32mok[0m   media plugin marks directory media row
+  [32mok[0m   source plugin contributes html source link
+  [32mok[0m   disabled prettier hides format button
+  [32mok[0m   disabled system formatter hides format button
+  [32mok[0m   settings shows disabled state
+  [32mok[0m   blocked dependent plugin shown
+  [32mok[0m   highlight plugin blocked by disabled source plugin
+  [32mok[0m   plugin card marks disabled dependency
+  [32mok[0m   disabled content search plugin hides body matches
+  [32mok[0m   base search still matches filenames
+  [32mok[0m   base search form says filename only
+  [32mok[0m   disabled source plugin falls back to raw file
+  [32mok[0m   disabled markdown plugin falls back to raw file
+  [32mok[0m   disabled media plugin removes directory preview marker
+  [32mok[0m   disabled source plugin removes html source action
+  [32mok[0m   disabled html plugin falls back to download
+  [32mok[0m   disabled source plugin raw html is inert text/plain
+  [32mok[0m   disabled source plugin raw html is not executed as html
+  [32mok[0m   disabled source plugin returns raw html bytes for raw=1
+  [32mok[0m   disabled html plugin xhtml falls back to raw download
+  [32mok[0m   disabled html plugin xhtml is an attachment
+  [32mok[0m   disabled source plugin raw xhtml is inert text/plain
+  [32mok[0m   disabled source plugin raw xhtml is not executed as html
+  [32mok[0m   settings shows core plugin cannot be disabled diagnostic
+  [32mok[0m   path probe outranks built-in prettier
+  [32mok[0m   path probe uses server engine
+  [32mok[0m   path probe formatter executes
+  [32mok[0m   formatter path settings page opens
+  [32mok[0m   PATH-probed formatter shows effective state and path
+  [32mok[0m   enabled formatter without executable shows ineffective state
+  [32mok[0m   formatter status pill sits next to plugin name
+  [32mok[0m   formatter path confirmation dialog opens without a profile dialog
+  [32mok[0m   formatter path save invalidates page for restart
+  [32mok[0m   server answers after formatter path restart
+  [32mok[0m   formatter path persisted to plugins.toml
+  [32mok[0m   configured biome path persisted
+  [32mok[0m   configured path outranks PATH probe
+  [32mok[0m   configured path formatter executes instead of PATH
+  [32mok[0m   settings reloads saved formatter path
+  [32mok[0m   configured formatter shows effective state and path
+  [32mok[0m   missing configured path falls back to PATH tool
+  [32mok[0m   PATH fallback formatter executes
+  [32mok[0m   missing path and PATH fall back to builtin prettier
+  [32mok[0m   no builtin fallback leaves unsupported type without formatter
+  [32mok[0m   unsupported type renders no missing-formatter notice
+  [32mok[0m   enabled formatter with missing path remains ineffective
+  [32mok[0m   failing external probe is primary provider
+  [32mok[0m   source page exposes fallback candidate list
+  [32mok[0m   external failure falls back to builtin formatter
+  [32mok[0m   fallback success does not show failure toast
+  [32mok[0m   content-changing system formatter is primary candidate
+  [32mok[0m   content-changing system candidate falls back to builtin formatter
+  [32mok[0m   content-changing system output is never shown
+  [32mok[0m   content gate fallback shows no failure toast
+  [32mok[0m   unsupported fallback chain candidate list only has external probe
+  [32mok[0m   all formatter fallbacks failing opens the failure dialog
+  [32mok[0m   failure dialog explains the reason without raw stderr
+  [32mok[0m   failure dialog keeps the original source untouched
+  [32mok[0m   failure dialog omits the old settings command and hint
+  [32mok[0m   failure dialog closes on keep
+  [32mok[0m   all formatter fallbacks failing leaves original source visible
+  [32mok[0m   failed formatter keeps no missing-formatter notice
+  [32mok[0m   failure dialog offers and applies conservative layout
+  [32mok[0m   conservative layout action renders a formatted view
+  [32mok[0m   upload tool settings session opens
+  [32mok[0m   settings uploads formatter executable and restarts
+  [32mok[0m   server answers after formatter upload restart
+  [32mok[0m   uploaded tool saved under global tools dir with content hash
+  [32mok[0m   uploaded tool content saved
+  [32mok[0m   uploaded tool path persisted to plugins.toml
+  [32mok[0m   uploaded tool becomes active formatter provider
+  [32mok[0m   unit plugin toggle disables formatter only in that unit
+  [32mok[0m   other unit keeps the formatter plugin enabled
+
+[plugins] PASS=146 FAIL=0
+(node:6988) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [plugins] 52.5s
+
+== feature: search ==
+  [32mok[0m   results grouped by file
+  [32mok[0m   markdown content result links to line
+  [32mok[0m   text result links to source line
+  [32mok[0m   results use 条结果 wording
+  [32mok[0m   case insensitive filename and body
+  [32mok[0m   hidden and node_modules skipped
+  [32mok[0m   chinese search
+  [32mok[0m   unknown extension text file searched by content
+  [32mok[0m   unknown extension text file links to line
+  [32mok[0m   binary file skipped for content search
+  [32mok[0m   current directory results rank before other results
+  [32mok[0m   folder name hit ranks first
+  [32mok[0m   real file basename hit ranks second, before content
+  [32mok[0m   content-only hits follow folder and basename hits
+  [32mok[0m   folder result has no line-hit rows
+  [32mok[0m   ancestor directory name yields only the folder result, not file basename hits
+  [32mok[0m   folder name hit is highlighted
+  [32mok[0m   file basename hit is highlighted
+  [32mok[0m   matching directory segment in a content result path is highlighted
+  [32mok[0m   every snippet occurrence is highlighted case-insensitively
+  [32mok[0m   highlighting never rewrites icons, badges or existing marks
+  [32mok[0m   highlighting is case-insensitive for uppercase queries
+  [32mok[0m   complete untruncated scan shows exact totals without 已显示
+  [32mok[0m   exact totals count files, folders and results separately
+  [32mok[0m   complete single-file scan gives plain totals
+  [32mok[0m   real directory keeps topbar search dir
+  [32mok[0m   real directory keeps hidden search dir input
+  [32mok[0m   invalid search dir redirects to canonical global search
+  [32mok[0m   invalid search dir redirect drops dir and keeps q
+  [32mok[0m   invalid search dir fallback renders global results
+  [32mok[0m   invalid search dir fallback form has no dir input
+  [32mok[0m   search form uses marker
+  [32mok[0m   mobile search header stays left aligned
+  [32mok[0m   topbar search submit lands on results
+  [32mok[0m   search submit shows the unified loading card with 正在搜索 and the search scene
+  [32mok[0m   search submit loading card appears after the anti-flash delay
+  [32mok[0m   search submit loading card is compact and centered
+  [32mok[0m   search result page has no leftover loading overlay
+  [32mok[0m   search page form submit lands on results
+  [32mok[0m   search page form submit shows the 正在搜索 loading card
+  [32mok[0m   search page form submit removes the loading card
+  [32mok[0m   progressive first batch capped
+  [32mok[0m   next cursor link present
+  [32mok[0m   partial batch meta says 已显示
+  [32mok[0m   partial batch result count is shown only, not a total
+  [32mok[0m   partial batch never claims exact totals
+  [32mok[0m   partial batch body is marked partial
+  [32mok[0m   empty partial scan says the per-batch count and shorter-keyword advice
+  [32mok[0m   old inaccurate scanned-prefix copy is gone
+  [32mok[0m   progressive second batch includes the remaining files
+  [32mok[0m   cursor page only reports shown counts
+  [32mok[0m   cursor page counts only the results it displays
+  [32mok[0m   cursor page never claims exact totals
+  [32mok[0m   cursor page records the from-cursor state
+  [32mok[0m   cursor page has no further continue link
+  [32mok[0m   per-file cap is reported as truncated
+  [32mok[0m   truncated scan shows 已显示 instead of exact file totals
+  [32mok[0m   truncated result count uses 5+
+  [32mok[0m   truncated scan is not marked exact
+  [32mok[0m   truncated scan has no continue link
+  [32mok[0m   continue search stacks the note above the centered button
+  [32mok[0m   continue note copy is accurate for the batch
+  [32mok[0m   continue button keeps the cursor link
+  [32mok[0m   desktop continue area has no horizontal overflow
+  [32mok[0m   JS continue appends the final batch and removes the button
+  [32mok[0m   JS append promotes totals to exact only after the scan completes
+  [32mok[0m   appended results are highlighted in filename and snippet
+  [32mok[0m   JS append never highlights icons or badges
+  [32mok[0m   narrow continue area stays centered, stacked and overflow-free
+  [32mok[0m   narrow continue button keeps its visible label
+  [32mok[0m   no-js page keeps the cursor link, avoids exact totals and does not fake highlighting
+  [32mok[0m   no-js continue navigates to the next batch page
+  [32mok[0m   no-js cursor page reports only shown counts
+  [32mok[0m   no-search route returns the shared 404 error page
+  [32mok[0m   no-search directory still opens before hitting the blocked route
+  [32mok[0m   no-search error page offers 返回上一页 and keeps 返回首页
+  [32mok[0m   no-search error page 返回上一页 returns to the previous directory
+
+[search] PASS=77 FAIL=0
+(node:7131) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [search] 9.1s
+
+== feature: security ==
+  [32mok[0m   strict csp default-src none
+  [32mok[0m   strict csp script nonce only
+  [32mok[0m   strict csp script no self
+  [32mok[0m   strict csp form-action self
+  [32mok[0m   strict csp connect-src self
+  [32mok[0m   nosniff header
+  [32mok[0m   untrusted markdown shows interstitial
+  [32mok[0m   raw bypasses trust interstitial
+  [32mok[0m   download bypasses trust interstitial
+  [32mok[0m   traversal rejected
+  [32mok[0m   search marker works
+  [32mok[0m   unmarked search is file path 404
+  [32mok[0m   unmarked nav is file path 404
+  [32mok[0m   safe mode blocks text
+  [32mok[0m   safe mode allows markdown
+  [32mok[0m   page csp nonce script renders
+  [32mok[0m   direct svg script blocked
+  [32mok[0m   cli help succeeds
+  [32mok[0m   cli help warns 0.0.0.0 has no auth and exposes root
+  [32mok[0m   cli help warns trust runs same-origin html scripts
+  [32mok[0m   settings page warns 0.0.0.0 exposes entire root without auth
+  [32mok[0m   settings page warns 0.0.0.0 exposes entire root without auth detail
+  [32mok[0m   settings page warns trust allows same-origin html scripts
+  [32mok[0m   settings browser page renders trust and host consequence notes
+  [32mok[0m   fifo path returns 404 without blocking
+  [32mok[0m   fifo request does not hang
+  [32mok[0m   symlink escape is forbidden
+  [32mok[0m   symlink escape leaks no bytes
+
+[security] PASS=28 FAIL=0
+(node:7181) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [security] 5.9s
+
+== feature: settings ==
+  [32mok[0m   topbar has no settings button
+  [32mok[0m   home page has no settings link
+  [32mok[0m   run unit has a settings.toml
+  [32mok[0m   main origin has no settings route
+  [32mok[0m   settings page requires a link
+  [32mok[0m   settings content hidden without a link
+  [32mok[0m   expired settings page explains session state
+  [32mok[0m   expired settings page names the run unit
+  [32mok[0m   settings origin unmarked settings is 404
+  [32mok[0m   settings origin does not expose root files
+  [32mok[0m   opening link redirects
+  [32mok[0m   link redirects to clean settings url
+  [32mok[0m   link sets a session cookie
+  [32mok[0m   session cookie is httpOnly
+  [32mok[0m   session cookie is same-site strict
+  [32mok[0m   session cookie is not persistent
+  [32mok[0m   settings link can be reopened within ttl
+  [32mok[0m   first session stays valid after reopening link
+  [32mok[0m   reopened session is valid too
+  [32mok[0m   run-unit settings page loads
+  [32mok[0m   settings page has heading
+  [32mok[0m   settings page is standalone
+  [32mok[0m   settings page has no site topbar
+  [32mok[0m   settings page has no nav panel or search
+  [32mok[0m   settings page mounts only the settings island
+  [32mok[0m   settings page shows the run-unit name
+  [32mok[0m   run-unit settings page has no profile dialog
+  [32mok[0m   run-unit settings page has no profile name field
+  [32mok[0m   removed settings port is not rendered
+  [32mok[0m   removed port tries is not rendered
+  [32mok[0m   settings form renders max preview
+  [32mok[0m   settings page has save-and-restart action
+  [32mok[0m   settings page has plain save action
+  [32mok[0m   settings page exposes session expiry timer
+  [32mok[0m   settings CSP blocks framing
+  [32mok[0m   settings sends X-Frame-Options DENY
+  [32mok[0m   settings rejects invalid max-preview
+  [32mok[0m   settings rejects a missing root
+  [32mok[0m   missing root explains the failure
+  [32mok[0m   settings rejects bad csrf
+  [32mok[0m   settings save without restart redirects
+  [32mok[0m   save without restart returns to clean url
+  [32mok[0m   save without restart persists to run-unit settings.toml
+  [32mok[0m   save without restart keeps the session
+  [32mok[0m   save without restart shows the saved notice
+  [32mok[0m   save without restart shows the new value
+  [32mok[0m   save without restart does not apply the new value yet
+  [32mok[0m   stale settings_revision is rejected
+  [32mok[0m   stale revision explains the conflict
+  [32mok[0m   stale save does not overwrite the file
+  [32mok[0m   refreshed settings page reads the disk value
+  [32mok[0m   settings save-and-restart redirects
+  [32mok[0m   server answers after restart
+  [32mok[0m   restart applied the saved max-preview
+  [32mok[0m   old session is invalid after restart
+  [32mok[0m   new link works after restart
+  [32mok[0m   page shows the saved value after restart
+  [32mok[0m   page shows the run-unit name after restart
+  [32mok[0m   browser opens the run-unit settings page
+  [32mok[0m   browser settings page has no site topbar
+  [32mok[0m   browser lands on the clean settings url
+  [32mok[0m   settings reload keeps the session
+  [32mok[0m   run creates and starts a named run unit
+  [32mok[0m   new run unit stores its options
+  [32mok[0m   running the same unit again exits cleanly
+  [32mok[0m   running unit reports its code and address
+  [32mok[0m   running unit keeps its persisted value
+  [32mok[0m   --from to an existing unit fails
+  [32mok[0m   --from existing unit explains the conflict
+  [32mok[0m   --from starts a new unit
+  [32mok[0m   --from copies source config and overlays options
+  [32mok[0m   --from copy keeps the source root
+  [32mok[0m   same-name run starts the existing unit
+  [32mok[0m   same-name run writes options back to its settings.toml
+  [32mok[0m   named run-unit starts
+  [32mok[0m   settings-link accepts the run-unit name
+  [32mok[0m   named run-unit link is printed
+  [32mok[0m   named run-unit link opens a settings session
+  [32mok[0m   named run-unit settings page loads
+  [32mok[0m   settings page shows the run-unit name
+  [32mok[0m   expired settings page names the run unit
+  [32mok[0m   global settings-link rejects a run-unit name
+  [32mok[0m   global settings-link succeeds without a run unit
+  [32mok[0m   global settings-link prints a link
+  [32mok[0m   global link opens a session
+  [32mok[0m   global cookie is HttpOnly
+  [32mok[0m   global cookie is SameSite Strict
+  [32mok[0m   global settings page loads
+  [32mok[0m   global page has its own heading
+  [32mok[0m   global page edits formatter paths
+  [32mok[0m   global page lists trust entries
+  [32mok[0m   global page omits run-unit settings fields
+  [32mok[0m   global page exposes both revisions
+  [32mok[0m   global settings save succeeds
+  [32mok[0m   global save writes formatter path
+  [32mok[0m   global save writes trust state
+  [32mok[0m   global save writes security level
+  [32mok[0m   global save shows the saved notice
+  [32mok[0m   global save rejects a stale revision
+  [32mok[0m   global stale save explains the conflict
+  [32mok[0m   stale global save leaves the formatter path unchanged
+
+[settings] PASS=101 FAIL=0
+(node:7204) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [settings] 6.0s
+
+== feature: source ==
+  [32mok[0m   source title in topbar
+  [32mok[0m   line anchor present
+  [32mok[0m   line numbers rendered
+  [32mok[0m   highlight.js colors source
+  [32mok[0m   file copy action enters copied state
+  [32mok[0m   file copy action copies decoded source
+  [32mok[0m   file copy action returns to idle after feedback delay
+  [32mok[0m   find panel opens
+  [32mok[0m   find returns matches
+  [32mok[0m   format button present for json
+  [32mok[0m   format button reflects active state immediately
+  [32mok[0m   fast format does not flash loading overlay
+  [32mok[0m   format view appears
+  [32mok[0m   format loading overlay removed after completion
+  [32mok[0m   format view has formatted line numbers
+  [32mok[0m   format view line numbers keep 21px line spacing
+  [32mok[0m   format view line anchors are unique and active
+  [32mok[0m   find marks formatted view without duplicating hidden roots
+  [32mok[0m   format toggle restores original
+  [32mok[0m   format toggle restores original line anchors
+  [32mok[0m   slow format hides overlay before threshold
+  [32mok[0m   slow format shows unified loading card after delay
+  [32mok[0m   slow format uses the format scene animation
+  [32mok[0m   format loading card shows no explanatory detail line
+  [32mok[0m   format loading overlay is a full-screen translucent scrim with a compact centered card
+  [32mok[0m   format loading overlay has no opaque block over the code area
+  [32mok[0m   slow format completes and removes overlay
+  [32mok[0m   reduced-motion format keeps the static format scene frame
+  [32mok[0m   reduced-motion format completes and removes overlay
+  [32mok[0m   format works for data.json
+  [32mok[0m   data.json keeps token sequence and raw literals
+  [32mok[0m   data.json passes content-preservation gate
+  [32mok[0m   data.json formatted text drops trailing newline
+  [32mok[0m   data.json line numbers match formatted lines
+  [32mok[0m   data.json formats into multiple lines
+  [32mok[0m   JSON formatting expands nested objects and arrays
+  [32mok[0m   format works for script.js
+  [32mok[0m   script.js keeps token sequence and raw literals
+  [32mok[0m   script.js passes content-preservation gate
+  [32mok[0m   script.js formatted text drops trailing newline
+  [32mok[0m   script.js line numbers match formatted lines
+  [32mok[0m   script.js formats into multiple lines
+  [32mok[0m   script.js keeps original mixed semicolon positions
+  [32mok[0m   script.js gets no Prettier-added semicolon after return
+  [32mok[0m   format works for no-semi.js
+  [32mok[0m   no-semi.js keeps token sequence and raw literals
+  [32mok[0m   no-semi.js passes content-preservation gate
+  [32mok[0m   no-semi.js formatted text drops trailing newline
+  [32mok[0m   no-semi.js line numbers match formatted lines
+  [32mok[0m   no-semi.js formats into multiple lines
+  [32mok[0m   no-semi.js keeps zero semicolons
+  [32mok[0m   no-semi.js keeps single quotes
+  [32mok[0m   no-semi.js uses style-matched Prettier layout
+  [32mok[0m   format works for mixed-quotes.js
+  [32mok[0m   mixed-quotes.js keeps token sequence and raw literals
+  [32mok[0m   mixed-quotes.js passes content-preservation gate
+  [32mok[0m   mixed-quotes.js formatted text drops trailing newline
+  [32mok[0m   mixed-quotes.js line numbers match formatted lines
+  [32mok[0m   mixed-quotes.js formats into multiple lines
+  [32mok[0m   mixed-quotes.js keeps double-quoted first literal
+  [32mok[0m   mixed-quotes.js keeps single-quoted second literal
+  [32mok[0m   mixed-quotes.js keeps original semicolon count
+  [32mok[0m   format works for module.mjs
+  [32mok[0m   module.mjs keeps token sequence and raw literals
+  [32mok[0m   module.mjs passes content-preservation gate
+  [32mok[0m   module.mjs formatted text drops trailing newline
+  [32mok[0m   module.mjs line numbers match formatted lines
+  [32mok[0m   module.mjs formats into multiple lines
+  [32mok[0m   format works for legacy.cjs
+  [32mok[0m   legacy.cjs keeps token sequence and raw literals
+  [32mok[0m   legacy.cjs passes content-preservation gate
+  [32mok[0m   legacy.cjs formatted text drops trailing newline
+  [32mok[0m   legacy.cjs line numbers match formatted lines
+  [32mok[0m   legacy.cjs formats into multiple lines
+  [32mok[0m   format works for component.jsx
+  [32mok[0m   component.jsx keeps token sequence and raw literals
+  [32mok[0m   component.jsx passes content-preservation gate
+  [32mok[0m   component.jsx formatted text drops trailing newline
+  [32mok[0m   component.jsx line numbers match formatted lines
+  [32mok[0m   component.jsx formats into multiple lines
+  [32mok[0m   format works for types.ts
+  [32mok[0m   types.ts keeps token sequence and raw literals
+  [32mok[0m   types.ts passes content-preservation gate
+  [32mok[0m   types.ts formatted text drops trailing newline
+  [32mok[0m   types.ts line numbers match formatted lines
+  [32mok[0m   types.ts formats into multiple lines
+  [32mok[0m   format works for component.tsx
+  [32mok[0m   component.tsx keeps token sequence and raw literals
+  [32mok[0m   component.tsx passes content-preservation gate
+  [32mok[0m   component.tsx formatted text drops trailing newline
+  [32mok[0m   component.tsx line numbers match formatted lines
+  [32mok[0m   component.tsx formats into multiple lines
+  [32mok[0m   format works for styles.css
+  [32mok[0m   styles.css keeps token sequence and raw literals
+  [32mok[0m   styles.css passes content-preservation gate
+  [32mok[0m   styles.css formatted text drops trailing newline
+  [32mok[0m   styles.css line numbers match formatted lines
+  [32mok[0m   styles.css formats into multiple lines
+  [32mok[0m   CSS fallback adds no semicolons
+  [32mok[0m   CSS fallback keeps selector/value spacing
+  [32mok[0m   format works for normal.css
+  [32mok[0m   normal.css keeps token sequence and raw literals
+  [32mok[0m   normal.css passes content-preservation gate
+  [32mok[0m   normal.css formatted text drops trailing newline
+  [32mok[0m   normal.css line numbers match formatted lines
+  [32mok[0m   normal.css formats into multiple lines
+  [32mok[0m   normal CSS still formats through Prettier
+  [32mok[0m   format works for styles.scss
+  [32mok[0m   styles.scss keeps token sequence and raw literals
+  [32mok[0m   styles.scss passes content-preservation gate
+  [32mok[0m   styles.scss formatted text drops trailing newline
+  [32mok[0m   styles.scss line numbers match formatted lines
+  [32mok[0m   styles.scss formats into multiple lines
+  [32mok[0m   styles.scss fallback adds no semicolons
+  [32mok[0m   format works for styles.less
+  [32mok[0m   styles.less keeps token sequence and raw literals
+  [32mok[0m   styles.less passes content-preservation gate
+  [32mok[0m   styles.less formatted text drops trailing newline
+  [32mok[0m   styles.less line numbers match formatted lines
+  [32mok[0m   styles.less formats into multiple lines
+  [32mok[0m   styles.less fallback adds no semicolons
+  [32mok[0m   format works for page.html
+  [32mok[0m   page.html keeps token sequence and raw literals
+  [32mok[0m   page.html passes content-preservation gate
+  [32mok[0m   page.html formatted text drops trailing newline
+  [32mok[0m   page.html line numbers match formatted lines
+  [32mok[0m   page.html formats into multiple lines
+  [32mok[0m   page.html does not get self-closing void slashes added
+  [32mok[0m   format works for legacy.htm
+  [32mok[0m   legacy.htm keeps token sequence and raw literals
+  [32mok[0m   legacy.htm passes content-preservation gate
+  [32mok[0m   legacy.htm formatted text drops trailing newline
+  [32mok[0m   legacy.htm line numbers match formatted lines
+  [32mok[0m   legacy.htm formats into multiple lines
+  [32mok[0m   legacy.htm does not get self-closing void slashes added
+  [32mok[0m   format works for page.xhtml
+  [32mok[0m   page.xhtml keeps token sequence and raw literals
+  [32mok[0m   page.xhtml passes content-preservation gate
+  [32mok[0m   page.xhtml formatted text drops trailing newline
+  [32mok[0m   page.xhtml line numbers match formatted lines
+  [32mok[0m   page.xhtml formats into multiple lines
+  [32mok[0m   format works for page.xht
+  [32mok[0m   page.xht keeps token sequence and raw literals
+  [32mok[0m   page.xht passes content-preservation gate
+  [32mok[0m   page.xht formatted text drops trailing newline
+  [32mok[0m   page.xht line numbers match formatted lines
+  [32mok[0m   page.xht formats into multiple lines
+  [32mok[0m   format works for notes.md
+  [32mok[0m   notes.md keeps token sequence and raw literals
+  [32mok[0m   notes.md passes content-preservation gate
+  [32mok[0m   notes.md formatted text drops trailing newline
+  [32mok[0m   notes.md line numbers match formatted lines
+  [32mok[0m   notes.md formats into multiple lines
+  [32mok[0m   format works for guide.markdown
+  [32mok[0m   guide.markdown keeps token sequence and raw literals
+  [32mok[0m   guide.markdown passes content-preservation gate
+  [32mok[0m   guide.markdown formatted text drops trailing newline
+  [32mok[0m   guide.markdown line numbers match formatted lines
+  [32mok[0m   guide.markdown formats into multiple lines
+  [32mok[0m   format works for config.yaml
+  [32mok[0m   config.yaml keeps token sequence and raw literals
+  [32mok[0m   config.yaml passes content-preservation gate
+  [32mok[0m   config.yaml formatted text drops trailing newline
+  [32mok[0m   config.yaml line numbers match formatted lines
+  [32mok[0m   config.yaml formats into multiple lines
+  [32mok[0m   YAML double-quoted values stay double quoted
+  [32mok[0m   format works for config.yml
+  [32mok[0m   config.yml keeps token sequence and raw literals
+  [32mok[0m   config.yml passes content-preservation gate
+  [32mok[0m   config.yml formatted text drops trailing newline
+  [32mok[0m   config.yml line numbers match formatted lines
+  [32mok[0m   config.yml formats into multiple lines
+  [32mok[0m   format works for mixed.yaml
+  [32mok[0m   mixed.yaml keeps token sequence and raw literals
+  [32mok[0m   mixed.yaml passes content-preservation gate
+  [32mok[0m   mixed.yaml formatted text drops trailing newline
+  [32mok[0m   mixed.yaml line numbers match formatted lines
+  [32mok[0m   mixed.yaml formats into multiple lines
+  [32mok[0m   YAML single quote preserved
+  [32mok[0m   YAML double quote preserved
+  [32mok[0m   YAML mixed quotes are not normalized
+  [32mok[0m   YAML flow map keeps single-quoted host
+  [32mok[0m   YAML flow list keeps double-quoted item
+  [32mok[0m   YAML block scalar keeps indentation and lines
+  [32mok[0m   YAML comment raw text preserved
+  [32mok[0m   format works for doc.mdx
+  [32mok[0m   doc.mdx keeps token sequence and raw literals
+  [32mok[0m   doc.mdx passes content-preservation gate
+  [32mok[0m   doc.mdx formatted text drops trailing newline
+  [32mok[0m   doc.mdx line numbers match formatted lines
+  [32mok[0m   doc.mdx formats into multiple lines
+  [32mok[0m   format works for data.json5
+  [32mok[0m   data.json5 keeps token sequence and raw literals
+  [32mok[0m   data.json5 passes content-preservation gate
+  [32mok[0m   data.json5 formatted text drops trailing newline
+  [32mok[0m   data.json5 line numbers match formatted lines
+  [32mok[0m   JSON5 keeps its original trailing comma
+  [32mok[0m   format works for data.jsonc
+  [32mok[0m   data.jsonc keeps token sequence and raw literals
+  [32mok[0m   data.jsonc passes content-preservation gate
+  [32mok[0m   data.jsonc formatted text drops trailing newline
+  [32mok[0m   data.jsonc line numbers match formatted lines
+  [32mok[0m   data.jsonc formats into multiple lines
+  [32mok[0m   JSONC does not gain a trailing comma
+  [32mok[0m   JSONC comment raw text preserved
+  [32mok[0m   format works for tag.vue
+  [32mok[0m   tag.vue keeps token sequence and raw literals
+  [32mok[0m   tag.vue passes content-preservation gate
+  [32mok[0m   tag.vue formatted text drops trailing newline
+  [32mok[0m   tag.vue line numbers match formatted lines
+  [32mok[0m   tag.vue formats into multiple lines
+  [32mok[0m   Vue script content is preserved verbatim
+  [32mok[0m   format works for widget.svelte
+  [32mok[0m   widget.svelte keeps token sequence and raw literals
+  [32mok[0m   widget.svelte passes content-preservation gate
+  [32mok[0m   widget.svelte formatted text drops trailing newline
+  [32mok[0m   widget.svelte line numbers match formatted lines
+  [32mok[0m   widget.svelte formats into multiple lines
+  [32mok[0m   Svelte script content is preserved verbatim without added semicolons
+  [32mok[0m   format works for schema.graphql
+  [32mok[0m   schema.graphql keeps token sequence and raw literals
+  [32mok[0m   schema.graphql passes content-preservation gate
+  [32mok[0m   schema.graphql formatted text drops trailing newline
+  [32mok[0m   schema.graphql line numbers match formatted lines
+  [32mok[0m   schema.graphql formats into multiple lines
+  [32mok[0m   format works for query.gql
+  [32mok[0m   query.gql keeps token sequence and raw literals
+  [32mok[0m   query.gql passes content-preservation gate
+  [32mok[0m   query.gql formatted text drops trailing newline
+  [32mok[0m   query.gql line numbers match formatted lines
+  [32mok[0m   query.gql formats into multiple lines
+  [32mok[0m   format works for config.xml
+  [32mok[0m   config.xml keeps token sequence and raw literals
+  [32mok[0m   config.xml passes content-preservation gate
+  [32mok[0m   config.xml formatted text drops trailing newline
+  [32mok[0m   config.xml line numbers match formatted lines
+  [32mok[0m   config.xml formats into multiple lines
+  [32mok[0m   XML formatting expands nested tags
+  [32mok[0m   xsd label shown
+  [32mok[0m   xsd highlights as xml
+  [32mok[0m   format works for schema.xsd
+  [32mok[0m   schema.xsd formats into multiple lines
+  [32mok[0m   XSD formatting expands nested schema tags
+  [32mok[0m   format works for settings.ini
+  [32mok[0m   settings.ini keeps token sequence and raw literals
+  [32mok[0m   settings.ini passes content-preservation gate
+  [32mok[0m   settings.ini formatted text drops trailing newline
+  [32mok[0m   settings.ini line numbers match formatted lines
+  [32mok[0m   settings.ini formats into multiple lines
+  [32mok[0m   format works for legacy.cfg
+  [32mok[0m   legacy.cfg keeps token sequence and raw literals
+  [32mok[0m   legacy.cfg passes content-preservation gate
+  [32mok[0m   legacy.cfg formatted text drops trailing newline
+  [32mok[0m   legacy.cfg line numbers match formatted lines
+  [32mok[0m   legacy.cfg formats into multiple lines
+  [32mok[0m   format works for legacy.conf
+  [32mok[0m   legacy.conf keeps token sequence and raw literals
+  [32mok[0m   legacy.conf passes content-preservation gate
+  [32mok[0m   legacy.conf formatted text drops trailing newline
+  [32mok[0m   legacy.conf line numbers match formatted lines
+  [32mok[0m   legacy.conf formats into multiple lines
+  [32mok[0m   format works for app.properties
+  [32mok[0m   app.properties keeps token sequence and raw literals
+  [32mok[0m   app.properties passes content-preservation gate
+  [32mok[0m   app.properties formatted text drops trailing newline
+  [32mok[0m   app.properties line numbers match formatted lines
+  [32mok[0m   app.properties formats into multiple lines
+  [32mok[0m   properties colon separator is not rewritten to equals
+  [32mok[0m   format works for long.properties
+  [32mok[0m   long.properties keeps token sequence and raw literals
+  [32mok[0m   long.properties passes content-preservation gate
+  [32mok[0m   long.properties formatted text drops trailing newline
+  [32mok[0m   long.properties line numbers match formatted lines
+  [32mok[0m   long.properties formats into multiple lines
+  [32mok[0m   properties long comment keeps .aspx URL intact
+  [32mok[0m   properties long comments are not folded into extra comment lines
+  [32mok[0m   properties long URL stays on one line
+  [32mok[0m   properties long value stays on one line
+  [32mok[0m   format works for app.env
+  [32mok[0m   app.env keeps token sequence and raw literals
+  [32mok[0m   app.env passes content-preservation gate
+  [32mok[0m   app.env formatted text drops trailing newline
+  [32mok[0m   app.env line numbers match formatted lines
+  [32mok[0m   app.env formats into multiple lines
+  [32mok[0m   format works for .editorconfig
+  [32mok[0m   .editorconfig keeps token sequence and raw literals
+  [32mok[0m   .editorconfig passes content-preservation gate
+  [32mok[0m   .editorconfig formatted text drops trailing newline
+  [32mok[0m   .editorconfig line numbers match formatted lines
+  [32mok[0m   .editorconfig formats into multiple lines
+  [32mok[0m   format works for Sample.java
+  [32mok[0m   Sample.java keeps token sequence and raw literals
+  [32mok[0m   Sample.java passes content-preservation gate
+  [32mok[0m   Sample.java formatted text drops trailing newline
+  [32mok[0m   Sample.java line numbers match formatted lines
+  [32mok[0m   Sample.java formats into multiple lines
+  [32mok[0m   Java formatting uses dedicated worker
+  [32mok[0m   DTD label for /format/legacy.dtd
+  [32mok[0m   DTD highlight class for /format/legacy.dtd
+  [32mok[0m   DTD source highlights for /format/legacy.dtd
+  [32mok[0m   DTD hides format button for /format/legacy.dtd
+  [32mok[0m   DTD exposes no format provider attrs for /format/legacy.dtd
+  [32mok[0m   DTD renders no formatter notice for /format/legacy.dtd
+  [32mok[0m   DTD page copy does not mention a missing builtin formatter for /format/legacy.dtd
+  [32mok[0m   DTD page copy does not tell users to install shfmt for /format/legacy.dtd
+  [32mok[0m   DTD page copy does not point at the plugin directory for /format/legacy.dtd
+  [32mok[0m   BAT label for /format/script.bat
+  [32mok[0m   BAT highlight class for /format/script.bat
+  [32mok[0m   BAT source highlights for /format/script.bat
+  [32mok[0m   BAT hides format button for /format/script.bat
+  [32mok[0m   BAT exposes no format provider attrs for /format/script.bat
+  [32mok[0m   BAT renders no formatter notice for /format/script.bat
+  [32mok[0m   BAT page copy does not mention a missing builtin formatter for /format/script.bat
+  [32mok[0m   BAT page copy does not tell users to install shfmt for /format/script.bat
+  [32mok[0m   BAT page copy does not point at the plugin directory for /format/script.bat
+  [32mok[0m   BAT label for /format/helper.cmd
+  [32mok[0m   BAT highlight class for /format/helper.cmd
+  [32mok[0m   BAT source highlights for /format/helper.cmd
+  [32mok[0m   BAT hides format button for /format/helper.cmd
+  [32mok[0m   BAT exposes no format provider attrs for /format/helper.cmd
+  [32mok[0m   BAT renders no formatter notice for /format/helper.cmd
+  [32mok[0m   BAT page copy does not mention a missing builtin formatter for /format/helper.cmd
+  [32mok[0m   BAT page copy does not tell users to install shfmt for /format/helper.cmd
+  [32mok[0m   BAT page copy does not point at the plugin directory for /format/helper.cmd
+  [32mok[0m   large formatted view uses chunks
+  [32mok[0m   large formatted view restores lazy highlight
+  [32mok[0m   large formatted view chunks cover every line
+  [32mok[0m   large formatted view drops the trailing newline line
+  [32mok[0m   large formatted view keeps token content
+  [32mok[0m   large formatted view keeps code column aligned
+  [32mok[0m   format button hidden for unsupported language
+  [32mok[0m   extensionless text source page
+  [32mok[0m   mdx source page
+  [32mok[0m   minimap island mounted on source page
+  [32mok[0m   minimap scrollbar stays inside island
+  [32mok[0m   minimap blends with card surface without border
+  [32mok[0m   minimap back-to-top clears scrollbar
+  [32mok[0m   320 source collapses actions and metadata into aligned rows
+  [32mok[0m   320 source info menu keeps all metadata chips
+  [32mok[0m   320 source more menu shows labeled actions
+  [32mok[0m   320 source scrollbar stays inside island without page bounce
+  [32mok[0m   320 format keeps back-to-top position and scrollbar gap
+  [32mok[0m   Shell source label without tools (/format/deploy.sh)
+  [32mok[0m   Shell hides format button without a formatter (/format/deploy.sh)
+  [32mok[0m   Shell exposes no format provider attrs without a formatter (/format/deploy.sh)
+  [32mok[0m   Shell renders no formatter note without a formatter (/format/deploy.sh)
+  [32mok[0m   Shell renders no formatter marker without a formatter (/format/deploy.sh)
+  [32mok[0m   Shell never tells users to install shfmt (/format/deploy.sh)
+  [32mok[0m   Shell never says a builtin formatter is missing (/format/deploy.sh)
+  [32mok[0m   Shell never points at the plugin directory (/format/deploy.sh)
+  [32mok[0m   Shell keeps the copy action without a formatter (/format/deploy.sh)
+  [32mok[0m   Shell keeps the find action without a formatter (/format/deploy.sh)
+  [32mok[0m   DTD source label without tools (/format/legacy.dtd)
+  [32mok[0m   DTD hides format button without a formatter (/format/legacy.dtd)
+  [32mok[0m   DTD exposes no format provider attrs without a formatter (/format/legacy.dtd)
+  [32mok[0m   DTD renders no formatter note without a formatter (/format/legacy.dtd)
+  [32mok[0m   DTD renders no formatter marker without a formatter (/format/legacy.dtd)
+  [32mok[0m   DTD never tells users to install shfmt (/format/legacy.dtd)
+  [32mok[0m   DTD never says a builtin formatter is missing (/format/legacy.dtd)
+  [32mok[0m   DTD never points at the plugin directory (/format/legacy.dtd)
+  [32mok[0m   DTD keeps the copy action without a formatter (/format/legacy.dtd)
+  [32mok[0m   DTD keeps the find action without a formatter (/format/legacy.dtd)
+  [32mok[0m   BAT source label without tools (/format/script.bat)
+  [32mok[0m   BAT hides format button without a formatter (/format/script.bat)
+  [32mok[0m   BAT exposes no format provider attrs without a formatter (/format/script.bat)
+  [32mok[0m   BAT renders no formatter note without a formatter (/format/script.bat)
+  [32mok[0m   BAT renders no formatter marker without a formatter (/format/script.bat)
+  [32mok[0m   BAT never tells users to install shfmt (/format/script.bat)
+  [32mok[0m   BAT never says a builtin formatter is missing (/format/script.bat)
+  [32mok[0m   BAT never points at the plugin directory (/format/script.bat)
+  [32mok[0m   BAT keeps the copy action without a formatter (/format/script.bat)
+  [32mok[0m   BAT keeps the find action without a formatter (/format/script.bat)
+  [32mok[0m   BAT source label without tools (/format/helper.cmd)
+  [32mok[0m   BAT hides format button without a formatter (/format/helper.cmd)
+  [32mok[0m   BAT exposes no format provider attrs without a formatter (/format/helper.cmd)
+  [32mok[0m   BAT renders no formatter note without a formatter (/format/helper.cmd)
+  [32mok[0m   BAT renders no formatter marker without a formatter (/format/helper.cmd)
+  [32mok[0m   BAT never tells users to install shfmt (/format/helper.cmd)
+  [32mok[0m   BAT never says a builtin formatter is missing (/format/helper.cmd)
+  [32mok[0m   BAT never points at the plugin directory (/format/helper.cmd)
+  [32mok[0m   BAT keeps the copy action without a formatter (/format/helper.cmd)
+  [32mok[0m   BAT keeps the find action without a formatter (/format/helper.cmd)
+  [32mok[0m   shfmt presence exposes the shell formatter provider
+  [32mok[0m   shfmt presence shows the format action
+  [32mok[0m   shfmt presence adds no missing-formatter note
+  [32mok[0m   system tool outranks builtin prettier when present
+  [32mok[0m   system tool outranks builtin prettier for markdown
+  [32mok[0m   safe mode keeps non-whitelisted shell text hidden
+  [32mok[0m   safe mode 404 page shows no missing-formatter note
+  [32mok[0m   safe mode 404 page shows no formatter install hint
+  [32mok[0m   safe markdown source stays a rendered source page
+  [32mok[0m   safe mode falls back from system tool to builtin prettier
+  [32mok[0m   safe mode keeps the builtin prettier button
+  [32mok[0m   safe mode shows no missing-formatter note for markdown
+  [32mok[0m   safe mode shows no missing-formatter copy for markdown
+  [32mok[0m   safe html source keeps its builtin prettier provider
+  [32mok[0m   safe mode rejects server-side formatter execution
+  [32mok[0m   lightweight source mode
+  [32mok[0m   lightweight mode disables format button
+  [32mok[0m   lightweight mode disables highlight.js
+  [32mok[0m   lightweight mode keeps download
+  [32mok[0m   large source chunked
+  [32mok[0m   large source full text retained
+  [32mok[0m   long single line advertises soft wrap
+  [32mok[0m   long single line is wrapped and reaches a highlight outcome
+  [32mok[0m   long single line paints a tall but visible first line
+  [32mok[0m   long single line gutter follows the wrapped height
+  [32mok[0m   long single line keeps its exact text
+  [32mok[0m   long single line does not overflow the document
+  [32mok[0m   long single line keeps the L1 target overlay
+  [32mok[0m   long single line can scroll through its wrapped height
+  [32mok[0m   long single line stays searchable
+  [32mok[0m   mixed long lines keep every gutter number aligned
+  [32mok[0m   mixed long line actually wraps
+  [32mok[0m   mixed long line L2 overlay follows the wrapped line
+
+[source] PASS=415 FAIL=0
+(node:7261) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [source] 37.4s
+
+FEATURE SUITES: 16 modules, PASS=2146, FAIL=0 (402.1s)
+  (402s)
+
+== TTY trust ==
+  [32mok[0m   TTY 显示信任询问
+  [32mok[0m   TTY 显示信任后果说明
+  [32mok[0m   TTY 启动后标记 trusted
+  [32mok[0m   信任配置已写入
+  [32mok[0m   配置记录 trusted = true
+  [32mok[0m   第二次不再询问
+  [32mok[0m   第二次日志无询问
+  [32mok[0m   第二次直接渲染
+  [32mok[0m   非交互默认 untrusted
+  [32mok[0m   非交互出现拦截面
+  [32mok[0m   非交互默认不持久化
+
+PASS=11 FAIL=0
+  (2s)
+
+== source performance ==
+(node:7452) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [32mok[0m   100 KB text: 117 ms (budget 1500 ms)
+  [32mok[0m   1 MB text: 77 ms (budget 1500 ms)
+  [32mok[0m   10 MB text: 152 ms (budget 3000 ms)
+  [32mok[0m   1 MB Rust: 89 ms (budget 1500 ms)
+
+performance budgets passed
+  (1s)
+
+== artifact smoke ==
+  [32mok[0m   目录页
+  [32mok[0m   Markdown 渲染
+  [32mok[0m   资产内嵌
+  [32mok[0m   下载原始字节
+  [32mok[0m   下载头
+  [32mok[0m   CSP nonce
+  [32mok[0m   nosniff
+
+PASS=7 FAIL=0
+
+ALL LOCAL CHECKS PASSED

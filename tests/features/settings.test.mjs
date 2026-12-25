@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { settingsField, settingsText, settingsFormValues, postSettings, readSettingsPage } from './settings-helpers.mjs';
 import { runGlobalSettingsScenario } from './settings-global.mjs';
+import { runRunCliScenario } from './settings-run-cli.mjs';
 import { runNamedSettingsLinkScenario } from './settings-named-link.mjs';
 
 export default async function run(check) {
@@ -124,6 +125,7 @@ export default async function run(check) {
     await browser.close();
     await server.stop();
   }
+  await runRunCliScenario(check, server.binary);
   await runNamedSettingsLinkScenario(check, server);
   await runGlobalSettingsScenario(check, server.binary);
 }

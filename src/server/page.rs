@@ -637,10 +637,10 @@ fn instance_info_html(state: &AppState) -> String {
         .runtime
         .as_ref()
         .map(|runtime| {
-            let code = escape_html(&runtime.instance.code);
+            let code = escape_html(&runtime.instance.unit_name());
             let (kind_key, kind_label, profile_value) = match runtime.instance.profile_location() {
-                Some(location) => ("profile", "持久实例", location.display_name()),
-                None => ("ephemeral", "临时实例", "无（仅内存配置）".to_string()),
+                Some(location) => ("profile", "运行单元", location.display_name()),
+                None => ("ephemeral", "运行单元", "无（仅内存配置）".to_string()),
             };
             let kind_class = if kind_key == "profile" { " is-profile" } else { "" };
             let info_icon = icon("info");
@@ -655,9 +655,9 @@ fn instance_info_html(state: &AppState) -> String {
                  <div class=\"instance-rows\">\
                  <div class=\"instance-row\"><span class=\"instance-key\">类型</span>\
                  <span class=\"instance-value\"><span class=\"instance-pill{kind_class}\">{kind_label}</span></span></div>\
-                 <div class=\"instance-row\"><span class=\"instance-key\">Profile</span>\
+                 <div class=\"instance-row\"><span class=\"instance-key\">运行单元</span>\
                  <span class=\"instance-value instance-profile\">{profile}</span></div>\
-                 <div class=\"instance-row\"><span class=\"instance-key\">运行码</span>\
+                 <div class=\"instance-row\"><span class=\"instance-key\">标识</span>\
                  <span class=\"instance-value\"><code class=\"instance-code\">{code}</code></span></div></div>\
                  </div></div>",
                 info_icon = info_icon,
