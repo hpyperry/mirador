@@ -198,7 +198,7 @@ export default async function run(check) {
           dy: Math.abs((c.top + c.height / 2) - (g.top + g.height / 2)),
           marginBottom: getComputedStyle(glyph).marginBottom,
           circleTop: c.top, top: c.top + c.height, cardTop: k.top,
-          stateCenter: s.top + s.height / 2, cardCenter: k.top + k.height / 2,
+          stateTop: s.top,
           overflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
         };
       })()`);
@@ -219,8 +219,8 @@ export default async function run(check) {
         shallowGeometry.circle.width === 72 && shallowGeometry.circle.height === 72 &&
         shallowGeometry.glyph.width === 36 && shallowGeometry.glyph.height === 36 &&
         shallowGeometry.dx <= 0.5 && shallowGeometry.dy <= 0.5 && shallowGeometry.marginBottom === '0px', true, JSON.stringify(shallowGeometry));
-      check.eq('1440 empty state sits in the vertical middle of the content island', Boolean(shallowGeometry) &&
-        Math.abs(shallowGeometry.stateCenter - shallowGeometry.cardCenter) <= 2 && shallowGeometry.overflow, true, JSON.stringify(shallowGeometry));
+      check.eq('1440 empty state top-aligns with the content island like other notices', Boolean(shallowGeometry) &&
+        Math.abs(shallowGeometry.stateTop - shallowGeometry.cardTop) <= 1 && shallowGeometry.overflow, true, JSON.stringify(shallowGeometry));
       check.eq('empty state never leaks old colloquial copy or internal filter rules', await page.evaluate(`(() => {
         const text = document.querySelector('.empty-state')?.textContent || '';
         return ['这里还是空的', '看看别处', 'node_modules', '隐藏或跳过', '被过滤'].every((word) => !text.includes(word));

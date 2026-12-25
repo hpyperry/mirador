@@ -240,10 +240,6 @@ html.no-js .field-help__badge { display: none; }
 @media (hover: hover) {
   .empty-state.empty-a .page-actions .action:not(.primary):hover { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
 }
-@media (min-width: 721px) {
-  body[data-page="dir"] .content-card--empty { display: flex; flex-direction: column; }
-  body[data-page="dir"] .content-card--empty > .empty-state.empty-a { margin-top: auto; margin-bottom: auto; }
-}
 @media (max-width: 720px) {
   .empty-state.empty-a { width: 100%; padding: 52px 22px 48px; }
   .empty-state.empty-a .empty-icon { width: 64px; height: 64px; margin-bottom: 18px; }

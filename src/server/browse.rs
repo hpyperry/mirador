@@ -666,8 +666,8 @@ fn empty_state_html(rel: &str, filtered: usize, safe: bool) -> String {
 }
 
 /// Directory island body: rows when present, otherwise the direction A empty
-/// state. `content-card--empty` lets the shell center the state vertically on
-/// desktop while keeping an archive island head at the top.
+/// state. The empty state top-aligns under any archive island head, matching
+/// the other main-island notice layouts.
 fn dir_content_html(
     island_head: Option<&str>,
     rows: &str,
@@ -681,13 +681,8 @@ fn dir_content_html(
     } else {
         format!("<div class=\"dir-list\">{DIR_HEAD_HTML}{rows}</div>")
     };
-    let card_class = if empty {
-        "content-card content-card--empty"
-    } else {
-        "content-card"
-    };
     format!(
-        "<div class=\"{card_class}\">{island_head}{sections}</div>",
+        "<div class=\"content-card\">{island_head}{sections}</div>",
         island_head = island_head.unwrap_or_default(),
     )
 }

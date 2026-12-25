@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>空目录空态「统一靠上」原型</title>
+<style>
+body { margin: 0; padding: 24px; background: #eef1f8; color: #1f2328; font-family: Roboto, "PingFang SC", sans-serif; }
+h1 { margin: 0 0 4px; font-size: 24px; }
+.summary { margin: 0 0 20px; color: #59636e; font-size: 14px; line-height: 1.6; }
+section { margin: 0 0 28px; }
+h2 { font-size: 16px; margin: 0 0 8px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+figure { margin: 0; background: #fff; border: 1px solid #d1d9e0; border-radius: 10px; overflow: hidden; }
+img { display: block; width: 100%; height: auto; }
+figcaption { padding: 8px 10px; font-size: 12px; color: #59636e; border-top: 1px solid #d1d9e0; }
+@media (max-width: 720px) { .pair { grid-template-columns: 1fr; } }
+</style></head>
+<body>
+<h1>空目录空态「统一靠上」原型</h1>
+<p class="summary">原型 · 待确认 · 尚未实现。基准 main @ 56d1126；只在浏览器中临时注入拟议样式（≥721px 去掉 content-card--empty 的 flex 居中与 auto 边距），未改生产代码或测试。<br>topGap = 空态顶到主岛顶；centerDeltaY = 空态中心 − 主岛中心。</p>
+<section>
+<h2>1440×900 · 空目录（浅层）</h2>
+<div class="pair">
+<figure><img src="before-1440-empty.png" alt="修改前：1440×900 · 空目录（浅层）"><figcaption>修改前 · topGap 223px · centerDeltaY 0px</figcaption></figure>
+<figure><img src="after-1440-empty.png" alt="修改后：1440×900 · 空目录（浅层）"><figcaption>修改后 · topGap 0px · centerDeltaY -223px</figcaption></figure>
+</div>
+</section>
+<section>
+<h2>1440×900 · 空目录（深层）</h2>
+<div class="pair">
+<figure><img src="before-1440-empty-deep.png" alt="修改前：1440×900 · 空目录（深层）"><figcaption>修改前 · topGap 223px · centerDeltaY 0px</figcaption></figure>
+<figure><img src="after-1440-empty-deep.png" alt="修改后：1440×900 · 空目录（深层）"><figcaption>修改后 · topGap 0px · centerDeltaY -223px</figcaption></figure>
+</div>
+</section>
+<section>
+<h2>1440×900 · 过滤后</h2>
+<div class="pair">
+<figure><img src="before-1440-filtered.png" alt="修改前：1440×900 · 过滤后"><figcaption>修改前 · topGap 202px · centerDeltaY 0px</figcaption></figure>
+<figure><img src="after-1440-filtered.png" alt="修改后：1440×900 · 过滤后"><figcaption>修改后 · topGap 0px · centerDeltaY -202px</figcaption></figure>
+</div>
+</section>
+<section>
+<h2>1440×900 · 安全模式</h2>
+<div class="pair">
+<figure><img src="before-1440-safe.png" alt="修改前：1440×900 · 安全模式"><figcaption>修改前 · topGap 202px · centerDeltaY 0px</figcaption></figure>
+<figure><img src="after-1440-safe.png" alt="修改后：1440×900 · 安全模式"><figcaption>修改后 · topGap 0px · centerDeltaY -202px</figcaption></figure>
+</div>
+</section>
+<section>
+<h2>1440×900 · 压缩包内空目录</h2>
+<div class="pair">
+<figure><img src="before-1440-archive-empty.png" alt="修改前：1440×900 · 压缩包内空目录"><figcaption>修改前 · topGap 253px · centerDeltaY 30px</figcaption></figure>
+<figure><img src="after-1440-archive-empty.png" alt="修改后：1440×900 · 压缩包内空目录"><figcaption>修改后 · topGap 60px · centerDeltaY -163px</figcaption></figure>
+</div>
+</section>
+<section>
+<h2>390×844 · 空目录</h2>
+<div class="pair">
+<figure><img src="before-390-empty.png" alt="修改前：390×844 · 空目录"><figcaption>修改前 · topGap 0px · centerDeltaY -207px</figcaption></figure>
+<figure><img src="after-390-empty.png" alt="修改后：390×844 · 空目录"><figcaption>修改后 · topGap 0px · centerDeltaY -207px</figcaption></figure>
+</div>
+</section>
+<section>
+<h2>390×844 · 过滤后</h2>
+<div class="pair">
+<figure><img src="before-390-filtered.png" alt="修改前：390×844 · 过滤后"><figcaption>修改前 · topGap 0px · centerDeltaY -186px</figcaption></figure>
+<figure><img src="after-390-filtered.png" alt="修改后：390×844 · 过滤后"><figcaption>修改后 · topGap 0px · centerDeltaY -186px</figcaption></figure>
+</div>
+</section>
+<section>
+<h2>390×844 · 压缩包内空目录</h2>
+<div class="pair">
+<figure><img src="before-390-archive-empty.png" alt="修改前：390×844 · 压缩包内空目录"><figcaption>修改前 · topGap 60px · centerDeltaY -104px</figcaption></figure>
+<figure><img src="after-390-archive-empty.png" alt="修改后：390×844 · 压缩包内空目录"><figcaption>修改后 · topGap 60px · centerDeltaY -104px</figcaption></figure>
+</div>
+</section>
+</body></html>

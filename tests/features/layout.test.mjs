@@ -974,8 +974,8 @@ export default async function run(check) {
     }
 
     // #223: 空目录空态（方向 A「安静留白」）在 1440/390/360/320、深浅色下：
-    // 专用 .empty-icon 的图标圆底几何居中（偏差 ≤0.5px）、桌面垂直居中、
-    // 移动端上对齐并把主操作拉成整行；空态与错误页互不串样式。
+    // 专用 .empty-icon 的图标圆底几何居中（偏差 ≤0.5px）、桌面与移动端都靠上
+    // （桌面 48px / 移动 52px），移动端把主操作拉成整行；空态与错误页互不串样式。
     const emptyTemp = await withTempRoot('layout', async (root) => {
       await mkdir(join(root, 'empty', 'deep'), { recursive: true });
       await mkdir(join(root, 'shallow-empty'), { recursive: true });
@@ -1031,9 +1031,9 @@ export default async function run(check) {
           s.icon.gw === (desktop ? 36 : 30) && s.icon.gh === (desktop ? 36 : 30) &&
           s.icon.dx <= 0.5 && s.icon.dy <= 0.5;
       }), true, JSON.stringify(themes.map(([w, , s]) => [w, s?.icon])));
-      check.eq('desktop empty state centers vertically; mobile top-aligns at 52px', themes.every(([width, , s]) => {
+      check.eq('empty state top-aligns at 48px desktop and 52px mobile like other notices', themes.every(([width, , s]) => {
         if (!s) return false;
-        return width > 720 ? s.centerDelta <= 2 : Math.abs(s.topDelta - 52) <= 1;
+        return Math.abs(s.topDelta - (width > 720 ? 48 : 52)) <= 1;
       }), true, JSON.stringify(themes.map(([w, , s]) => [w, s?.centerDelta, s?.topDelta])));
       check.eq('empty actions stack inside the viewport at mobile widths', themes.every(([width, , s]) => {
         if (!s) return false;
