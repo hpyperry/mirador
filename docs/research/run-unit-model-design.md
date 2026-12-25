@@ -137,3 +137,17 @@ mirador settings-link --global
 - `instances` 列表 / `stop` / `-d` 的最终命名与输出（维护者已授权由实现决定）。
 - `run --trust` / `--security-level` 是只影响本次还是写全局 `trust.toml`（信任本身是全局配置）。
 - 运行单元名是否放开中文等非 ASCII 字符（目前沿用旧 profile 名规则）。
+
+## 11. 实现进度（2026-12-25）
+
+已合入 main 的切片（均关联 #246）：
+
+- #248：`mirador run <名字> [--from <名字>] [选项…]`；配置生成/写回/复制/重名错误。
+- #249：同运行单元运行中提示；run 不再端口顺延（port_tries=0），端口占用错误文案。
+- #250：`settings_revision` 隐藏字段 + 保存锁内比对（409）；设置页初始值读磁盘。
+- #251：settings 测试 helper 带 revision + 单测覆盖冲突。
+- #252：`--from` 复制时带走并改写管理的 TLS 文件路径。
+
+已做的验证：`cargo test --lib` 242 passed；`node tests/run-feature.mjs settings` PASS=641 FAIL=0；真实二进制手测 run/from/重名/运行中/端口冲突/revision 409。
+
+尚待做：旧 `--profile` / 临时实例语义移除（**尝试过把 harness 改成 `run`：settings 套件出现 25 条临时实例断言失败，必须连 settings 测试一起重写**）、HTML 端口生效时机、设置页端口临时化、运行单元/全局设置页拆分、全局设置链接、插件开关归运行单元、文档（ADR/README/manual/features/AGENTS）与全量验收报告。
