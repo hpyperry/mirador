@@ -245,6 +245,29 @@ impl EffectiveSettings {
     }
 }
 
+/// Rebuild the settings-page edit snapshot from `settings.toml` on disk,
+/// keeping the defaults for keys the file does not set. Used when a settings
+/// page is opened after another writer changed the file.
+pub fn effective_from_stored(
+    stored: &StoredSettings,
+    defaults: &EffectiveSettings,
+) -> EffectiveSettings {
+    let Ok(mut value) = serde_json::to_value(defaults) else {
+        return defaults.clone();
+    };
+    let Ok(saved) = serde_json::to_value(stored) else {
+        return defaults.clone();
+    };
+    if let (Some(target), Some(saved)) = (value.as_object_mut(), saved.as_object()) {
+        for (key, item) in saved {
+            if !item.is_null() {
+                target.insert(key.clone(), item.clone());
+            }
+        }
+    }
+    serde_json::from_value(value).unwrap_or_else(|_| defaults.clone())
+}
+
 impl EffectiveSettings {
     /// Parse and validate this profile's resource limits. Used by the main
     /// process and the on-demand settings process so both share one effective
@@ -354,7 +377,30 @@ pub fn load_stored_from(path: &Path) -> StoredSettings {
     }
 }
 
+/// SHA-256 of the raw settings.toml bytes, rendered into a hidden form field.
+pub fn settings_revision(path: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(path).unwrap_or_default();
+    let digest = Sha256::digest(&bytes);
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
+}
+
 pub fn save_stored_to(path: &Path, settings: &StoredSettings) -> Result<()> {
+    save_stored_to_if_revision(path, settings, None)
+}
+
+/// Save settings under the file lock, optionally requiring that the file still
+/// has `expected_revision` (the hash rendered into the settings form).
+pub fn save_stored_to_if_revision(
+    path: &Path,
+    settings: &StoredSettings,
+    expected_revision: Option<&str>,
+) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("无法创建实例配置目录: {}", parent.display()))?;
@@ -373,6 +419,11 @@ pub fn save_stored_to(path: &Path, settings: &StoredSettings) -> Result<()> {
                 path.display()
             ));
         }
+    }
+    if let Some(expected) = expected_revision
+        && expected != settings_revision(path)
+    {
+        anyhow::bail!("配置已被其他实例修改，请刷新设置页后重试");
     }
     let text = toml::to_string_pretty(settings).context("无法序列化设置")?;
     fsutil::write_atomic(
