@@ -109,16 +109,23 @@ pub(super) fn preserve_auto_ports(
     explicit_overrides: &HashSet<String>,
     has_profile: bool,
 ) {
-    for field in [PortField::Html] {
-        let auto =
-            editor_port(snapshot, field, baseline, explicit_overrides, has_profile).is_none();
-        let shown = displayed_port(snapshot, field, baseline, explicit_overrides, has_profile);
-        if auto && baseline_port(stored, field) == shown {
-            match field {
-                PortField::Html => stored.html_port = None,
-                PortField::Main => {}
-            }
-        }
+    let auto = editor_port(
+        snapshot,
+        PortField::Html,
+        baseline,
+        explicit_overrides,
+        has_profile,
+    )
+    .is_none();
+    let shown = displayed_port(
+        snapshot,
+        PortField::Html,
+        baseline,
+        explicit_overrides,
+        has_profile,
+    );
+    if auto && stored.html_port == shown {
+        stored.html_port = None;
     }
 }
 
