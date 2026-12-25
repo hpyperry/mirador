@@ -370,7 +370,6 @@ fn size_display_and_form_fields_parse_units() {
     let mut form = HashMap::new();
     form.insert("host".to_string(), "127.0.0.1".to_string());
     form.insert("port".to_string(), "8080".to_string());
-    form.insert("port_tries".to_string(), "0".to_string());
     form.insert("root".to_string(), root.to_string_lossy().to_string());
     form.insert("max_preview_value".to_string(), "20".to_string());
     form.insert("max_preview_unit".to_string(), "m".to_string());
@@ -406,7 +405,6 @@ fn resource_limit_form_fields_parse_default_and_validate() {
     let mut form = HashMap::new();
     form.insert("host".to_string(), "127.0.0.1".to_string());
     form.insert("port".to_string(), "8080".to_string());
-    form.insert("port_tries".to_string(), "0".to_string());
     form.insert("root".to_string(), root.to_string_lossy().to_string());
     form.insert("max_preview".to_string(), "20M".to_string());
     form.insert("export_max_bytes".to_string(), "50M".to_string());
@@ -544,11 +542,10 @@ fn override_display_compares_with_defaults_for_an_unsaved_profile() {
     let stored = StoredSettings::default();
     let mut cli = Cli::try_parse_from(["mirador"]).unwrap();
     cli.port = 8123;
-    cli.port_tries = 0;
     cli.max_preview = "20480K".to_string();
     let effective = EffectiveSettings::from_cli(&cli, Path::new("/srv/site"));
     let overrides = build_override_displays(
-        &explicit(&["host", "port", "port_tries", "root", "max_preview"]),
+        &explicit(&["host", "port", "root", "max_preview"]),
         &stored,
         &effective,
         false,
@@ -557,17 +554,12 @@ fn override_display_compares_with_defaults_for_an_unsaved_profile() {
         Some("/srv/site"),
     );
     let fields: Vec<&str> = overrides.iter().map(|entry| entry.field).collect();
-    assert_eq!(fields, ["port", "port_tries"], "{overrides:?}");
+    assert_eq!(fields, ["port"], "{overrides:?}");
     let port = overrides
         .iter()
         .find(|entry| entry.field == "port")
         .unwrap();
     assert_eq!(port.baseline, "默认值：8000");
-    let tries = overrides
-        .iter()
-        .find(|entry| entry.field == "port_tries")
-        .unwrap();
-    assert_eq!(tries.baseline, "默认值：10");
 }
 
 #[test]
@@ -606,7 +598,6 @@ fn archive_max_depth_form_and_override_display() {
     let mut form = HashMap::new();
     form.insert("host".to_string(), "127.0.0.1".to_string());
     form.insert("port".to_string(), "8080".to_string());
-    form.insert("port_tries".to_string(), "0".to_string());
     let dir = fixture();
     form.insert(
         "root".to_string(),

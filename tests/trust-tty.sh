@@ -96,7 +96,7 @@ fi
 # --- 2) stored trust is reused without a prompt ---------------------------
 PORT2="$((BASE_PORT + 1))"
 env -u XDG_CONFIG_HOME HOME="$HOME_DIR" "$BIN" --root "$ROOT" --profile second --host 127.0.0.1 \
-  --port "$PORT2" --port-tries 0 </dev/null >"$TMP/second.log" 2>&1 &
+  --port "$PORT2" </dev/null >"$TMP/second.log" 2>&1 &
 PIDS+=("$!")
 wait_http "$PORT2" || { bad "第二次启动"; cat "$TMP/second.log"; exit 1; }
 chk "第二次不再询问" "$(cat "$TMP/second.log")" "trust:       trusted"
@@ -108,7 +108,7 @@ HOME2="$TMP/home2"
 mkdir -p "$HOME2"
 PORT3="$((BASE_PORT + 4))"
 env -u XDG_CONFIG_HOME HOME="$HOME2" "$BIN" --root "$ROOT" --host 127.0.0.1 \
-  --port "$PORT3" --port-tries 0 </dev/null >"$TMP/third.log" 2>&1 &
+  --port "$PORT3" </dev/null >"$TMP/third.log" 2>&1 &
 PIDS+=("$!")
 wait_http "$PORT3" || { bad "非交互启动"; cat "$TMP/third.log"; exit 1; }
 chk "非交互默认 untrusted" "$(cat "$TMP/third.log")" "trust:       untrusted"

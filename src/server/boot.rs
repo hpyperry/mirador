@@ -1,42 +1,23 @@
 use super::*;
 
-/// Bind the main listener, walking `--port-tries` consecutive ports.
+/// Bind the main listener. A conflicting port is a startup error; there is no
+/// automatic port shifting.
 async fn bind_main_listener(cli: &Cli) -> anyhow::Result<(tokio::net::TcpListener, u16)> {
-    let mut bound = None;
-    let mut last_err = None;
-    for offset in 0..=cli.port_tries {
-        let Some(port) = cli.port.checked_add(offset) else {
-            break;
-        };
-        let addr = format_addr(&cli.host, port);
-        match tokio::net::TcpListener::bind(&addr).await {
-            Ok(listener) => {
-                let actual = listener
-                    .local_addr()
-                    .map(|addr| addr.port())
-                    .unwrap_or(port);
-                bound = Some((listener, actual));
-                break;
+    let addr = format_addr(&cli.host, cli.port);
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::AddrInUse {
+                anyhow::anyhow!("端口 {} 已被占用，请用 --port 换一个端口", cli.port)
+            } else {
+                anyhow::anyhow!("无法绑定 {addr}: {error}")
             }
-            Err(err) => last_err = Some(err),
-        }
-    }
-    bound.ok_or_else(|| {
-        if last_err
-            .as_ref()
-            .is_some_and(|error| error.kind() == std::io::ErrorKind::AddrInUse)
-        {
-            anyhow::anyhow!("端口 {} 已被占用，请用 --port 换一个端口", cli.port)
-        } else {
-            anyhow::anyhow!(
-                "无法绑定 {}:{}（尝试 {} 次）: {}",
-                cli.host,
-                cli.port,
-                cli.port_tries as u32 + 1,
-                last_err.map(|e| e.to_string()).unwrap_or_default()
-            )
-        }
-    })
+        })?;
+    let actual = listener
+        .local_addr()
+        .map(|addr| addr.port())
+        .unwrap_or(cli.port);
+    Ok((listener, actual))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -247,9 +228,11 @@ pub async fn run(
     let (listener, port) = bind_main_listener(&cli).await?;
 
     // Untrusted HTML runs on its own origin. Trusted roots keep the plain
-    // top-level raw path, and --safe never starts the second listener.
+    // top-level raw path, and --safe never starts the second listener. The HTML
+    // port is only checked when it actually takes effect at startup.
     let (html_listener, html_port) = if !cli.safe && !trust.trusted {
-        bind_html(&cli, port).await
+        let (listener, html_port) = bind_html(&cli, port).await?;
+        (Some(listener), Some(html_port))
     } else {
         (None, None)
     };
@@ -318,37 +301,29 @@ pub async fn run(
     })
 }
 
-/// The HTML origin gets its own fixed retry budget: `--port-tries` describes
-/// the main listener, and a caller that pins the main port to one attempt
-/// should still let the HTML origin move out of the way.
-pub(super) const HTML_PORT_TRIES: u16 = 10;
-
+/// Bind the HTML second origin when untrusted HTML actually uses it. A
+/// conflicting port is a startup error that asks for `--html-port`.
 pub(super) async fn bind_html(
     cli: &Cli,
     main_port: u16,
-) -> (Option<tokio::net::TcpListener>, Option<u16>) {
-    let start = cli.html_port.unwrap_or_else(|| main_port.saturating_add(1));
-    for offset in 0..HTML_PORT_TRIES {
-        let Some(port) = start.checked_add(offset) else {
-            break;
-        };
-        if port == main_port {
-            continue;
-        }
-        let addr = format_addr(&cli.host, port);
-        if let Ok(listener) = tokio::net::TcpListener::bind(&addr).await {
-            let actual = listener
-                .local_addr()
-                .map(|addr| addr.port())
-                .unwrap_or(port);
-            return (Some(listener), Some(actual));
-        }
+) -> anyhow::Result<(tokio::net::TcpListener, u16)> {
+    let port = cli.html_port.unwrap_or_else(|| main_port.saturating_add(1));
+    if port == main_port {
+        anyhow::bail!("HTML 第二 origin 端口 {port} 已被占用，请用 --html-port 换一个端口");
     }
-    eprintln!(
-        "warning: HTML 第二 origin 无法绑定 {}:{} 起 {} 个端口；未信任 HTML 将回退源码页",
-        cli.host, start, HTML_PORT_TRIES
-    );
-    (None, None)
+    let addr = format_addr(&cli.host, port);
+    let listener = match tokio::net::TcpListener::bind(&addr).await {
+        Ok(listener) => listener,
+        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
+            anyhow::bail!("HTML 第二 origin 端口 {port} 已被占用，请用 --html-port 换一个端口")
+        }
+        Err(error) => anyhow::bail!("无法绑定 HTML 第二 origin 端口 {addr}: {error}"),
+    };
+    let actual = listener
+        .local_addr()
+        .map(|addr| addr.port())
+        .unwrap_or(port);
+    Ok((listener, actual))
 }
 
 pub(super) fn format_addr(host: &str, port: u16) -> String {

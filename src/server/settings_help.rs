@@ -44,16 +44,8 @@ const FIELD_HELP: &[HelpEntry] = &[
         title: "监听端口",
         meaning: "mirador 主站点使用的端口；浏览、搜索、下载与导出都经过它。",
         default: "8000",
-        advice: "保持默认；被占用时由「端口回退次数」决定是否顺延",
+        advice: "被占用时用 --port 换一个端口",
         note: "取值范围 0–65535（小于 1024 通常需要管理员权限）。留空时自动分配；页面显示实际绑定的端口。",
-    },
-    HelpEntry {
-        key: "port_tries",
-        title: "端口回退次数",
-        meaning: "监听端口被占用时，依次尝试后续相邻端口的最大次数。",
-        default: "10",
-        advice: "0–20；无需自动换端口时填 0",
-        note: "0 表示不回退；只影响启动时的端口选择。",
     },
     HelpEntry {
         key: "html_port",
@@ -61,7 +53,7 @@ const FIELD_HELP: &[HelpEntry] = &[
         meaning: "未信任根目录中的 HTML 通过独立端口打开，与主站点隔离。此项为该端口，留空时自动分配。",
         default: "留空自动（主端口 +1）",
         advice: "留空自动",
-        note: "端口被占用时顺延；信任根目录或开启安全模式时不启用。",
+        note: "端口被占用时启动报错，请用 --html-port 换一个端口；信任根目录或开启安全模式时不启用。",
     },
     HelpEntry {
         key: "root",

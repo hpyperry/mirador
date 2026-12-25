@@ -135,7 +135,6 @@ pub(super) fn settings_error_field(message: &str) -> Option<&'static str> {
         ("profile 已存在", "profile_name"),
         ("安全级别", "security_level"),
         ("监听地址", "host"),
-        ("端口回退次数", "port_tries"),
         ("HTML 第二 origin 端口", "html_port"),
         ("端口必须", "port"),
         ("无法监听", "port"),
@@ -444,7 +443,6 @@ pub(super) fn help_html(key: &str, displays: &[OverrideDisplay]) -> (String, Str
 pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String {
     let (mark_host, panel_host) = help_html("host", input.override_displays);
     let (mark_port, panel_port) = help_html("port", input.override_displays);
-    let (mark_port_tries, panel_port_tries) = help_html("port_tries", input.override_displays);
     let (mark_html_port, panel_html_port) = help_html("html_port", input.override_displays);
     let (mark_root, panel_root) = help_html("root", input.override_displays);
     let host_local = selected(input.values.host == "127.0.0.1");
@@ -470,7 +468,6 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
          <option value=\"0.0.0.0\"{host_all}>对外开放（0.0.0.0，局域网可访问）</option>\
          {host_custom_option}</select></label>{panel_host}
          <label class=\"settings-field\"><span>监听端口{mark_port}</span><input name=\"port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port}\" required></label>{panel_port}\
-         <label class=\"settings-field\"><span>端口回退次数{mark_port_tries}</span><input name=\"port_tries\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port_tries}\" required></label>{panel_port_tries}\
          <label class=\"settings-field\"><span>HTML 第二 origin 端口{mark_html_port}</span><input name=\"html_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{html_port}\" placeholder=\"留空自动\"></label>{panel_html_port}\
          <label class=\"settings-field\"><span>根目录{mark_root}</span><input name=\"root\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" value=\"{root}\" required></label>{panel_root}\
          </div></details>",
@@ -480,7 +477,6 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
         host_all = host_all,
         host_custom_option = host_custom_option,
         port = escape_html(&input.values.port),
-        port_tries = escape_html(&input.values.port_tries),
         html_port = escape_html(&input.values.html_port),
         root = escape_html(&input.values.root),
     )

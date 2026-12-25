@@ -162,13 +162,13 @@ export function refreshServerRecord(server) {
   return record;
 }
 
-export async function startServer({ root, mode = 'trusted', extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false, noSettings = false, port: requestedPort, portTries = 0, cwd } = {}) {
+export async function startServer({ root, mode = 'trusted', extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false, noSettings = false, port: requestedPort, cwd } = {}) {
   if (!root) throw new Error('startServer requires root');
   const binary = findBinary();
   let lastError = '';
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const port = requestedPort ?? await freePort();
-    const flags = ['--host', '127.0.0.1', '--port', String(port), '--port-tries', String(portTries)];
+    const flags = ['--host', '127.0.0.1', '--port', String(port)];
     if (!omitRoot) flags.push('--root', root);
     if (mode === 'trusted') flags.push('--trust');
     if (mode === 'untrusted') flags.push('--untrusted');

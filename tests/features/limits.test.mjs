@@ -91,7 +91,7 @@ export default async function run(check) {
     ]) {
       const result = spawnSync(
         binary,
-        ['--root', ROOT, '--port', '0', '--port-tries', '0', ...args],
+        ['--root', ROOT, '--port', '0', ...args],
         { encoding: 'utf8', timeout: 10000, env: { ...process.env, MIRADOR_CONFIG_DIR: invalidConfig } },
       );
       check(

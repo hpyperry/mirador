@@ -55,8 +55,6 @@ pub struct StoredSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub port_tries: Option<u16>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub html_port: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
@@ -114,7 +112,6 @@ pub struct StoredSettings {
 pub struct EffectiveSettings {
     pub host: String,
     pub port: u16,
-    pub port_tries: u16,
     pub html_port: Option<u16>,
     pub root: PathBuf,
     pub safe: bool,
@@ -169,7 +166,6 @@ impl EffectiveSettings {
         Self {
             host: cli.host.clone(),
             port: cli.port,
-            port_tries: cli.port_tries,
             html_port: cli.html_port,
             root: root.to_path_buf(),
             safe: cli.safe,
@@ -203,7 +199,6 @@ impl EffectiveSettings {
         StoredSettings {
             host: Some(self.host.clone()),
             port: Some(self.port),
-            port_tries: Some(self.port_tries),
             html_port: self.html_port,
             root: Some(self.root.to_string_lossy().to_string()),
             safe: Some(self.safe),
@@ -438,7 +433,6 @@ pub fn explicit_flags(args: &[String]) -> HashSet<&'static str> {
         let field = match name {
             "--host" => "host",
             "--port" => "port",
-            "--port-tries" => "port_tries",
             "--html-port" => "html_port",
             "--root" => "root",
             "--safe" => "safe",
@@ -487,11 +481,6 @@ fn apply_stored_service(cli: &mut Cli, stored: &StoredSettings, explicit: &HashS
         && let Some(port) = stored.port
     {
         cli.port = port;
-    }
-    if !explicit.contains("port_tries")
-        && let Some(port_tries) = stored.port_tries
-    {
-        cli.port_tries = port_tries;
     }
     if !explicit.contains("html_port")
         && let Some(html_port) = stored.html_port
