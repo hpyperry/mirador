@@ -133,6 +133,58 @@ pub fn persist_values(root: &Path, trusted: bool, security_level: u8) -> Result<
     })
 }
 
+/// One persisted root entry, with explicit values carrying defaults for display.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustEntry {
+    pub root: String,
+    pub trusted: bool,
+    pub security_level: u8,
+}
+
+/// All roots currently present in `trust.toml`, sorted by path.
+pub fn list_entries() -> Vec<TrustEntry> {
+    load_config()
+        .roots
+        .into_iter()
+        .map(|(root, entry)| TrustEntry {
+            root,
+            trusted: entry.trusted.unwrap_or(false),
+            security_level: entry.security_level.unwrap_or(0),
+        })
+        .collect()
+}
+
+/// SHA-256 of the raw `trust.toml` bytes, for the global settings form.
+pub fn trust_revision() -> String {
+    let text = config_path()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_default();
+    crate::util::sha256_hex(&text)
+}
+
+/// Update existing trust entries after checking the revision under the trust
+/// file lock. New roots are not created here; they are added by running a root.
+pub fn save_entries_checked(entries: &[TrustEntry], expected_revision: &str) -> Result<(), String> {
+    let path = config_path().ok_or_else(|| "配置目录不可用".to_string())?;
+    let dir = path.parent().expect("trust.toml has parent");
+    let lock = lock_config_dir(dir).map_err(|error| format!("无法锁定 Trust 配置：{error}"))?;
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    if crate::util::sha256_hex(&text) != expected_revision {
+        return Err("Trust 配置已被其他实例修改，请刷新设置页后重试".to_string());
+    }
+    let mut config: TrustConfig = toml::from_str(&text).unwrap_or_default();
+    for entry in entries {
+        if let Some(existing) = config.roots.get_mut(&entry.root) {
+            existing.trusted = Some(entry.trusted);
+            existing.security_level = Some(entry.security_level);
+        }
+    }
+    let result =
+        save_config_to(&path, &config).map_err(|error| format!("保存 Trust 配置失败：{error}"));
+    let _ = lock.unlock();
+    result
+}
+
 pub const TRUST_PROMPT: &str = "信任该目录将允许其中 HTML 在主站点无 CSP、以同源脚本运行（可读全站数据）；不信任仍可只读浏览与下载。\n是否信任该目录？[y/N] ";
 
 fn read_prompt_answer() -> Option<bool> {

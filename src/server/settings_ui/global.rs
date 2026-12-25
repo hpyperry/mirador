@@ -1,0 +1,624 @@
+//! Global settings page: `mirador settings-link --global`.
+//!
+//! This is a link-addressed process independent from run units. It edits the
+//! shared formatter paths/tools and trust entries; run-unit settings are not
+//! shown here. It follows the same link/session rules as the run-unit page.
+
+use super::*;
+
+pub const GLOBAL_SETTINGS_CODE: &str = "global-settings";
+const GLOBAL_DIR: &str = "global-settings";
+
+fn global_runtime(base: &Path) -> Arc<RuntimeSettings> {
+    use clap::Parser as _;
+    let dir = base.join(GLOBAL_DIR);
+    let lock_path = instance::settings_process_lock_path(base, GLOBAL_SETTINGS_CODE);
+    let location = instance::InstanceLocation {
+        config_id: "global".to_string(),
+        config_dir: dir,
+        profile: Some("--global".to_string()),
+    };
+    let instance = Arc::new(RuntimeContext::new(
+        base.to_path_buf(),
+        base.to_path_buf(),
+        GLOBAL_SETTINGS_CODE.to_string(),
+        lock_path,
+        Some(location),
+    ));
+    let cli = crate::cli::Cli::try_parse_from(["mirador"]).expect("内置默认参数必须可解析");
+    let mut effective = EffectiveSettings::from_cli(&cli, base);
+    effective.root = base.to_path_buf();
+    let running = RunningState {
+        root: base.to_path_buf(),
+        main_port: 0,
+        html_port: None,
+    };
+    let snapshot = RuntimeSnapshot {
+        startup: effective.clone(),
+        effective,
+        running,
+        trusted: false,
+        security_level: 0,
+        listening_tls: false,
+        default_root: None,
+    };
+    Arc::new(RuntimeSettings {
+        snapshot: Arc::new(Mutex::new(snapshot)),
+        csrf: random_nonce(),
+        settings_sessions: Arc::new(Mutex::new(HashMap::new())),
+        restart: Arc::new(tokio::sync::Notify::new()),
+        instance,
+        save_lock: Arc::new(tokio::sync::Mutex::new(())),
+    })
+}
+
+fn global_state(base: &Path, runtime: Arc<RuntimeSettings>) -> AppState {
+    let plugins = Arc::new(PluginHost::load(&BTreeMap::new()));
+    AppState::new(
+        base.to_path_buf(),
+        false,
+        true,
+        0,
+        TrustState::new(false, 0),
+    )
+    .with_runtime(runtime)
+    .with_plugins(plugins)
+}
+
+pub async fn run_global_settings_process(base: PathBuf, ready_file: PathBuf) -> anyhow::Result<()> {
+    let lock_path = instance::settings_process_lock_path(&base, GLOBAL_SETTINGS_CODE);
+    let _process_lock = SettingsProcessLock::acquire(&lock_path)?;
+    let runtime = global_runtime(&base);
+    let link_path = runtime.instance.link_path();
+    let generated = settings_link::generate_at_path(&link_path)?;
+    let generated_hash = settings_link::load_active(&link_path).map(|record| record.hash);
+    let (listener, port) = bind_settings()
+        .await
+        .ok_or_else(|| anyhow::anyhow!("无法绑定设置页端口"))?;
+    let origin = format!("http://127.0.0.1:{port}");
+    write_ready_file(&ready_file, &origin, &generated)?;
+    let state = global_state(&base, runtime);
+    let stop_path = instance::settings_stop_path(&base, GLOBAL_SETTINGS_CODE);
+    let shutdown = global_shutdown(stop_path.clone(), generated.expires_unix);
+    let result = axum::serve(listener, global_settings_app(state))
+        .with_graceful_shutdown(shutdown)
+        .await;
+    let _ = std::fs::remove_file(&ready_file);
+    let _ = std::fs::remove_file(&stop_path);
+    if let Some(expected_hash) = generated_hash.as_deref() {
+        let _ = settings_link::revoke_if_hash(&link_path, expected_hash);
+    }
+    result.map_err(|error| anyhow::anyhow!("全局设置页服务失败：{error}"))
+}
+
+async fn global_shutdown(stop_path: PathBuf, expires_unix: u64) {
+    let mut tick = tokio::time::interval(Duration::from_millis(150));
+    loop {
+        tokio::select! {
+            _ = shutdown_signal() => break,
+            _ = tick.tick() => {
+                if stop_path.exists() || settings_link::now_unix() >= expires_unix {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+pub fn global_settings_app(state: AppState) -> Router {
+    let router = Router::new()
+        .route(
+            "/settings",
+            get(global_settings_page).post(global_settings_save),
+        )
+        .route("/settings/lock", any(settings_lock));
+    with_settings_assets(router)
+        .fallback(settings_not_found)
+        .with_state(state)
+        .layer(CompressionLayer::new())
+}
+
+async fn global_settings_document(
+    state: &AppState,
+    status: StatusCode,
+    body: String,
+    is_head: bool,
+) -> Response {
+    let nonce = random_nonce();
+    let head = document_head(
+        crate::assets::asset_version(),
+        &nonce,
+        &DocumentHead {
+            html_class: "no-js settings-standalone-html",
+            title: "全局设置",
+            description: None,
+            noindex: true,
+            style_links: "",
+            scripts: "",
+        },
+    );
+    let html = format!(
+        "{head}<body class=\"settings-standalone-body\" data-page=\"settings\">\
+         <main class=\"settings-standalone-main\">{body}</main></body></html>"
+    );
+    let mut extra_headers = Vec::new();
+    if let Some(csp) = csp_header(state.trust.security_level, &nonce) {
+        extra_headers.push((
+            "Content-Security-Policy",
+            format!("{csp}; frame-ancestors 'none'"),
+        ));
+    }
+    extra_headers.push(("X-Frame-Options", "DENY".to_string()));
+    extra_headers.push(("Referrer-Policy", "same-origin".to_string()));
+    html_response(status, html, is_head, &extra_headers)
+}
+
+async fn global_session_ended_page(state: &AppState, message: &str) -> Response {
+    let body = format!(
+        "<div class=\"content-card settings-standalone-card settings-session-ended\">\
+         <header class=\"settings-standalone-head\"><h1>全局设置</h1></header>\
+         <p class=\"settings-ended-message\" role=\"alert\">{}</p></div>",
+        escape_html(message)
+    );
+    global_settings_document(state, StatusCode::NOT_FOUND, body, false).await
+}
+
+fn session_cookie_header(runtime: &RuntimeSettings, session: &str, tls: bool) -> String {
+    let mut cookie = format!(
+        "{}={session}; Path=/settings; HttpOnly; SameSite=Strict",
+        settings_cookie_name(runtime)
+    );
+    if tls {
+        cookie.push_str("; Secure");
+    }
+    cookie
+}
+
+fn issue_global_session(
+    runtime: &Arc<RuntimeSettings>,
+    record: &settings_link::LinkRecord,
+) -> String {
+    let session = random_hex(32);
+    let now = Instant::now();
+    let remaining = record
+        .expires_unix
+        .saturating_sub(settings_link::now_unix())
+        .max(1);
+    let mut sessions = runtime.settings_sessions.lock().unwrap();
+    sessions.retain(|_, existing| existing.expires > now && existing.link_hash == record.hash);
+    sessions.insert(
+        session.clone(),
+        SettingsSession {
+            expires: now + Duration::from_secs(remaining),
+            link_hash: record.hash.clone(),
+            flash: None,
+            last_seen: now,
+            pending_lock: None,
+        },
+    );
+    session
+}
+
+fn global_expired_message() -> String {
+    "设置链接已失效，请重新运行 mirador settings-link --global 生成新链接。".to_string()
+}
+
+async fn global_settings_page(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    if internal_marker(&query) != Some("settings") {
+        return settings_not_found_response(method == Method::HEAD);
+    }
+    if method != Method::GET && method != Method::HEAD {
+        return settings_method_not_allowed();
+    }
+    let Some(runtime) = state.runtime.clone() else {
+        return settings_not_found_response(method == Method::HEAD);
+    };
+    if method == Method::GET
+        && let Some(access) = query.get("access")
+    {
+        let link_path = runtime.instance.link_path();
+        let Some(record) = settings_link::validate_active(&link_path, access) else {
+            return global_session_ended_page(&state, &global_expired_message()).await;
+        };
+        let session = issue_global_session(&runtime, &record);
+        let cookie = session_cookie_header(&runtime, &session, state.tls);
+        return see_other_with_headers(
+            "/settings?__mirador=settings",
+            &[
+                ("set-cookie", cookie.as_str()),
+                ("referrer-policy", "no-referrer"),
+            ],
+        );
+    }
+    let Some((session_token, session_ms)) = settings_session_state(&runtime, &headers) else {
+        if query.get("ping").is_some_and(|value| value == "1") {
+            return settings_not_found_response(method == Method::HEAD);
+        }
+        return global_session_ended_page(&state, &global_expired_message()).await;
+    };
+    if query.get("ping").is_some_and(|value| value == "1") {
+        return text_response(StatusCode::OK, "ok");
+    }
+    let flash = {
+        let mut sessions = runtime.settings_sessions.lock().unwrap();
+        match sessions.get_mut(&session_token) {
+            Some(session) => {
+                session.last_seen = Instant::now();
+                if session.flash == Some(SettingsFlash::Saved) {
+                    session.flash.take();
+                    true
+                } else {
+                    false
+                }
+            }
+            None => false,
+        }
+    };
+    let body = render_global_settings_page(&state, &runtime, session_ms, None, flash, None);
+    let mut response =
+        global_settings_document(&state, StatusCode::OK, body, method == Method::HEAD).await;
+    if method == Method::HEAD {
+        *response.body_mut() = Body::empty();
+    }
+    response
+}
+
+async fn global_error_response(
+    state: &AppState,
+    runtime: &Arc<RuntimeSettings>,
+    session_ms: u64,
+    form: Option<&HashMap<String, String>>,
+    message: &str,
+    status: StatusCode,
+) -> Response {
+    let body = render_global_settings_page(state, runtime, session_ms, form, false, Some(message));
+    global_settings_document(state, status, body, false).await
+}
+
+fn global_paths_section() -> String {
+    let config_dir = crate::settings::config_dir();
+    let tools = config_dir
+        .as_ref()
+        .map(|dir| dir.join("tools").display().to_string())
+        .unwrap_or_default();
+    format!(
+        "<section class=\"settings-config-section\"><h2 class=\"settings-config-label\">全局配置</h2>\
+         <dl class=\"settings-config-rows\">\
+         <div class=\"settings-config-row\"><dt>插件与格式化器配置</dt><dd><code>{plugins}</code></dd></div>\
+         <div class=\"settings-config-row\"><dt>Trust 配置</dt><dd><code>{trust}</code></dd></div>\
+         <div class=\"settings-config-row\"><dt>工具目录</dt><dd><code>{tools}</code></dd></div>\
+         </dl></section>",
+        plugins = escape_html(&crate::settings::plugins_path_display()),
+        trust = escape_html(&crate::trust::config_path_display()),
+        tools = escape_html(&tools),
+    )
+}
+
+fn global_formatters_section(form: Option<&HashMap<String, String>>) -> String {
+    let (plugin_config, _) = crate::plugin::load_plugin_config();
+    let mut rows = String::new();
+    for (command, label) in PluginHost::formatter_tool_commands() {
+        let name = format!("formatter_path_{command}");
+        let value = form
+            .and_then(|values| values.get(&name))
+            .cloned()
+            .or_else(|| plugin_config.formatter_paths.get(command).cloned())
+            .unwrap_or_default();
+        rows.push_str(&format!(
+            "<label class=\"settings-field\"><span>{label} 路径</span>\
+             <input name=\"formatter_path_{command}\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" value=\"{value}\"></label>\
+             <label class=\"settings-field\"><span>{command} 可执行文件</span>\
+             <input type=\"file\" name=\"formatter_file_{command}\" aria-label=\"上传 {command} 可执行文件\"></label>",
+            label = escape_html(label),
+            value = escape_html(&value),
+        ));
+    }
+    format!(
+        "<details class=\"settings-group settings-disclosure\" open>\
+         <summary class=\"settings-summary\"><span class=\"settings-summary-text\">\
+         <span class=\"settings-summary-title\">格式化器与工具</span>\
+         <span class=\"settings-summary-desc\">路径留空时沿用 PATH 探测与内置回退</span></span>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span>\
+         <span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <div class=\"settings-disclosure-body\">{rows}</div></details>",
+        chevron = icon("chevron"),
+        rows = rows,
+    )
+}
+
+fn trust_level_options(selected_level: u8) -> String {
+    let labels = [
+        (0, "0 · 严格"),
+        (1, "1 · 允许 HTTP"),
+        (2, "2 · 关闭 CSP"),
+        (3, "3 · 允许 localhost HTTP"),
+    ];
+    labels
+        .iter()
+        .map(|(level, label)| {
+            format!(
+                "<option value=\"{level}\"{selected}>{label}</option>",
+                selected = selected(*level == selected_level)
+            )
+        })
+        .collect::<String>()
+}
+
+fn global_trust_section(form: Option<&HashMap<String, String>>) -> String {
+    let entries = crate::trust::list_entries();
+    if entries.is_empty() {
+        return "<details class=\"settings-group settings-disclosure\" open>\
+                <summary class=\"settings-summary\"><span class=\"settings-summary-text\">\
+                <span class=\"settings-summary-title\">Trust 与安全级别</span>\
+                <span class=\"settings-summary-desc\">尚无按根目录保存的 Trust 记录；运行过的根会出现在这里</span></span>\
+                <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span>\
+                <span class=\"settings-disclosure-chevron\">{}</span></span></summary>\
+                <div class=\"settings-disclosure-body\"><p class=\"source-note\">尚无 Trust 记录。</p></div></details>"
+            .replace("{}", icon("chevron"));
+    }
+    let mut rows = String::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let trusted = match form {
+            Some(values) => form_checkbox(values, &format!("trust_trusted_{index}")),
+            None => entry.trusted,
+        };
+        let selected = form
+            .and_then(|values| values.get(&format!("trust_security_{index}")))
+            .and_then(|value| value.parse::<u8>().ok())
+            .unwrap_or(entry.security_level);
+        rows.push_str(&format!(
+            "<div class=\"settings-config-row\">\
+             <input type=\"hidden\" name=\"trust_root_{index}\" value=\"{root}\">\
+             <dt><code>{root}</code></dt><dd>\
+             <label class=\"plugin-toggle\"><input type=\"checkbox\" name=\"trust_trusted_{index}\"{checked}> 信任</label>\
+             <select name=\"trust_security_{index}\" aria-label=\"安全级别\">{options}</select>\
+             </dd></div>",
+            root = escape_html(&entry.root),
+            checked = checked(trusted),
+            options = trust_level_options(selected),
+        ));
+    }
+    format!(
+        "<details class=\"settings-group settings-disclosure\" open>\
+         <summary class=\"settings-summary\"><span class=\"settings-summary-text\">\
+         <span class=\"settings-summary-title\">Trust 与安全级别</span>\
+         <span class=\"settings-summary-desc\">按根目录保存；信任与安全级别对所有运行单元生效</span></span>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span>\
+         <span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <div class=\"settings-disclosure-body\">{rows}</div></details>",
+        chevron = icon("chevron"),
+        rows = rows,
+    )
+}
+
+fn global_plugins_section(state: &AppState) -> String {
+    let mut items = String::new();
+    for record in &state.plugins.records {
+        items.push_str(&format!(
+            "<li><code>{id}</code> · {name} · {status}</li>",
+            id = escape_html(&record.descriptor.id),
+            name = escape_html(&record.descriptor.name),
+            status = escape_html(record.status.label()),
+        ));
+    }
+    format!(
+        "<details class=\"settings-group settings-disclosure\">\
+         <summary class=\"settings-summary\"><span class=\"settings-summary-text\">\
+         <span class=\"settings-summary-title\">插件提供者</span>\
+         <span class=\"settings-summary-desc\">当前可用的插件提供者；开关仍由各运行单元自己决定</span></span>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span>\
+         <span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <div class=\"settings-disclosure-body\"><ul class=\"plugin-provider-list\">{items}</ul></div></details>",
+        chevron = icon("chevron"),
+        items = items,
+    )
+}
+
+fn render_global_settings_page(
+    state: &AppState,
+    runtime: &RuntimeSettings,
+    session_ms: u64,
+    form: Option<&HashMap<String, String>>,
+    flash: bool,
+    error: Option<&str>,
+) -> String {
+    let notice = if let Some(error) = error {
+        format!(
+            "<p class=\"source-note source-notice settings-error\" role=\"alert\">{}</p>",
+            escape_html(error)
+        )
+    } else if flash {
+        "<p class=\"source-note source-notice settings-saved\" id=\"settings-saved-status\" role=\"status\">全局设置已保存。</p>".to_string()
+    } else {
+        String::new()
+    };
+    format!(
+        "<div class=\"content-card settings-standalone-card settings-global-page\" id=\"settings-page\" data-session-ms=\"{session_ms}\">\
+         <header class=\"settings-standalone-head\"><h1>全局设置</h1></header>\
+         {notice}{paths}{form_start}\
+         <input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
+         <input type=\"hidden\" name=\"plugins_revision\" value=\"{plugins_revision}\">\
+         <input type=\"hidden\" name=\"trust_revision\" value=\"{trust_revision}\">\
+         {formatters}{trust}{plugins}\
+         <div class=\"settings-actions\"><button class=\"action primary\" type=\"submit\" value=\"save\">保存</button></div>\
+         </form></div>",
+        session_ms = session_ms,
+        notice = notice,
+        paths = global_paths_section(),
+        form_start = "<form class=\"settings-form\" id=\"global-settings-form\" method=\"post\" enctype=\"multipart/form-data\" action=\"/settings?__mirador=settings\">",
+        csrf = escape_html(&runtime.csrf),
+        plugins_revision = escape_html(&crate::plugin::plugin_config_revision()),
+        trust_revision = escape_html(&crate::trust::trust_revision()),
+        formatters = global_formatters_section(form),
+        trust = global_trust_section(form),
+        plugins = global_plugins_section(state),
+    )
+}
+
+async fn global_settings_save(
+    State(state): State<AppState>,
+    method: Method,
+    headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
+    multipart: Multipart,
+) -> Response {
+    if let Some(response) = save_route_guard(&query, &method) {
+        return response;
+    }
+    let Some(runtime) = state.runtime.clone() else {
+        return settings_not_found_response(false);
+    };
+    let (session_token, session_ms) =
+        match require_settings_session(&state, &runtime, &headers, false).await {
+            Ok(session) => session,
+            Err(response) => return response,
+        };
+    let _guard = runtime.save_lock.lock().await;
+    let SaveFormData {
+        form,
+        formatter_uploads,
+        ..
+    } = match read_save_form(&state, false, multipart).await {
+        Ok(data) => data,
+        Err(response) => return response,
+    };
+    if let Err(response) = validate_save_request(&state, &runtime, &headers, &form, false).await {
+        return response;
+    }
+    let formatter_paths = match formatter_paths_from_form(&form) {
+        Ok(paths) => paths,
+        Err(message) => {
+            return global_error_response(
+                &state,
+                &runtime,
+                session_ms,
+                Some(&form),
+                &message,
+                StatusCode::BAD_REQUEST,
+            )
+            .await;
+        }
+    };
+    let prepared =
+        match prepare_global_plugins(&runtime, &form, formatter_paths, &formatter_uploads) {
+            Ok(prepared) => prepared,
+            Err((message, status)) => {
+                return global_error_response(
+                    &state,
+                    &runtime,
+                    session_ms,
+                    Some(&form),
+                    &message,
+                    status,
+                )
+                .await;
+            }
+        };
+    let updates = match trust_updates_from_form(&form) {
+        Ok(entries) => entries,
+        Err(message) => {
+            drop(prepared);
+            return global_error_response(
+                &state,
+                &runtime,
+                session_ms,
+                Some(&form),
+                &message,
+                StatusCode::BAD_REQUEST,
+            )
+            .await;
+        }
+    };
+    let expected_trust = form.get("trust_revision").map(String::as_str).unwrap_or("");
+    if let Err(message) = crate::trust::save_entries_checked(&updates, expected_trust) {
+        drop(prepared);
+        let status = if message.contains("已被其他实例修改") {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        };
+        return global_error_response(&state, &runtime, session_ms, Some(&form), &message, status)
+            .await;
+    }
+    if let Err(error) = prepared.commit() {
+        let status = if error.contains("已被其他实例修改") {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        };
+        return global_error_response(
+            &state,
+            &runtime,
+            session_ms,
+            Some(&form),
+            &format!("保存全局设置失败：{error}"),
+            status,
+        )
+        .await;
+    }
+    if let Some(session) = runtime
+        .settings_sessions
+        .lock()
+        .unwrap()
+        .get_mut(&session_token)
+    {
+        session.flash = Some(SettingsFlash::Saved);
+    }
+    see_other("/settings?__mirador=settings")
+}
+
+fn prepare_global_plugins(
+    runtime: &RuntimeSettings,
+    form: &HashMap<String, String>,
+    formatter_paths: BTreeMap<String, String>,
+    uploads: &BTreeMap<String, Vec<u8>>,
+) -> Result<crate::plugin::PreparedPluginConfigUpdate, (String, StatusCode)> {
+    let base_dir = runtime.instance.base_dir.clone();
+    crate::plugin::prepare_plugin_config_update(
+        form.get("plugins_revision").map(String::as_str),
+        |config| {
+            config.formatter_paths = formatter_paths;
+            for (command, bytes) in uploads {
+                let path = save_uploaded_tool(&base_dir, command, bytes)?;
+                config
+                    .formatter_paths
+                    .insert(command.clone(), path.to_string_lossy().to_string());
+            }
+            Ok(())
+        },
+    )
+    .map_err(|message| {
+        let status = if message.contains("已被其他实例修改") {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        };
+        (format!("保存全局设置失败：{message}"), status)
+    })
+}
+
+fn trust_updates_from_form(
+    form: &HashMap<String, String>,
+) -> Result<Vec<crate::trust::TrustEntry>, String> {
+    let mut entries = crate::trust::list_entries();
+    for (index, entry) in entries.iter_mut().enumerate() {
+        let trusted = form_checkbox(form, &format!("trust_trusted_{index}"));
+        let level = form
+            .get(&format!("trust_security_{index}"))
+            .map(String::as_str)
+            .unwrap_or("");
+        let level = level
+            .parse::<u8>()
+            .ok()
+            .filter(|value| *value <= 3)
+            .ok_or_else(|| "安全级别必须是 0–3 的整数".to_string())?;
+        entry.trusted = trusted;
+        entry.security_level = level;
+    }
+    Ok(entries)
+}

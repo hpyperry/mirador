@@ -9,6 +9,7 @@ import https from 'node:https';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { settingsField, settingsText, settingsChecked, settingsSelected, settingsFormValues, postSettings, readSettingsPage, trustRootSections } from './settings-helpers.mjs';
+import { runGlobalSettingsScenario } from './settings-global.mjs';
 
 
 /** Runtime/port/root/TLS/profile scenarios (split from settings.test.mjs). */
@@ -469,6 +470,7 @@ export async function runRuntimeScenarios(check, ctx) {
         await rm(dir, { recursive: true, force: true });
       }
     }
+    await runGlobalSettingsScenario(check, server.binary);
 }
 
 /** `instances` CLI output scenarios (split from settings.test.mjs). */
