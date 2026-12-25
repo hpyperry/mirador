@@ -31,8 +31,7 @@ pub(super) fn size_values_equal(left: &str, right: &str) -> bool {
 
 /// The value each setting would have without this run's explicit CLI flags:
 /// the profile's saved value, otherwise the built-in default. A stored
-/// `html_port` / `settings_port` of `None` means "auto", which is also the
-/// default.
+/// `html_port` of `None` means "auto", which is also the default.
 pub(super) fn settings_baseline(
     stored: &crate::settings::StoredSettings,
     default_root: Option<&str>,
@@ -44,7 +43,6 @@ pub(super) fn settings_baseline(
         port: stored.port.or(Some(defaults.port)),
         port_tries: stored.port_tries.or(Some(defaults.port_tries)),
         html_port: stored.html_port,
-        settings_port: stored.settings_port,
         // Older runtime records predate `default_root`; fall back to the
         // effective root so we never invent an override.
         root: stored
@@ -333,18 +331,6 @@ impl OverridePusher<'_> {
             Some(
                 baseline
                     .html_port
-                    .map(|value| value.to_string())
-                    .unwrap_or_else(|| "自动".to_string()),
-            ),
-        );
-        push.push(
-            "settings_port",
-            push.has("settings_port"),
-            baseline.settings_port != effective.settings_port,
-            stored.settings_port.map(|value| value.to_string()),
-            Some(
-                baseline
-                    .settings_port
                     .map(|value| value.to_string())
                     .unwrap_or_else(|| "自动".to_string()),
             ),

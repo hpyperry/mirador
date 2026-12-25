@@ -59,8 +59,6 @@ pub struct StoredSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub html_port: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settings_port: Option<u16>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub safe: Option<bool>,
@@ -118,7 +116,6 @@ pub struct EffectiveSettings {
     pub port: u16,
     pub port_tries: u16,
     pub html_port: Option<u16>,
-    pub settings_port: Option<u16>,
     pub root: PathBuf,
     pub safe: bool,
     pub max_preview: String,
@@ -174,7 +171,6 @@ impl EffectiveSettings {
             port: cli.port,
             port_tries: cli.port_tries,
             html_port: cli.html_port,
-            settings_port: cli.settings_port,
             root: root.to_path_buf(),
             safe: cli.safe,
             max_preview: cli.max_preview.clone(),
@@ -209,7 +205,6 @@ impl EffectiveSettings {
             port: Some(self.port),
             port_tries: Some(self.port_tries),
             html_port: self.html_port,
-            settings_port: self.settings_port,
             root: Some(self.root.to_string_lossy().to_string()),
             safe: Some(self.safe),
             max_preview: Some(self.max_preview.clone()),
@@ -445,7 +440,6 @@ pub fn explicit_flags(args: &[String]) -> HashSet<&'static str> {
             "--port" => "port",
             "--port-tries" => "port_tries",
             "--html-port" => "html_port",
-            "--settings-port" => "settings_port",
             "--root" => "root",
             "--safe" => "safe",
             "--max-preview" => "max_preview",
@@ -503,9 +497,6 @@ fn apply_stored_service(cli: &mut Cli, stored: &StoredSettings, explicit: &HashS
         && let Some(html_port) = stored.html_port
     {
         cli.html_port = Some(html_port);
-    }
-    if !explicit.contains("settings_port") {
-        cli.settings_port = stored.settings_port;
     }
     if !explicit.contains("root")
         && let Some(root) = &stored.root
@@ -667,7 +658,6 @@ mod tests {
         let stored = StoredSettings {
             host: Some("0.0.0.0".to_string()),
             port: Some(9100),
-            settings_port: Some(9102),
             safe: Some(true),
             max_preview: Some("1K".to_string()),
             archive_max_depth: Some(3),
@@ -679,16 +669,9 @@ mod tests {
         apply_stored(&mut cli, &stored, &explicit);
         assert_eq!(cli.host, "0.0.0.0");
         assert_eq!(cli.port, 8001);
-        assert_eq!(cli.settings_port, Some(9102));
         assert!(cli.safe);
         assert_eq!(cli.max_preview, "1K");
         assert_eq!(cli.archive_max_depth, 3);
-        assert_eq!(
-            EffectiveSettings::from_cli(&cli, std::path::Path::new("/tmp"))
-                .to_stored()
-                .settings_port,
-            Some(9102)
-        );
     }
 
     #[test]

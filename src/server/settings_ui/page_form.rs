@@ -137,7 +137,6 @@ pub(super) fn settings_error_field(message: &str) -> Option<&'static str> {
         ("监听地址", "host"),
         ("端口回退次数", "port_tries"),
         ("HTML 第二 origin 端口", "html_port"),
-        ("设置页端口", "settings_port"),
         ("端口必须", "port"),
         ("无法监听", "port"),
         ("根目录", "root"),
@@ -447,8 +446,6 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
     let (mark_port, panel_port) = help_html("port", input.override_displays);
     let (mark_port_tries, panel_port_tries) = help_html("port_tries", input.override_displays);
     let (mark_html_port, panel_html_port) = help_html("html_port", input.override_displays);
-    let (mark_settings_port, panel_settings_port) =
-        help_html("settings_port", input.override_displays);
     let (mark_root, panel_root) = help_html("root", input.override_displays);
     let host_local = selected(input.values.host == "127.0.0.1");
     let host_all = selected(input.values.host == "0.0.0.0");
@@ -475,7 +472,6 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
          <label class=\"settings-field\"><span>监听端口{mark_port}</span><input name=\"port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port}\" required></label>{panel_port}\
          <label class=\"settings-field\"><span>端口回退次数{mark_port_tries}</span><input name=\"port_tries\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port_tries}\" required></label>{panel_port_tries}\
          <label class=\"settings-field\"><span>HTML 第二 origin 端口{mark_html_port}</span><input name=\"html_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{html_port}\" placeholder=\"留空自动\"></label>{panel_html_port}\
-         <label class=\"settings-field\"><span>设置页端口{mark_settings_port}</span><input name=\"settings_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{settings_port}\" placeholder=\"留空自动\"></label>{panel_settings_port}\
          <label class=\"settings-field\"><span>根目录{mark_root}</span><input name=\"root\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" value=\"{root}\" required></label>{panel_root}\
          </div></details>",
         open_attr = input.open_attr,
@@ -486,7 +482,6 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
         port = escape_html(&input.values.port),
         port_tries = escape_html(&input.values.port_tries),
         html_port = escape_html(&input.values.html_port),
-        settings_port = escape_html(&input.values.settings_port),
         root = escape_html(&input.values.root),
     )
 }

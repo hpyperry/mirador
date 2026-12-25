@@ -39,10 +39,6 @@ pub struct Cli {
     #[arg(global = true, long = "html-port")]
     pub html_port: Option<u16>,
 
-    /// 设置页独立 origin 的起始端口；默认实际主端口 + 2，冲突时顺延
-    #[arg(global = true, long = "settings-port")]
-    pub settings_port: Option<u16>,
-
     /// 服务根目录；默认当前目录
     #[arg(global = true, long)]
     pub root: Option<PathBuf>,
@@ -422,7 +418,6 @@ mod tests {
         assert!(cli.tls_cert.is_none());
         assert!(cli.tls_key.is_none());
         assert!(cli.html_port.is_none());
-        assert!(cli.settings_port.is_none());
         assert!(!cli.verbose);
         assert!(cli.command.is_none());
         let link = Cli::try_parse_from(["mirador", "settings-link", "abcd2345"]).unwrap();

@@ -58,7 +58,6 @@ fn build_runtime(
                 root: state.root.clone(),
                 main_port: port,
                 html_port,
-                settings_port: None,
             },
             trusted: trust.trusted,
             security_level: trust.security_level,
@@ -254,9 +253,7 @@ pub async fn run(
     } else {
         (None, None)
     };
-    state = state
-        .with_html_port(html_port)
-        .with_listen_ports(port, None);
+    state = state.with_html_port(html_port).with_listen_ports(port);
     let runtime = Arc::new(build_runtime(
         effective,
         trust,
