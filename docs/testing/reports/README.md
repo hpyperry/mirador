@@ -6,6 +6,7 @@
 
 | 日期 | 主题 | 报告 | 夹具/模块 |
 |---|---|---|---|
+| 2026-12-26 | 运行单元模型重构验收（#246；run 唯一入口、设置页/全局页、插件归属） | [`2026-12-26-run-unit-model.md`](2026-12-26-run-unit-model.md) | `tests/fixtures/settings/README.md`；证据 `docs/testing/evidence/2026-12-26/run-unit-model/` |
 | 2026-12-25 | 空目录空态统一靠上，与其它主岛提示对齐（#241；全量 2686 项） | [`2026-12-25-empty-state-top-align.md`](2026-12-25-empty-state-top-align.md) | `tests/fixtures/{directory,layout}/README.md`；证据 `docs/testing/evidence/2026-12-25/empty-top-align/` |
 | 2026-12-25 | main 分支整体回归验收（#236；全量 2686 项、视觉 34 状态 + 关键视觉 14 张） | [`2026-12-25-main-regression.md`](2026-12-25-main-regression.md) | 全 16 个模块夹具 `tests/fixtures/*/README.md`；证据 `docs/testing/evidence/2026-12-25/main-regression/` |
 | 2026-12-24 | 全站文案审计收尾、实例信息与运行状态整理、统一弹窗（#234；全量 2686 项） | [`2026-12-24-copy-audit.md`](2026-12-24-copy-audit.md) | `tests/fixtures/{settings,search,directory,archives,source,export,limits}/README.md`；证据 `docs/testing/evidence/2026-12-24/copy-audit/` |
