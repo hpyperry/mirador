@@ -1,4 +1,4 @@
-import { FIXTURES, startServer, launchBrowser, fetchText, waitHttp, sleep, hasCommand, newSettingsLink, openSettingsLink, freePort, readRuntimeRecords, refreshServerRecord } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, fetchText, waitHttp, sleep, hasCommand, newSettingsLink, openSettingsLink, freePort, readRuntimeRecords, refreshServerRecord, settingsCleanUrl } from './harness.mjs';
 import { join } from 'node:path';
 import { readFile, readdir, realpath } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -13,7 +13,7 @@ import { settingsField, settingsText, settingsChecked, settingsSelected, setting
 
 /** Runtime/port/root/TLS/profile scenarios (split from settings.test.mjs). */
 export async function runRuntimeScenarios(check, ctx) {
-  const { server, browser, page, cleanUrl, base } = ctx;
+  const { server, browser, page, base } = ctx;
   let cookie = ctx.cookie;
     // #199: actual startup ports (main fallback + auto html/settings ports).
     const actualConfigDir = await mkdtemp(join(tmpdir(), 'mirador-actual-ports-'));
@@ -27,14 +27,12 @@ export async function runRuntimeScenarios(check, ctx) {
     try {
       const actualRecord = (await readRuntimeRecords(actualConfigDir)).find((item) => item.code === actualServer.runtimeCode);
       const actualPort = actualServer.port;
-      const actualSettingsPort = new URL(actualServer.settingsUrl).port;
       const actualHtmlPort = String(actualRecord.html_port);
       check.eq('occupied main port triggers fallback', actualPort !== occupiedPort && actualPort > occupiedPort, true);
       const actualSession = await openSettingsLink(newSettingsLink(actualServer));
       const actualHtml = await readSettingsPage(actualServer, actualSession.cookie);
       check.eq('settings page shows actual fallback main port', settingsField(actualHtml, 'port'), String(actualPort));
       check.eq('settings page shows actual auto html port', settingsField(actualHtml, 'html_port'), actualHtmlPort);
-      check.eq('settings page shows actual auto settings port', settingsField(actualHtml, 'settings_port'), actualSettingsPort);
       check.eq('runtime card omits the old fallback note', actualHtml.includes(`由 ${occupiedPort} 自动回退`), false);
       check.eq('runtime card shows current running main port', settingsText(actualHtml, 'settings-running-main-port'), String(actualPort));
       check.eq('runtime card drops repeated save timing footnotes', [actualHtml.includes('端口显示启动时的实际绑定值'), actualHtml.includes('重启前保持不变'), actualHtml.includes('保存后写入 Profile，重启后生效；只保存不会改变当前运行。')], [false, false, false]);
@@ -45,7 +43,6 @@ export async function runRuntimeScenarios(check, ctx) {
       const actualToml = await readFile(join(actualConfigDir, 'instances', 'actuals', 'settings.toml'), 'utf8');
       check.includes('save pins actual fallback main port', actualToml, `port = ${actualPort}`);
       check.eq('save keeps untouched html port auto', /^html_port\s*=/m.test(actualToml), false);
-      check.eq('save keeps untouched settings port auto', /^settings_port\s*=/m.test(actualToml), false);
       const actualAfter = await readSettingsPage(actualServer, actualSession.cookie);
       check.eq('save-only page hides saved section when it matches running', [actualAfter.includes('与当前运行一致'), actualAfter.includes('已保存配置'), actualAfter.includes('settings-saved-root')], [false, false, false]);
       const nextPort = await freePort();
@@ -217,9 +214,11 @@ export async function runRuntimeScenarios(check, ctx) {
       await rm(rootEditConfig, { recursive: true, force: true }).catch(() => {});
     }
 
+    await page.goto(newSettingsLink(server));
+    await page.waitFor(`document.getElementById('settings-page') !== null`, 3000);
     await page.goto(`${server.url}/`);
     await sleep(500);
-    await page.goto(cleanUrl);
+    await page.goto(settingsCleanUrl(server));
     const afterLeave = await page.html();
     check.eq('leaving settings page invalidates session', afterLeave.includes('id="settings-page"'), false);
     check.includes('leaving settings page shows clear expired message', afterLeave, '设置链接已失效');
@@ -237,13 +236,13 @@ export async function runRuntimeScenarios(check, ctx) {
         const tlsSession = await openSettingsLink(newSettingsLink(server));
         check.eq('tls test opens settings session', tlsSession.status, 303);
         cookie = tlsSession.cookie;
-        const current = await fetchText(cleanUrl, { headers: { cookie } });
+        const current = await fetchText(settingsCleanUrl(server), { headers: { cookie } });
         const tlsToken = (/name="csrf" value="([^"]+)"/.exec(current.text) || [])[1] || '';
         const relativeCert = new FormData();
         for (const [key, value] of Object.entries({ ...base, csrf: tlsToken })) relativeCert.append(key, value);
         relativeCert.append('tls_cert_path', 'cert.pem');
         relativeCert.append('tls_key_path', keyPath);
-        const relativeTls = await fetch(cleanUrl, {
+        const relativeTls = await fetch(settingsCleanUrl(server), {
           method: 'POST',
           headers: { cookie },
           body: relativeCert,
@@ -255,7 +254,7 @@ export async function runRuntimeScenarios(check, ctx) {
         for (const [key, value] of Object.entries({ ...base, csrf: tlsToken })) badManual.append(key, value);
         badManual.append('tls_cert_path', certPath);
         badManual.append('tls_key_path', join(dir, 'missing-key.pem'));
-        const badManualTls = await fetch(cleanUrl, {
+        const badManualTls = await fetch(settingsCleanUrl(server), {
           method: 'POST',
           headers: { cookie },
           body: badManual,
@@ -267,7 +266,7 @@ export async function runRuntimeScenarios(check, ctx) {
         for (const [key, value] of Object.entries({ ...base, csrf: tlsToken })) badForm.append(key, value);
         badForm.append('tls_cert_file', new Blob(['not a cert'], { type: 'text/plain' }), 'bad.pem');
         badForm.append('tls_key_file', new Blob(['not a key'], { type: 'text/plain' }), 'bad.key');
-        const badTls = await fetch(cleanUrl, {
+        const badTls = await fetch(settingsCleanUrl(server), {
           method: 'POST',
           headers: { cookie },
           body: badForm,
@@ -281,7 +280,7 @@ export async function runRuntimeScenarios(check, ctx) {
         }
         tlsForm.append('tls_cert_file', new Blob([await readFile(certPath)], { type: 'application/x-pem-file' }), 'cert.pem');
         tlsForm.append('tls_key_file', new Blob([await readFile(keyPath)], { type: 'application/x-pem-file' }), 'key.pem');
-        const tlsSave = await fetch(cleanUrl, {
+        const tlsSave = await fetch(settingsCleanUrl(server), {
           method: 'POST',
           headers: { cookie },
           body: tlsForm,
@@ -415,7 +414,7 @@ export async function runRuntimeScenarios(check, ctx) {
           const ephForm = new FormData();
           for (const [key, value] of Object.entries({
             csrf: ephToken, host: '127.0.0.1', port: String(ephemeralTls.port), port_tries: '0',
-            html_port: '', settings_port: '', root: ephemeralTls.root, profile_name: 'promoted-tls',
+            html_port: '', root: ephemeralTls.root, profile_name: 'promoted-tls',
             max_preview: '20M', export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
             security_level: '0', trusted: 'on', action: 'save',
           })) ephForm.append(key, value);
@@ -424,7 +423,7 @@ export async function runRuntimeScenarios(check, ctx) {
           const badPortForm = new FormData();
           for (const [key, value] of Object.entries({
             csrf: ephToken, host: '127.0.0.1', port: String(ephemeralTls.port), port_tries: '0',
-            html_port: String(ephemeralTls.port), settings_port: '', root: ephemeralTls.root,
+            html_port: String(ephemeralTls.port), root: ephemeralTls.root,
             profile_name: 'promoted-tls', max_preview: '20M', export_max_bytes: '50M',
             export_max_pages: '200', export_max_depth: '16', security_level: '0', trusted: 'on', action: 'save',
           })) badPortForm.append(key, value);

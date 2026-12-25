@@ -244,7 +244,6 @@ pub struct RunningState {
     pub root: PathBuf,
     pub main_port: u16,
     pub html_port: Option<u16>,
-    pub settings_port: Option<u16>,
 }
 
 #[derive(Clone)]
@@ -321,7 +320,6 @@ pub struct AppState {
     /// Actual bound main and settings listener ports, used for settings
     /// preflight validation (skipping sockets held by this process).
     pub main_port: Option<u16>,
-    pub settings_port: Option<u16>,
     pub tls: bool,
     pub archives: ArchiveStore,
     /// Cookie-scoped in-memory unlock grants for encrypted archives (#215).
@@ -387,7 +385,6 @@ impl AppState {
             verbose: false,
             html_port: None,
             main_port: None,
-            settings_port: None,
             tls: false,
             archives: ArchiveStore::new(),
             archive_unlocks: archive::ArchiveUnlocks::new(),
@@ -427,9 +424,8 @@ impl AppState {
         self
     }
 
-    pub fn with_listen_ports(mut self, main_port: u16, settings_port: Option<u16>) -> Self {
+    pub fn with_listen_ports(mut self, main_port: u16) -> Self {
         self.main_port = Some(main_port);
-        self.settings_port = settings_port;
         self
     }
 

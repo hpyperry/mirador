@@ -79,14 +79,9 @@ pub(super) async fn prepare_settings_run(
     ));
     runtime_ctx.set_cli_overrides(record.cli_overrides.clone());
     let host = effective.host.clone();
-    let (listener, settings_port) = bind_settings(
-        &host,
-        effective.settings_port,
-        record.main_port,
-        record.html_port,
-    )
-    .await
-    .ok_or_else(|| anyhow::anyhow!("无法绑定设置页端口"))?;
+    let (listener, settings_port) = bind_settings()
+        .await
+        .ok_or_else(|| anyhow::anyhow!("无法绑定设置页端口"))?;
     let tls_acceptor = match (&effective.tls_cert, &effective.tls_key) {
         (Some(cert), Some(key)) => Some(load_tls(cert, key)?),
         _ => None,
@@ -118,7 +113,6 @@ pub(super) async fn prepare_settings_run(
                 root: root.clone(),
                 main_port: record.main_port,
                 html_port: record.html_port,
-                settings_port: Some(settings_port),
             },
             trusted,
             security_level,
@@ -147,7 +141,7 @@ pub(super) async fn prepare_settings_run(
     )
     .with_limits(limits)
     .with_archive_max_depth(effective.archive_max_depth)
-    .with_listen_ports(record.main_port, Some(settings_port))
+    .with_listen_ports(record.main_port)
     .with_html_port(record.html_port)
     .with_runtime(runtime.clone())
     .with_plugins(plugins);
@@ -262,32 +256,12 @@ pub async fn run_settings_process(
     Ok(())
 }
 
-pub(super) const SETTINGS_PORT_TRIES: u16 = 10;
-
-pub(super) async fn bind_settings(
-    host: &str,
-    requested: Option<u16>,
-    main_port: u16,
-    html_port: Option<u16>,
-) -> Option<(tokio::net::TcpListener, u16)> {
-    let start = requested.unwrap_or_else(|| main_port.saturating_add(2));
-    for offset in 0..SETTINGS_PORT_TRIES {
-        let Some(port) = start.checked_add(offset) else {
-            break;
-        };
-        if port == main_port || Some(port) == html_port {
-            continue;
-        }
-        let addr = format_addr(host, port);
-        if let Ok(listener) = tokio::net::TcpListener::bind(&addr).await {
-            let actual = listener
-                .local_addr()
-                .map(|addr| addr.port())
-                .unwrap_or(port);
-            return Some((listener, actual));
-        }
-    }
-    None
+/// The settings origin is an on-demand, link-addressed process: bind loopback
+/// on an OS-assigned ephemeral port; the generated link carries the actual port.
+pub(super) async fn bind_settings() -> Option<(tokio::net::TcpListener, u16)> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.ok()?;
+    let port = listener.local_addr().ok()?.port();
+    Some((listener, port))
 }
 
 /// Standalone settings origin. Only the settings page, its actions and the

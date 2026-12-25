@@ -205,16 +205,6 @@ pub(crate) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
                 .map_err(|_| "HTML 第二 origin 端口必须是 0–65535 的整数，或留空".to_string())?,
         )
     };
-    let settings_port_raw = text("settings_port");
-    let settings_port = if settings_port_raw.is_empty() {
-        None
-    } else {
-        Some(
-            settings_port_raw
-                .parse::<u16>()
-                .map_err(|_| "设置页端口必须是 0–65535 的整数，或留空".to_string())?,
-        )
-    };
     let root_raw = text("root");
     if root_raw.is_empty() {
         return Err("根目录不能为空".to_string());
@@ -253,7 +243,6 @@ pub(crate) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
         port: Some(port),
         port_tries: Some(port_tries),
         html_port,
-        settings_port,
         root: Some(root.to_string_lossy().to_string()),
         safe: Some(form_checkbox(form, "safe")),
         max_preview: Some(max_preview),
@@ -290,14 +279,6 @@ pub(super) async fn validate_listen_preflight(
 ) -> Result<(), String> {
     let host = stored.host.as_deref().unwrap_or("127.0.0.1");
     let port = stored.port.unwrap_or(state.main_port.unwrap_or(8000));
-    if let Some(settings_port) = stored.settings_port {
-        if settings_port == port {
-            return Err("设置页端口不能与监听端口相同".to_string());
-        }
-        if stored.html_port == Some(settings_port) {
-            return Err("设置页端口不能与 HTML 第二 origin 端口相同".to_string());
-        }
-    }
     if let Some(html_port) = stored.html_port
         && html_port != 0
         && html_port == port
@@ -307,28 +288,12 @@ pub(super) async fn validate_listen_preflight(
     if tokio::net::lookup_host((host, port)).await.is_err() {
         return Err(format!("监听地址无法解析：{host}"));
     }
-    let held_by_process = |candidate: u16| {
-        state.main_port == Some(candidate)
-            || state.settings_port == Some(candidate)
-            || state.html_port == Some(candidate)
-    };
+    let held_by_process =
+        |candidate: u16| state.main_port == Some(candidate) || state.html_port == Some(candidate);
     if port != 0 && state.main_port != Some(port) && !held_by_process(port) {
         match tokio::net::TcpListener::bind(format_addr(host, port)).await {
             Ok(listener) => drop(listener),
             Err(_) => return Err(format!("无法监听 {host}:{port}，端口可能被占用")),
-        }
-    }
-    if let Some(settings_port) = stored.settings_port
-        && settings_port != 0
-        && !held_by_process(settings_port)
-    {
-        match tokio::net::TcpListener::bind(format_addr(host, settings_port)).await {
-            Ok(listener) => drop(listener),
-            Err(_) => {
-                return Err(format!(
-                    "无法监听设置页端口 {host}:{settings_port}，端口可能被占用"
-                ));
-            }
         }
     }
     if let Some(html_port) = stored.html_port

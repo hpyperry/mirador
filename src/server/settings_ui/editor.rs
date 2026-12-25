@@ -16,7 +16,6 @@ pub(super) struct EditorValues {
     pub(super) port: String,
     pub(super) port_tries: String,
     pub(super) html_port: String,
-    pub(super) settings_port: String,
     pub(super) root: String,
     pub(super) profile_name: String,
     pub(super) max_preview: String,
@@ -68,16 +67,6 @@ pub(super) fn editor_values(
             !ephemeral,
         ),
     );
-    let settings_port = value(
-        "settings_port",
-        displayed_port_string(
-            snapshot,
-            PortField::Settings,
-            baseline,
-            explicit_overrides,
-            !ephemeral,
-        ),
-    );
     let root = value("root", root_default);
     let profile_name = value("profile_name", String::new());
     let max_preview = value("max_preview", effective.max_preview.clone());
@@ -111,7 +100,6 @@ pub(super) fn editor_values(
         port,
         port_tries,
         html_port,
-        settings_port,
         root,
         profile_name,
         max_preview,
@@ -188,20 +176,6 @@ pub(super) fn insert_port_baselines(
             displayed_port(
                 input.snapshot,
                 PortField::Html,
-                input.baseline,
-                input.explicit_overrides,
-                !input.ephemeral,
-            ),
-        ),
-    );
-    map.insert(
-        "settings_port".to_string(),
-        port_baseline(
-            "settings_port",
-            input.baseline.settings_port,
-            displayed_port(
-                input.snapshot,
-                PortField::Settings,
                 input.baseline,
                 input.explicit_overrides,
                 !input.ephemeral,

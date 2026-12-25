@@ -64,14 +64,6 @@ const FIELD_HELP: &[HelpEntry] = &[
         note: "端口被占用时顺延；信任根目录或开启安全模式时不启用。",
     },
     HelpEntry {
-        key: "settings_port",
-        title: "设置页端口",
-        meaning: "设置页使用独立端口，保存、重启与 Profile 操作都在该端口完成；留空时自动分配。",
-        default: "留空自动（主端口 +2）",
-        advice: "留空自动",
-        note: "设置页入口不在主站；需用 mirador settings-link 生成访问链接。",
-    },
-    HelpEntry {
         key: "root",
         title: "根目录",
         meaning: "mirador 对外提供的根目录。仅此目录内的文件可被浏览、搜索与导出。",

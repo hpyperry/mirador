@@ -603,6 +603,12 @@ export function hasCommand(name) {
   return spawnSync('which', [name], { encoding: 'utf8' }).status === 0;
 }
 
+
+/** Clean settings URL for the settings origin that is currently link-issued. */
+export function settingsCleanUrl(server) {
+  return `${server.settingsUrl}/settings?__mirador=settings`;
+}
+
 export function newSettingsLink(server) {
   const current = refreshServerRecord(server);
   const code = current?.code || server.runtimeCode;

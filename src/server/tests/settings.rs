@@ -19,7 +19,6 @@ async fn settings_link_reopens_until_replaced_and_lock_clears_session() {
                 root: root.clone(),
                 main_port: 0,
                 html_port: None,
-                settings_port: None,
             },
             trusted: true,
             security_level: 0,

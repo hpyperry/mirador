@@ -1,4 +1,4 @@
-import { FIXTURES, startServer, launchBrowser, fetchText, waitHttp, sleep, hasCommand, newSettingsLink, openSettingsLink, freePort, readRuntimeRecords, refreshServerRecord } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, fetchText, waitHttp, sleep, hasCommand, newSettingsLink, openSettingsLink, freePort, readRuntimeRecords, refreshServerRecord, settingsCleanUrl } from './harness.mjs';
 import { join } from 'node:path';
 import { readFile, readdir, realpath } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -24,8 +24,7 @@ export default async function run(check) {
 
     const mainSettingsUrl = `${server.url}/settings?__mirador=settings`;
     check.eq('main origin has no settings route', (await fetchText(mainSettingsUrl)).status, 404);
-    const cleanUrl = `${server.settingsUrl}/settings?__mirador=settings`;
-    const closed = await fetchText(cleanUrl);
+    const closed = await fetchText(settingsCleanUrl(server));
     check.eq('settings page requires one-time link', closed.status, 404);
     check.eq('settings content hidden without link', closed.text.includes('settings-form'), false);
     check.includes('expired settings page explains session state', closed.text, '设置链接已失效');
@@ -43,7 +42,10 @@ export default async function run(check) {
     check.includes('cli prints settings link', cli.stdout, '设置页链接：');
     check.includes('cli prints link expiry', cli.stdout, '10 分钟内有效，可重复打开；保存并重启后失效');
     const cliLink = (/设置页链接：(\S+)/.exec(cli.stdout) || [])[1] || '';
-    check.eq('cli link targets settings origin', cliLink.startsWith(`${cleanUrl}&access=`), true);
+    const cliOrigin = new URL(cliLink).origin;
+    check.eq('cli settings-link uses a fresh ephemeral settings port', cliOrigin !== server.settingsUrl && new URL(cliOrigin).port !== String(server.port), true);
+    check.eq('cli link targets settings origin', cliLink.startsWith(`${cliOrigin}/settings?__mirador=settings&access=`), true);
+    server.settingsUrl = cliOrigin;
     const opened = await openSettingsLink(cliLink);
     check.eq('opening one-time link redirects', opened.status, 303);
     check.eq('link redirects to clean settings url', opened.location, '/settings?__mirador=settings');
@@ -56,10 +58,10 @@ export default async function run(check) {
     const reused = await openSettingsLink(cliLink);
     check.eq('settings link can be reopened within ttl', reused.status, 303);
     check.eq('reopened link sets a new session cookie', reused.cookie.startsWith('mirador_settings_session_'), true);
-    check.eq('first session stays valid after reopening link', (await fetchText(cleanUrl, { headers: { cookie } })).status, 200);
-    check.eq('reopened session is valid too', (await fetchText(cleanUrl, { headers: { cookie: reused.cookie } })).status, 200);
+    check.eq('first session stays valid after reopening link', (await fetchText(settingsCleanUrl(server), { headers: { cookie } })).status, 200);
+    check.eq('reopened session is valid too', (await fetchText(settingsCleanUrl(server), { headers: { cookie: reused.cookie } })).status, 200);
 
-    const settingsPage = await fetchText(cleanUrl, { headers: { cookie } });
+    const settingsPage = await fetchText(settingsCleanUrl(server), { headers: { cookie } });
     check.eq('unlocked settings page loads', settingsPage.status, 200);
     const settingsHtml = settingsPage.text;
     check.includes('settings standalone page has heading', settingsHtml, '<h1>设置</h1>');
@@ -78,7 +80,7 @@ export default async function run(check) {
     check.eq('settings hides TLS clear checkbox when HTTP', settingsHtml.includes('name="tls_clear"'), false);
     check.eq('size fields default to numeric value and selected unit', /name="max_preview_value"[^>]*value="20"/.test(settingsHtml) && /name="max_preview_unit"[^>]*>[\s\S]*?<option value="M" selected>MB/.test(settingsHtml), true);
     check.eq('listen scope uses two-option select', /<select name="host"[^>]*>[\s\S]*?<option value="127\.0\.0\.1"[^>]*>仅本机[\s\S]*?<option value="0\.0\.0\.0"[^>]*>对外开放/.test(settingsHtml), true);
-    check.includes('settings form exposes settings port', settingsHtml, 'name="settings_port"');
+    check.eq('settings form no longer exposes settings port', settingsHtml.includes('name="settings_port"'), false);
     check.includes('settings shows prominent config file banner', settingsHtml, 'id="settings-config-banner"');
     check.includes('settings banner shows ephemeral instance', settingsHtml, '临时实例');
     check.eq('settings banner ephemeral hides profile and file state rows', settingsHtml.includes('<dt>Profile</dt>') || settingsHtml.includes('<dt>配置文件</dt>') || settingsHtml.includes('<dt>配置来源</dt>'), false);
@@ -147,13 +149,13 @@ export default async function run(check) {
     check.eq('settings assets reject missing marker', (await fetch(`${server.settingsUrl}/_assets/app.css`)).status, 404);
     const token = (/name="csrf" value="([^"]+)"/.exec(settingsHtml) || [])[1] || '';
 
-    const ping = await fetch(`${cleanUrl}&ping=1`, { headers: { cookie } });
+    const ping = await fetch(`${settingsCleanUrl(server)}&ping=1`, { headers: { cookie } });
     check.eq('settings ping ok with session', ping.status, 200);
     check.eq('settings ping sends nosniff', ping.headers.get('x-content-type-options') || '', 'nosniff');
     check.eq('settings ping sends content-length', ping.headers.get('content-length') || '', '2');
-    const pingAnon = await fetch(`${cleanUrl}&ping=1`);
+    const pingAnon = await fetch(`${settingsCleanUrl(server)}&ping=1`);
     check.eq('settings ping hidden without session', pingAnon.status, 404);
-    const profileCheck = await fetch(`${cleanUrl}&check_profile=header-probe`, { headers: { cookie } });
+    const profileCheck = await fetch(`${settingsCleanUrl(server)}&check_profile=header-probe`, { headers: { cookie } });
     const profileCheckBody = await profileCheck.text();
     check.eq('profile check ok with session', profileCheck.status, 200);
     check.eq('profile check sends nosniff', profileCheck.headers.get('x-content-type-options') || '', 'nosniff');
@@ -164,7 +166,7 @@ export default async function run(check) {
       for (const [key, value] of Object.entries(body)) {
         if (value !== undefined) form.append(key, value);
       }
-      return fetch(cleanUrl, {
+      return fetch(settingsCleanUrl(server), {
         method: 'POST',
         headers: { cookie, ...headers },
         body: form,
@@ -193,7 +195,6 @@ export default async function run(check) {
       port: String(server.port),
       port_tries: '0',
       html_port: '',
-      settings_port: '',
       root: server.root,
       profile_name: 'main',
       max_preview: '1K',
@@ -204,7 +205,7 @@ export default async function run(check) {
       trusted: 'on',
       action: 'restart',
     };
-    check.eq('settings rejects save without session', (await fetch(cleanUrl, {
+    check.eq('settings rejects save without session', (await fetch(settingsCleanUrl(server), {
       method: 'POST',
       body: new FormData(),
       redirect: 'manual',
@@ -215,10 +216,6 @@ export default async function run(check) {
     check.eq('settings rejects cross origin', badOrigin.status, 403);
     const invalid = await post({ ...base, max_preview: 'bad' });
     check.eq('settings rejects invalid max-preview', invalid.status, 400);
-    const conflict = await post({ ...base, settings_port: String(server.port) });
-    check.eq('settings rejects settings port equal to main port', conflict.status, 400);
-    const conflictHtml = await conflict.text();
-    check.includes('settings port conflict explains in Chinese', conflictHtml, '设置页端口不能与监听端口相同');
     const htmlConflict = await post({ ...base, html_port: String(server.port) });
     check.eq('settings rejects html port equal to main port', htmlConflict.status, 400);
     check.includes('html port conflict explains in Chinese', await htmlConflict.text(), 'HTML 第二 origin 端口不能与监听端口相同');
@@ -269,9 +266,6 @@ export default async function run(check) {
     check.eq('invalid size returns a JSON validation error', invalidSizeJson.status, 400);
     check.eq('invalid size JSON error maps to the numeric size field', invalidSizeJson.body?.field, 'max_preview_value');
     check.eq('invalid size JSON error explains the failure', invalidSizeJson.body?.error?.includes('--max-preview'), true);
-    const portConflictJson = await readJsonError({ settings_port: String(server.port) });
-    check.eq('port conflict returns a JSON validation error', portConflictJson.status, 400);
-    check.eq('port conflict JSON error maps to the settings port field', portConflictJson.body?.field, 'settings_port');
     const htmlConflictJson = await readJsonError({ html_port: String(server.port) });
     check.eq('html port conflict JSON error maps to the html port field', htmlConflictJson.body?.field, 'html_port');
     const badCsrfJson = await readJsonError({ csrf: 'wrong' });
@@ -280,7 +274,7 @@ export default async function run(check) {
     const badOriginJson = await readJsonError({}, { origin: 'http://evil.example' });
     check.eq('cross-origin submit returns a JSON error', badOriginJson.status, 403);
     check.eq('cross-origin JSON error explains itself', badOriginJson.body?.error, '不允许的跨站提交');
-    const noSessionJsonResponse = await fetch(cleanUrl, {
+    const noSessionJsonResponse = await fetch(settingsCleanUrl(server), {
       method: 'POST',
       headers: { accept: 'application/json' },
       body: new FormData(),
@@ -328,11 +322,11 @@ export default async function run(check) {
     check.eq('promoted profile dir created', server.instanceDir, await realpath(join(server.configDir, 'instances', 'main')));
     check.eq('promoted profile has settings file path', server.settingsPath, join(server.instanceDir, 'settings.toml'));
     check.eq('settings save without restart returns to clean url', saveOnly.headers.get('location'), '/settings?__mirador=settings');
-    const savedPage = await fetchText(cleanUrl, { headers: { cookie } });
+    const savedPage = await fetchText(settingsCleanUrl(server), { headers: { cookie } });
     check.eq('save without restart keeps session alive', savedPage.status, 200);
     check.includes('save without restart shows server-rendered saved notice', savedPage.text, '设置已保存。');
     check.eq('saved notice renders above config banner', savedPage.text.indexOf('settings-saved-status') < savedPage.text.indexOf('settings-config-banner'), true);
-    const savedReload = await fetchText(cleanUrl, { headers: { cookie } });
+    const savedReload = await fetchText(settingsCleanUrl(server), { headers: { cookie } });
     check.eq('saved notice is one-shot on reload', savedReload.text.includes('设置已保存。'), false);
     check.eq('saved notice does not use query flags', savedPage.text.includes('saved=1'), false);
     check.eq('plain save keeps the reusable link valid', (await openSettingsLink(cliLink)).status, 303);
@@ -359,28 +353,30 @@ export default async function run(check) {
     const configText = await readFile(server.settingsPath, 'utf8');
     check.includes('settings persisted to config file', configText, 'max_preview = "1K"');
     check.eq('save-and-restart revokes and closes the old settings link', await openSettingsLink(cliLink).then((r) => r.status === 404).catch(() => true), true);
-    check.eq('old session invalid after restart', await fetchText(cleanUrl, { headers: { cookie } }).then((r) => r.status === 404).catch(() => true), true);
-    check.eq('old session ping invalid after restart', await fetch(`${cleanUrl}&ping=1`, { headers: { cookie } }).then((r) => r.status === 404).catch(() => true), true);
+    check.eq('old session invalid after restart', await fetchText(settingsCleanUrl(server), { headers: { cookie } }).then((r) => r.status === 404).catch(() => true), true);
+    check.eq('old session ping invalid after restart', await fetch(`${settingsCleanUrl(server)}&ping=1`, { headers: { cookie } }).then((r) => r.status === 404).catch(() => true), true);
     refreshServerRecord(server);
     check.eq('restart keeps promoted profile identity', server.instanceConfigId, 'main');
     const reopenedLink = newSettingsLink(server);
     const reopened = await openSettingsLink(reopenedLink);
     check.eq('new link works after restart', reopened.status, 303);
     cookie = reopened.cookie;
-    const settingsAfter = await fetchText(cleanUrl, { headers: { cookie } });
+    const settingsAfter = await fetchText(settingsCleanUrl(server), { headers: { cookie } });
     check.eq('new session loads settings after restart', settingsAfter.status, 200);
     check.includes('settings page shows saved value after restart', settingsAfter.text, 'value="1K"');
     check.eq('settings banner shows saved profile identity after restart', settingsText(settingsAfter.text, 'settings-profile-name'), 'main');
     const tokenAfter = (/name="csrf" value="([^"]+)"/.exec(settingsAfter.text) || [])[1] || '';
 
     const oldCookie = cookie;
+    const previousOrigin = new URL(reopenedLink).origin;
     const thirdLink = newSettingsLink(server);
-    check.eq('new link invalidates the previous link', (await openSettingsLink(reopenedLink)).status, 404);
+    check.eq('new link uses a fresh ephemeral settings origin', new URL(thirdLink).origin !== previousOrigin, true);
+    check.eq('new link stops the previous settings process', await fetch(`${previousOrigin}/settings?__mirador=settings`).then(() => false).catch(() => true), true);
     const thirdOpen = await openSettingsLink(thirdLink);
     check.eq('new link replaces old session', thirdOpen.status, 303);
     cookie = thirdOpen.cookie;
-    check.eq('old session rejected after new link opened', (await fetchText(cleanUrl, { headers: { cookie: oldCookie } })).status, 404);
-    check.eq('new session works', (await fetchText(cleanUrl, { headers: { cookie } })).status, 200);
+    check.eq('old session rejected after new link opened', (await fetchText(settingsCleanUrl(server), { headers: { cookie: oldCookie } })).status, 404);
+    check.eq('new session works', (await fetchText(settingsCleanUrl(server), { headers: { cookie } })).status, 200);
     const lock = await fetch(`${server.url}/settings/lock?__mirador=settings`, {
       method: 'POST',
       headers: { cookie },
@@ -396,10 +392,10 @@ export default async function run(check) {
     check.eq('leave lock endpoint sends nosniff', settingsLock.headers.get('x-content-type-options') || '', 'nosniff');
     check.eq('leave lock 204 omits content-length', settingsLock.headers.get('content-length') || '', '');
     await sleep(450);
-    check.eq('locked session loses settings access', (await fetchText(cleanUrl, { headers: { cookie } })).status, 404);
+    check.eq('locked session loses settings access', (await fetchText(settingsCleanUrl(server), { headers: { cookie } })).status, 404);
     const reentered = await openSettingsLink(thirdLink);
     check.eq('same link can re-enter after leaving settings', reentered.status, 303);
-    check.eq('reentered session works', (await fetchText(cleanUrl, { headers: { cookie: reentered.cookie } })).status, 200);
+    check.eq('reentered session works', (await fetchText(settingsCleanUrl(server), { headers: { cookie: reentered.cookie } })).status, 200);
 
     const expiredLink = newSettingsLink(server);
     await writeFile(server.linkPath, 'hash = "expired"\nexpires_unix = 1\n');
@@ -419,8 +415,9 @@ export default async function run(check) {
     await page.reload();
     check.eq('settings reload keeps session', await page.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
     check.eq('settings reload stays on settings origin', await page.evaluate(`location.origin`), server.settingsUrl);
-    await page.evaluate(`localStorage.setItem('mirador-theme', 'dark'); localStorage.setItem('mirador-palette', 'rose');`);
     await page.goto(newSettingsLink(server));
+    await page.evaluate(`localStorage.setItem('mirador-theme', 'dark'); localStorage.setItem('mirador-palette', 'rose');`);
+    await page.reload();
     check.eq('settings page applies stored theme and palette', await page.waitFor(`document.getElementById('settings-page') !== null && document.documentElement.dataset.theme === 'dark' && document.documentElement.dataset.palette === 'rose'`, 3000), true);
     check.eq('settings header sticky on desktop', await page.evaluate(`getComputedStyle(document.querySelector('.settings-standalone-head')).position`), 'sticky');
     check.eq('settings summary hover corners follow rounded group', await page.evaluate(`(() => { const style = getComputedStyle(document.querySelector('.settings-summary')); return parseFloat(style.borderTopLeftRadius) > 0 && parseFloat(style.borderTopRightRadius) > 0 && parseFloat(style.borderBottomLeftRadius) > 0 && parseFloat(style.borderBottomRightRadius) > 0; })()`), true);
@@ -467,11 +464,11 @@ export default async function run(check) {
         pathsWithHelp: pathInputs.filter((input) => input.closest('.settings-field')?.querySelector('.field-help-trigger')).length,
       };
     })()`);
-    check.eq('settings renders one `?` explanation per configuration entry', [helpCoverage.triggers, helpCoverage.panels], [67, 67]);
+    check.eq('settings renders one `?` explanation per configuration entry', [helpCoverage.triggers, helpCoverage.panels], [66, 66]);
     check.eq('every `?` trigger controls its titled dialog panel', [helpCoverage.broken, helpCoverage.orphanPanels], [0, 0]);
     check.eq('all help panels start hidden and collapsed', [helpCoverage.visiblePanels, helpCoverage.expanded], [0, 0]);
     check.eq('help triggers expose dialog semantics and accessible names', helpCoverage.badLabels, 0);
-    check.eq('every settings group exposes `?` triggers for its fields', helpCoverage.sectionCounts, { '服务': 6, '内容与预览': 6, '导出': 3, '资源限制': 14, 'TLS 与诊断': 3, '插件与能力': 35 });
+    check.eq('every settings group exposes `?` triggers for its fields', helpCoverage.sectionCounts, { '服务': 5, '内容与预览': 6, '导出': 3, '资源限制': 14, 'TLS 与诊断': 3, '插件与能力': 35 });
     check.eq('every plugin card and formatter path field has `?` help', [helpCoverage.cardsWithHelp, helpCoverage.pluginCards, helpCoverage.pathsWithHelp, helpCoverage.pathFields], [26, 26, 9, 9]);
     const helpTriggerLook = await page.evaluate(`(() => { const style = getComputedStyle(document.querySelector('#settings-page .field-help-trigger')); return [style.width === '22px' && style.height === '22px', style.borderTopLeftRadius === '50%' || parseFloat(style.borderTopLeftRadius) >= 11, style.borderTopWidth === '1px' && style.borderTopStyle === 'solid', style.backgroundColor === 'rgba(0, 0, 0, 0)', style.fontWeight === '600' && style.fontSize === '12px']; })()`);
     check.eq('`?` triggers keep the round 22px help-button styling', helpTriggerLook, [true, true, true, true, true]);
@@ -1103,7 +1100,7 @@ export default async function run(check) {
           const form = new FormData();
           for (const [key, value] of Object.entries({
             csrf: token, host: '127.0.0.1', port: String(srv.port), port_tries: '0',
-            html_port: '', settings_port: '', root: srv.root, profile_name: 'multi-a', max_preview: '20M',
+            html_port: '', root: srv.root, profile_name: 'multi-a', max_preview: '20M',
             export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
             security_level: '0', trusted: 'on', action: 'save', ...overrides,
           })) form.append(key, value);
@@ -1210,7 +1207,7 @@ export default async function run(check) {
           const form = new FormData();
           for (const [key, value] of Object.entries({
             csrf: token, host: '127.0.0.1', port: String(srv.port), port_tries: '0',
-            html_port: '', settings_port: '', root, profile_name: 'race', max_preview: '2K',
+            html_port: '', root, profile_name: 'race', max_preview: '2K',
             export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
             security_level: '0', trusted: 'on', action: 'save',
           })) form.append(key, value);
@@ -1242,7 +1239,7 @@ export default async function run(check) {
           const blockedForm = new FormData();
           for (const [key, value] of Object.entries({
             csrf: blockedToken, host: '127.0.0.1', port: String(blockedServer.port), port_tries: '0',
-            html_port: '', settings_port: '', root: blockedServer.root, profile_name: 'blocked',
+            html_port: '', root: blockedServer.root, profile_name: 'blocked',
             max_preview: '20M', export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
             security_level: '0', trusted: 'on', action: 'save',
           })) blockedForm.append(key, value);
@@ -1276,7 +1273,7 @@ export default async function run(check) {
           const lockedForm = new FormData();
           for (const [key, value] of Object.entries({
             csrf: lockedToken, host: '127.0.0.1', port: String(lockedProfile.port), port_tries: '0',
-            html_port: '', settings_port: '', root: lockedProfile.root,
+            html_port: '', root: lockedProfile.root,
             max_preview: '20M', export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
             security_level: '0', trusted: 'on', action: 'save',
           })) lockedForm.append(key, value);
@@ -1324,7 +1321,7 @@ export default async function run(check) {
         const sharedForm = new FormData();
         for (const [key, value] of Object.entries({
           csrf: tokenA, host: '127.0.0.1', port: String(profA.port), port_tries: '0',
-          html_port: '', settings_port: '', root: profA.root, max_preview: '3K',
+          html_port: '', root: profA.root, max_preview: '3K',
           export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
           security_level: '0', trusted: 'on', action: 'save',
         })) sharedForm.append(key, value);
@@ -1341,14 +1338,14 @@ export default async function run(check) {
         const sharedFormB = new FormData();
         for (const [key, value] of Object.entries({
           csrf: tokenB, host: '127.0.0.1', port: String(profB.port), port_tries: '0',
-          html_port: '', settings_port: '', root: profB.root, max_preview: '5K',
+          html_port: '', root: profB.root, max_preview: '5K',
           export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
           security_level: '0', trusted: 'on', action: 'save',
         })) sharedFormB.append(key, value);
         const sharedFormA2 = new FormData();
         for (const [key, value] of Object.entries({
           csrf: tokenA, host: '127.0.0.1', port: String(profA.port), port_tries: '0',
-          html_port: '', settings_port: '', root: profA.root, max_preview: '4K',
+          html_port: '', root: profA.root, max_preview: '4K',
           export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
           security_level: '0', trusted: 'on', action: 'save',
         })) sharedFormA2.append(key, value);
@@ -1467,7 +1464,7 @@ export default async function run(check) {
       const portForm = new FormData();
       for (const [key, value] of Object.entries({
         csrf: portToken, host: '127.0.0.1', port: String(nextPort), port_tries: '0',
-        html_port: '', settings_port: '', root: portMove.root, profile_name: 'portmove',
+        html_port: '', root: portMove.root, profile_name: 'portmove',
         max_preview: '20M', export_max_bytes: '50M', export_max_pages: '200',
         export_max_depth: '16', security_level: '0', trusted: 'on', action: 'restart',
       })) portForm.append(key, value);
@@ -1484,7 +1481,7 @@ export default async function run(check) {
       await rm(portMoveConfig, { recursive: true, force: true }).catch(() => {});
     }
 
-    await runRuntimeScenarios(check, { server, browser, page, cookie, cleanUrl, base });
+    await runRuntimeScenarios(check, { server, browser, page, cookie, base });
     await page.close();
   } finally {
     await browser.close();
