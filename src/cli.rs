@@ -24,55 +24,55 @@ pub const DEFAULT_ARCHIVE_MAX_DEPTH: u32 = 2;
 )]
 pub struct Cli {
     /// 监听地址；默认只监听本机，局域网访问设为 0.0.0.0（无认证，整个 root 可读）
-    #[arg(long, default_value = "127.0.0.1")]
+    #[arg(global = true, long, default_value = "127.0.0.1")]
     pub host: String,
 
     /// 监听端口
-    #[arg(long, default_value_t = 8000)]
+    #[arg(global = true, long, default_value_t = 8000)]
     pub port: u16,
 
     /// 端口被占用时向后尝试多少个
-    #[arg(long = "port-tries", default_value_t = 10)]
+    #[arg(global = true, long = "port-tries", default_value_t = 10)]
     pub port_tries: u16,
 
     /// HTML 第二 origin 的起始端口；默认实际主端口 + 1，冲突时顺延
-    #[arg(long = "html-port")]
+    #[arg(global = true, long = "html-port")]
     pub html_port: Option<u16>,
 
     /// 设置页独立 origin 的起始端口；默认实际主端口 + 2，冲突时顺延
-    #[arg(long = "settings-port")]
+    #[arg(global = true, long = "settings-port")]
     pub settings_port: Option<u16>,
 
     /// 服务根目录；默认当前目录
-    #[arg(long)]
+    #[arg(global = true, long)]
     pub root: Option<PathBuf>,
 
     /// 实例配置选择：名称（配置目录下 instances/<名称>/）或配置目录路径
-    #[arg(long)]
+    #[arg(global = true, long)]
     pub profile: Option<String>,
 
     /// 只放行 .md/.markdown、图片与 HTML 源码；HTML 只给源码
-    #[arg(long)]
+    #[arg(global = true, long)]
     pub safe: bool,
 
     /// 超过该大小的 Markdown 直接显示源码，源码页启用轻量模式（关闭高亮/缩略图/页内搜索/行锚点）；0 = 不限制
-    #[arg(long = "max-preview", default_value = "20M")]
+    #[arg(global = true, long = "max-preview", default_value = "20M")]
     pub max_preview: String,
 
     /// 单文件 HTML 导出可内嵌资源总量上限；支持 K/M/G；0 = 不限制
-    #[arg(long = "export-max-bytes", default_value = "50M")]
+    #[arg(global = true, long = "export-max-bytes", default_value = "50M")]
     pub export_max_bytes: String,
 
     /// 单文件 HTML 导出最多内嵌多少篇链接文档；0 = 不限制
-    #[arg(long = "export-max-pages", default_value_t = 200)]
+    #[arg(global = true, long = "export-max-pages", default_value_t = 200)]
     pub export_max_pages: u32,
 
     /// 单文件 HTML 导出链接递归最大层数（根文档为第 0 层）；0 = 不限制
-    #[arg(long = "export-max-depth", default_value_t = 16)]
+    #[arg(global = true, long = "export-max-depth", default_value_t = 16)]
     pub export_max_depth: u32,
 
     /// 压缩包最大嵌套层数（最外层算第 1 层，默认 2 = 支持一层嵌套）；1–5
-    #[arg(
+    #[arg(global = true,
         long = "archive-max-depth",
         default_value_t = DEFAULT_ARCHIVE_MAX_DEPTH,
         value_parser = clap::value_parser!(u32).range(1..=5)
@@ -80,87 +80,87 @@ pub struct Cli {
     pub archive_max_depth: u32,
 
     /// 压缩包文件大小上限；支持 K/M/G；必须大于 0
-    #[arg(long = "archive-max-bytes", default_value = TEXT_ARCHIVE_MAX_BYTES)]
+    #[arg(global = true, long = "archive-max-bytes", default_value = TEXT_ARCHIVE_MAX_BYTES)]
     pub archive_max_bytes: String,
 
     /// 压缩包解压后总量上限；支持 K/M/G；必须大于 0
-    #[arg(long = "archive-max-extracted-bytes", default_value = TEXT_ARCHIVE_MAX_EXTRACTED_BYTES)]
+    #[arg(global = true, long = "archive-max-extracted-bytes", default_value = TEXT_ARCHIVE_MAX_EXTRACTED_BYTES)]
     pub archive_max_extracted_bytes: String,
 
     /// 压缩包最多条目数；必须大于 0
-    #[arg(long = "archive-max-entries", default_value_t = 20000)]
+    #[arg(global = true, long = "archive-max-entries", default_value_t = 20000)]
     pub archive_max_entries: usize,
 
     /// 压缩包单条目大小上限；支持 K/M/G；必须大于 0
-    #[arg(long = "archive-max-entry-bytes", default_value = TEXT_ARCHIVE_MAX_ENTRY_BYTES)]
+    #[arg(global = true, long = "archive-max-entry-bytes", default_value = TEXT_ARCHIVE_MAX_ENTRY_BYTES)]
     pub archive_max_entry_bytes: String,
 
     /// 压缩包解压缓存总量上限；支持 K/M/G；必须大于 0
-    #[arg(long = "archive-cache-bytes", default_value = TEXT_ARCHIVE_CACHE_BYTES)]
+    #[arg(global = true, long = "archive-cache-bytes", default_value = TEXT_ARCHIVE_CACHE_BYTES)]
     pub archive_cache_bytes: String,
 
     /// 搜索单批最多扫描的文件数
-    #[arg(long = "search-scan-files", default_value_t = 2000)]
+    #[arg(global = true, long = "search-scan-files", default_value_t = 2000)]
     pub search_scan_files: usize,
 
     /// 搜索单批扫描时间上限（毫秒）
-    #[arg(long = "search-scan-time-ms", default_value_t = 1200)]
+    #[arg(global = true, long = "search-scan-time-ms", default_value_t = 1200)]
     pub search_scan_time_ms: u64,
 
     /// 搜索结果最多返回的组数
-    #[arg(long = "search-max-groups", default_value_t = 40)]
+    #[arg(global = true, long = "search-max-groups", default_value_t = 40)]
     pub search_max_groups: usize,
 
     /// 搜索结果最多返回的条数
-    #[arg(long = "search-max-hits", default_value_t = 200)]
+    #[arg(global = true, long = "search-max-hits", default_value_t = 200)]
     pub search_max_hits: usize,
 
     /// 搜索单个文件最多返回的条数
-    #[arg(long = "search-hits-per-file", default_value_t = 5)]
+    #[arg(global = true, long = "search-hits-per-file", default_value_t = 5)]
     pub search_hits_per_file: usize,
 
     /// 文件夹打包下载的临时 zip 上限；支持 K/M/G；必须大于 0
-    #[arg(long = "folder-zip-max-bytes", default_value = TEXT_FOLDER_ZIP_MAX_BYTES)]
+    #[arg(global = true, long = "folder-zip-max-bytes", default_value = TEXT_FOLDER_ZIP_MAX_BYTES)]
     pub folder_zip_max_bytes: String,
 
     /// 设置页上传格式化器可执行文件的大小上限；支持 K/M/G；必须大于 0
-    #[arg(long = "format-max-upload-bytes", default_value = TEXT_FORMAT_MAX_UPLOAD_BYTES)]
+    #[arg(global = true, long = "format-max-upload-bytes", default_value = TEXT_FORMAT_MAX_UPLOAD_BYTES)]
     pub format_max_upload_bytes: String,
 
     /// 系统格式化器的输出上限；支持 K/M/G；必须大于 0
-    #[arg(long = "format-max-output-bytes", default_value = TEXT_FORMAT_MAX_OUTPUT_BYTES)]
+    #[arg(global = true, long = "format-max-output-bytes", default_value = TEXT_FORMAT_MAX_OUTPUT_BYTES)]
     pub format_max_output_bytes: String,
 
     /// 系统格式化器的最大并发数（1–16）
-    #[arg(long = "format-max-concurrency", default_value_t = 2)]
+    #[arg(global = true, long = "format-max-concurrency", default_value_t = 2)]
     pub format_max_concurrency: usize,
 
     /// 关闭全文搜索页
-    #[arg(long = "no-search")]
+    #[arg(global = true, long = "no-search")]
     pub no_search: bool,
 
     /// 本次运行强制信任根目录（允许该目录 HTML 在主站点无 CSP、以同源脚本运行）
-    #[arg(long, conflicts_with = "untrusted")]
+    #[arg(global = true, long, conflicts_with = "untrusted")]
     pub trust: bool,
 
     /// 本次运行强制不信任根目录
-    #[arg(long, conflicts_with = "trust")]
+    #[arg(global = true, long, conflicts_with = "trust")]
     pub untrusted: bool,
 
     /// 安全级别：0 Strict / 1 HTTP / 2 Disable / 3 localhost HTTP
-    #[arg(long = "security-level", value_parser = clap::value_parser!(u8).range(0..=3))]
+    #[arg(global = true, long = "security-level", value_parser = clap::value_parser!(u8).range(0..=3))]
     pub security_level: Option<u8>,
 
     /// TLS 证书链 PEM 文件；必须与 --tls-key 同时提供，启用后只监听 HTTPS
-    #[arg(long = "tls-cert", value_name = "PEM")]
+    #[arg(global = true, long = "tls-cert", value_name = "PEM")]
     pub tls_cert: Option<PathBuf>,
 
     /// TLS 私钥 PEM 文件；必须与 --tls-cert 同时提供
-    #[arg(long = "tls-key", value_name = "PEM")]
+    #[arg(global = true, long = "tls-key", value_name = "PEM")]
     pub tls_key: Option<PathBuf>,
 
     /// 把每个请求与耗时打到 stderr，用于诊断样式/导航等客户端问题
-    #[arg(long)]
+    #[arg(global = true, long)]
     pub verbose: bool,
 
     #[command(subcommand)]
@@ -169,6 +169,14 @@ pub struct Cli {
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum Commands {
+    /// 创建或启动一个运行单元（前台运行）
+    Run {
+        /// 运行单元名
+        name: String,
+        /// 从已有运行单元复制配置到本次新建的运行单元
+        #[arg(long)]
+        from: Option<String>,
+    },
     /// 生成指定运行实例的设置页访问链接（10 分钟内有效，可重复打开；保存并重启后失效）
     SettingsLink {
         /// 页面底部显示的运行码（也可用 mirador instances 查询）
@@ -517,5 +525,33 @@ mod tests {
             let error = cli.limits().expect_err("invalid limits must be rejected");
             assert!(error.to_string().contains(expected), "{args:?}: {error}");
         }
+    }
+
+    #[test]
+    fn run_subcommand_accepts_global_options_and_from() {
+        let cli = Cli::try_parse_from([
+            "mirador",
+            "run",
+            "docs",
+            "--from",
+            "base",
+            "--port",
+            "9123",
+            "--root",
+            "/tmp/docs",
+            "--trust",
+        ])
+        .unwrap();
+        assert_eq!(
+            cli.command,
+            Some(Commands::Run {
+                name: "docs".to_string(),
+                from: Some("base".to_string()),
+            })
+        );
+        assert_eq!(cli.port, 9123);
+        assert_eq!(cli.root, Some(PathBuf::from("/tmp/docs")));
+        assert!(cli.trust);
+        assert!(cli.profile.is_none());
     }
 }
