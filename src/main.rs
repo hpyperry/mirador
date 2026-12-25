@@ -66,6 +66,7 @@ async fn main() -> anyhow::Result<()> {
                     anyhow::bail!("找不到运行单元：{from}");
                 }
                 let text = std::fs::read_to_string(&source_settings)?;
+                let text = copy_tls_for_run_unit(&source, &location, text)?;
                 if let Some(parent) = location.settings_path().parent() {
                     std::fs::create_dir_all(parent)?;
                 }
@@ -169,6 +170,46 @@ fn report_running_run_unit(
         return true;
     }
     false
+}
+
+/// Copy managed TLS files referenced by a `--from` source into the new run
+/// unit's `tls/` directory and rewrite their absolute paths in the settings.
+fn copy_tls_for_run_unit(
+    source: &instance::InstanceLocation,
+    target: &instance::InstanceLocation,
+    text: String,
+) -> anyhow::Result<String> {
+    let Ok(mut table) = toml::from_str::<toml::Table>(&text) else {
+        return Ok(text);
+    };
+    let source_tls = source.tls_dir();
+    let target_tls = target.tls_dir();
+    let mut changed = false;
+    for key in ["tls_cert", "tls_key"] {
+        let Some(path) = table.get(key).and_then(toml::Value::as_str) else {
+            continue;
+        };
+        let path = std::path::Path::new(path);
+        if !path.starts_with(&source_tls) {
+            continue;
+        }
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        std::fs::create_dir_all(&target_tls)?;
+        let target_file = target_tls.join(name);
+        std::fs::copy(path, &target_file)?;
+        table.insert(
+            key.to_string(),
+            toml::Value::String(target_file.to_string_lossy().to_string()),
+        );
+        changed = true;
+    }
+    if changed {
+        Ok(toml::to_string(&table)?)
+    } else {
+        Ok(text)
+    }
 }
 
 fn settings_link_command(code: &str) -> anyhow::Result<()> {
