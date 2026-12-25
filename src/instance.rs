@@ -123,6 +123,14 @@ impl RuntimeContext {
         }
     }
 
+    /// User-facing identity: the run-unit name, or the legacy runtime code for
+    /// an ephemeral instance during the transition.
+    pub fn unit_name(&self) -> String {
+        self.profile_location()
+            .map(|location| location.display_name())
+            .unwrap_or_else(|| self.code.clone())
+    }
+
     pub fn profile_location(&self) -> Option<InstanceLocation> {
         self.location.lock().unwrap().clone()
     }
@@ -773,6 +781,19 @@ pub fn read_runtime_record(base: &Path, code: &str) -> Option<RuntimeRecord> {
         return None;
     }
     Some(record)
+}
+
+/// Find the live runtime record whose config directory belongs to the run
+/// unit named `name` (stored under `<config>/instances/<name>`).
+pub fn find_live_run_unit(base: &Path, name: &str) -> Option<RuntimeRecord> {
+    let location = location_for_profile(base, name).ok()?;
+    let wanted = std::fs::canonicalize(&location.config_dir).unwrap_or(location.config_dir);
+    list_live_instances(base).into_iter().find(|record| {
+        record
+            .config_dir
+            .as_deref()
+            .is_some_and(|dir| Path::new(dir) == wanted)
+    })
 }
 
 pub fn list_live_instances(base: &Path) -> Vec<RuntimeRecord> {

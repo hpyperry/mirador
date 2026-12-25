@@ -169,10 +169,10 @@ pub enum Commands {
         #[arg(long)]
         from: Option<String>,
     },
-    /// 生成指定运行实例的设置页访问链接（10 分钟内有效，可重复打开；保存并重启后失效）
+    /// 生成指定运行单元的设置页访问链接（10 分钟内有效，可重复打开；保存并重启后失效）
     SettingsLink {
-        /// 页面底部显示的运行码（也可用 mirador instances 查询）
-        code: String,
+        /// 运行单元名
+        name: String,
     },
     /// 列出本机正在运行的 mirador 实例
     Instances {
@@ -419,7 +419,7 @@ mod tests {
         assert_eq!(
             link.command,
             Some(Commands::SettingsLink {
-                code: "abcd2345".to_string()
+                name: "abcd2345".to_string()
             })
         );
         let instances = Cli::try_parse_from(["mirador", "instances"]).unwrap();
