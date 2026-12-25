@@ -8,55 +8,19 @@ use mirador::{cli, instance, instances_cli, server, settings, trust};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let mut cli = cli::Cli::parse();
-    if let Some(command) = &cli.command {
-        match command {
+    let mut run_from: Option<String> = None;
+    let mut is_run = false;
+    if let Some(command) = cli.command.clone() {
+        match &command {
+            cli::Commands::Run { name, from } => {
+                cli.profile = Some(name.clone());
+                run_from = from.clone();
+                is_run = true;
+                cli.command = None;
+            }
             cli::Commands::SettingsLink { code } => {
-                let base = settings::prepare_config_dir()
-                    .ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
-                let record = instance::read_runtime_record(&base, code).ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "找不到运行码为 {code} 的运行中实例；可用 mirador instances 查看当前实例"
-                    )
-                })?;
-                drop(record);
-                stop_existing_settings_process(&base, code)?;
-                let ready_file = instance::settings_ready_path(&base, code);
-                let _ = std::fs::remove_file(&ready_file);
-                let exe = std::env::current_exe()
-                    .map_err(|error| anyhow::anyhow!("无法找到当前可执行文件: {error}"))?;
-                let mut command = std::process::Command::new(exe);
-                command
-                    .arg("__settings-serve")
-                    .arg(code)
-                    .arg("--ready-file")
-                    .arg(&ready_file)
-                    .env("MIRADOR_CONFIG_DIR", &base)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null());
-                let mut child = command
-                    .spawn()
-                    .map_err(|error| anyhow::anyhow!("无法启动设置页进程: {error}"))?;
-                let deadline = Instant::now() + Duration::from_secs(5);
-                loop {
-                    if let Ok(text) = std::fs::read_to_string(&ready_file) {
-                        let _ = std::fs::remove_file(&ready_file);
-                        if let Some(message) = text.strip_prefix("ERROR:") {
-                            anyhow::bail!("无法启动设置页：{message}");
-                        }
-                        print!("{text}");
-                        return Ok(());
-                    }
-                    if let Ok(Some(status)) = child.try_wait() {
-                        anyhow::bail!("设置页进程已退出（{status}）");
-                    }
-                    if Instant::now() >= deadline {
-                        let _ = child.kill();
-                        let _ = std::fs::remove_file(&ready_file);
-                        anyhow::bail!("等待设置页进程启动超时");
-                    }
-                    std::thread::sleep(Duration::from_millis(25));
-                }
+                settings_link_command(code)?;
+                return Ok(());
             }
             cli::Commands::SettingsServe { code, ready_file } => {
                 let base = settings::prepare_config_dir()
@@ -89,6 +53,29 @@ async fn main() -> anyhow::Result<()> {
     let location = match cli.profile.as_deref() {
         Some(profile) => {
             let location = instance::location_for_profile(&base_dir, profile)?;
+            if let Some(from) = run_from.as_deref() {
+                if location.config_dir.exists() {
+                    anyhow::bail!(
+                        "运行单元已存在：{}，不能从其他运行单元创建新的同名运行单元",
+                        location.display_name()
+                    );
+                }
+                let source = instance::location_for_profile(&base_dir, from)?;
+                let source_settings = source.settings_path();
+                if !source_settings.is_file() {
+                    anyhow::bail!("找不到运行单元：{from}");
+                }
+                let text = std::fs::read_to_string(&source_settings)?;
+                if let Some(parent) = location.settings_path().parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                fsutil::write_atomic(
+                    &location.settings_path(),
+                    text.as_bytes(),
+                    fsutil::WriteMode::Private,
+                    fsutil::AtomicFallback::Memory,
+                )?;
+            }
             let stored = settings::load_stored_from(&location.settings_path());
             // Explicit CLI flags override profile values for this run; the
             // runtime record keeps their names so the settings page can mark
@@ -112,6 +99,12 @@ async fn main() -> anyhow::Result<()> {
     };
     let trust = trust::resolve(&cli, &root)?;
     let effective = settings::EffectiveSettings::from_cli(&cli, &root);
+    if is_run {
+        let location = location
+            .as_ref()
+            .expect("run subcommand always selects a run-unit location");
+        settings::save_stored_to(&location.settings_path(), &effective.to_stored())?;
+    }
 
     instance::cleanup_stale_runtime(&base_dir);
     let code = instance::generate_code(&base_dir);
@@ -123,7 +116,7 @@ async fn main() -> anyhow::Result<()> {
         instance_lock.path().to_path_buf(),
         location,
     ));
-    if cli.profile.is_some() {
+    if cli.profile.is_some() && !is_run {
         let mut fields: Vec<String> = explicit.iter().map(|value| (*value).to_string()).collect();
         fields.sort();
         fields.dedup();
@@ -150,6 +143,52 @@ async fn main() -> anyhow::Result<()> {
         restart_process(&target_profile)?;
     }
     Ok(())
+}
+
+fn settings_link_command(code: &str) -> anyhow::Result<()> {
+    let base = settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
+    let record = instance::read_runtime_record(&base, code).ok_or_else(|| {
+        anyhow::anyhow!("找不到运行码为 {code} 的运行中实例；可用 mirador instances 查看当前实例")
+    })?;
+    drop(record);
+    stop_existing_settings_process(&base, code)?;
+    let ready_file = instance::settings_ready_path(&base, code);
+    let _ = std::fs::remove_file(&ready_file);
+    let exe = std::env::current_exe()
+        .map_err(|error| anyhow::anyhow!("无法找到当前可执行文件: {error}"))?;
+    let mut command = std::process::Command::new(exe);
+    command
+        .arg("__settings-serve")
+        .arg(code)
+        .arg("--ready-file")
+        .arg(&ready_file)
+        .env("MIRADOR_CONFIG_DIR", &base)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    let mut child = command
+        .spawn()
+        .map_err(|error| anyhow::anyhow!("无法启动设置页进程: {error}"))?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Ok(text) = std::fs::read_to_string(&ready_file) {
+            let _ = std::fs::remove_file(&ready_file);
+            if let Some(message) = text.strip_prefix("ERROR:") {
+                anyhow::bail!("无法启动设置页：{message}");
+            }
+            print!("{text}");
+            return Ok(());
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            anyhow::bail!("设置页进程已退出（{status}）");
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = std::fs::remove_file(&ready_file);
+            anyhow::bail!("等待设置页进程启动超时");
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
 
 fn stop_existing_settings_process(base: &std::path::Path, code: &str) -> anyhow::Result<()> {
