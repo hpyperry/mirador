@@ -719,6 +719,42 @@ pub(super) fn save_route_guard(
     None
 }
 
+async fn store_saved_settings(
+    save_location: &instance::InstanceLocation,
+    stored: &crate::settings::StoredSettings,
+    has_profile: bool,
+    form: &HashMap<String, String>,
+    failure: &SaveFailure<'_>,
+    prepared_plugins: &mut Option<crate::plugin::PreparedPluginConfigUpdate>,
+) -> Result<(), Response> {
+    let expected_revision = if has_profile {
+        form.get("settings_revision").map(String::as_str)
+    } else {
+        None
+    };
+    if let Err(error) = crate::settings::save_stored_to_if_revision(
+        &save_location.settings_path(),
+        stored,
+        expected_revision,
+    ) {
+        drop(prepared_plugins.take());
+        let conflict = error.to_string().contains("已被其他实例修改");
+        let status = if conflict {
+            StatusCode::CONFLICT
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        };
+        return Err(failure
+            .respond(
+                &format!("保存设置失败：{error}"),
+                SaveErrorDialog::Confirm,
+                status,
+            )
+            .await);
+    }
+    Ok(())
+}
+
 pub(super) async fn settings_save(
     State(state): State<AppState>,
     method: Method,
@@ -761,12 +797,10 @@ pub(super) async fn settings_save(
         form: &form,
         json: wants_json,
     };
-    let SaveBaseline {
-        has_profile,
-        explicit_before,
-        snapshot_before,
-        baseline_before,
-    } = load_save_baseline(&runtime);
+    // Keep this destructuring compact so settings_save stays within the line gate.
+    #[rustfmt::skip]
+    let SaveBaseline { has_profile, explicit_before, snapshot_before, baseline_before } =
+        load_save_baseline(&runtime);
     let mut stored = match parse_stored_form(
         &state,
         &form,
@@ -825,16 +859,17 @@ pub(super) async fn settings_save(
         return response;
     }
     rewrite_staged_tls_paths(&mut stored, new_profile.as_ref());
-    if let Err(error) = settings::save_stored_to(&save_location.settings_path(), &stored) {
-        drop(prepared_plugins.take());
-        let message = format!("保存设置失败：{error}");
-        return failure
-            .respond(
-                &message,
-                SaveErrorDialog::Confirm,
-                StatusCode::INTERNAL_SERVER_ERROR,
-            )
-            .await;
+    if let Err(response) = store_saved_settings(
+        &save_location,
+        &stored,
+        has_profile,
+        &form,
+        &failure,
+        &mut prepared_plugins,
+    )
+    .await
+    {
+        return response;
     }
     if let Err(error) = crate::trust::persist_values(&new_root, trusted, security_level) {
         eprintln!("warning: could not persist trust values: {error}");

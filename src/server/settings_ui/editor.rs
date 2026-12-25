@@ -324,8 +324,7 @@ pub(super) fn editor_setup(
     runtime: &RuntimeSettings,
     form: Option<&HashMap<String, String>>,
 ) -> EditorSetup {
-    let snapshot = runtime.snapshot.lock().unwrap().clone();
-    let effective = &snapshot.effective;
+    let mut snapshot = runtime.snapshot.lock().unwrap().clone();
     let instance_ctx = &runtime.instance;
     let profile_location = instance_ctx.profile_location();
     let ephemeral = profile_location.is_none();
@@ -335,6 +334,12 @@ pub(super) fn editor_setup(
         .unwrap_or_default();
     let explicit_overrides: std::collections::HashSet<String> =
         instance_ctx.cli_overrides().into_iter().collect();
+    if profile_location.is_some() && explicit_overrides.is_empty() {
+        snapshot.effective =
+            crate::settings::effective_from_stored(&stored_profile, &snapshot.effective);
+        runtime.snapshot.lock().unwrap().effective = snapshot.effective.clone();
+    }
+    let effective = &snapshot.effective;
     // The form is profile-based: start from the saved root (or the launch
     // default) unless an explicit `--root` flag is overriding this run.
     let baseline = settings_baseline(
@@ -417,9 +422,15 @@ pub(super) async fn render_settings_page(
     };
     let values = editor_values(form, &ctx, root_default);
     let tls = tls_editor_state(form, &snapshot.effective, snapshot.listening_tls);
+    let settings_revision = profile_location
+        .as_ref()
+        .map(|location| crate::settings::settings_revision(&location.settings_path()))
+        .unwrap_or_default();
     let csrf = format!(
-        "<input type=\"hidden\" name=\"csrf\" value=\"{}\">",
-        escape_html(&runtime.csrf)
+        "<input type=\"hidden\" name=\"csrf\" value=\"{}\">\
+         <input type=\"hidden\" name=\"settings_revision\" value=\"{}\">",
+        escape_html(&runtime.csrf),
+        escape_html(&settings_revision)
     );
     let notice = if let Some(error) = error {
         format!(
