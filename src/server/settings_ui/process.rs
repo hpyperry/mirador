@@ -104,7 +104,7 @@ pub(super) async fn prepare_settings_run(
     let limits = effective
         .limits()
         .map_err(|message| anyhow::anyhow!("资源限制配置无效：{message}"))?;
-    let plugins = Arc::new(PluginHost::load().with_format_limits(limits.format));
+    let plugins = Arc::new(PluginHost::load(&effective.plugins).with_format_limits(limits.format));
     let runtime = Arc::new(RuntimeSettings {
         snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
             startup: effective.clone(),

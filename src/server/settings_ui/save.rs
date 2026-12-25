@@ -175,6 +175,7 @@ pub(super) fn apply_saved_snapshot(
         host: stored.host.clone().unwrap_or_else(|| current.host.clone()),
         port: stored.port.unwrap_or(current.port),
         html_port: stored.html_port,
+        plugins: stored.plugins.clone(),
         root: new_root,
         safe: stored.safe.unwrap_or(current.safe),
         max_preview: stored
@@ -261,67 +262,49 @@ pub(super) fn apply_saved_snapshot(
 /// Validate and stage the shared plugins.toml update, holding its lock until
 /// the caller commits.
 pub(super) async fn stage_plugins_update(
-    state: &AppState,
     runtime: &Arc<RuntimeSettings>,
     form: &HashMap<String, String>,
     formatter_paths_update: Option<BTreeMap<String, String>>,
     formatter_uploads: &BTreeMap<String, Vec<u8>>,
     failure: &SaveFailure<'_>,
 ) -> Result<Option<crate::plugin::PreparedPluginConfigUpdate>, Response> {
-    let plugins_form = form_checkbox(form, "plugins_form");
     // Validate and stage the shared plugins.toml before any durable write.
     // The prepared update holds the file lock until commit, so another
     // instance cannot save between the revision check and this save.
-    let prepared_plugins =
-        if plugins_form || formatter_paths_update.is_some() || !formatter_uploads.is_empty() {
-            let base_dir = runtime.instance.base_dir.clone();
-            let prepared = crate::plugin::prepare_plugin_config_update(
-                form.get("plugins_revision").map(String::as_str),
-                |plugin_config| {
-                    if plugins_form {
-                        for record in &state.plugins.records {
-                            if record.descriptor.kind == crate::plugin::PluginKind::Core {
-                                continue;
-                            }
-                            let field = format!("plugin:{}", record.descriptor.id);
-                            if form_checkbox(form, &field) {
-                                plugin_config.overrides.remove(&record.descriptor.id);
-                            } else {
-                                plugin_config
-                                    .overrides
-                                    .insert(record.descriptor.id.clone(), false);
-                            }
-                        }
-                    }
-                    if let Some(paths) = formatter_paths_update.clone() {
-                        plugin_config.formatter_paths = paths;
-                    }
-                    for (command, bytes) in formatter_uploads {
-                        let path = save_uploaded_tool(&base_dir, command, bytes)?;
-                        plugin_config
-                            .formatter_paths
-                            .insert(command.clone(), path.to_string_lossy().to_string());
-                    }
-                    Ok(())
-                },
-            );
-            match prepared {
-                Ok(prepared) => Some(prepared),
-                Err(error) => {
-                    let status = if error.contains("已被其他实例修改") {
-                        StatusCode::CONFLICT
-                    } else {
-                        StatusCode::INTERNAL_SERVER_ERROR
-                    };
-                    let message = format!("保存插件配置失败：{error}");
-                    return Err(failure
-                        .respond(&message, SaveErrorDialog::Confirm, status)
-                        .await);
+    let prepared_plugins = if formatter_paths_update.is_some() || !formatter_uploads.is_empty() {
+        let base_dir = runtime.instance.base_dir.clone();
+        let prepared = crate::plugin::prepare_plugin_config_update(
+            form.get("plugins_revision").map(String::as_str),
+            |plugin_config| {
+                if let Some(paths) = formatter_paths_update.clone() {
+                    plugin_config.formatter_paths = paths;
                 }
+                for (command, bytes) in formatter_uploads {
+                    let path = save_uploaded_tool(&base_dir, command, bytes)?;
+                    plugin_config
+                        .formatter_paths
+                        .insert(command.clone(), path.to_string_lossy().to_string());
+                }
+                Ok(())
+            },
+        );
+        match prepared {
+            Ok(prepared) => Some(prepared),
+            Err(error) => {
+                let status = if error.contains("已被其他实例修改") {
+                    StatusCode::CONFLICT
+                } else {
+                    StatusCode::INTERNAL_SERVER_ERROR
+                };
+                let message = format!("保存插件配置失败：{error}");
+                return Err(failure
+                    .respond(&message, SaveErrorDialog::Confirm, status)
+                    .await);
             }
-        } else {
-            None
-        };
+        }
+    } else {
+        None
+    };
     Ok(prepared_plugins)
 }
 
@@ -511,6 +494,20 @@ pub(super) async fn parse_stored_form(
                 .await);
         }
     };
+    stored.plugins = snapshot_before.effective.plugins.clone();
+    if form_checkbox(form, "plugins_form") {
+        for record in &state.plugins.records {
+            if record.descriptor.kind == crate::plugin::PluginKind::Core {
+                continue;
+            }
+            let field = format!("plugin:{}", record.descriptor.id);
+            if form_checkbox(form, &field) {
+                stored.plugins.remove(&record.descriptor.id);
+            } else {
+                stored.plugins.insert(record.descriptor.id.clone(), false);
+            }
+        }
+    }
     // An untouched auto port keeps its "auto" meaning even though the form
     // showed the actual bound port; only a different number is an edit.
     preserve_auto_ports(
@@ -828,7 +825,6 @@ pub(super) async fn settings_save(
         Err(response) => return response,
     };
     let mut prepared_plugins = match stage_plugins_update(
-        &state,
         &runtime,
         &form,
         formatter_paths_update,

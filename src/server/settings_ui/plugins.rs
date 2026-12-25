@@ -264,8 +264,7 @@ pub(super) fn plugin_card_html(
     } else if let Some(form) = form {
         form_checkbox(form, &format!("plugin:{}", descriptor.id))
     } else {
-        record.status != crate::plugin::PluginStatus::Disabled
-            && overrides.get(&descriptor.id) != Some(&false)
+        overrides.get(&descriptor.id) != Some(&false)
     };
     let status_class = match record.status {
         crate::plugin::PluginStatus::Active => "is-active",
@@ -489,10 +488,10 @@ pub(super) fn formatter_paths_from_form(
 pub(super) fn plugin_summary_html(
     state: &AppState,
     form: Option<&HashMap<String, String>>,
+    overrides: &std::collections::BTreeMap<String, bool>,
 ) -> String {
     let host = &state.plugins;
     let (plugin_config, _) = crate::plugin::load_plugin_config();
-    let overrides = plugin_config.overrides;
     let formatter_paths = plugin_config.formatter_paths;
     let core: Vec<_> = host
         .records
@@ -549,7 +548,7 @@ pub(super) fn plugin_summary_html(
         "文件树、原始文件打开/下载、导航、文件名搜索、主题设置与安全外壳；核心能力不可关闭。",
         &core,
         form,
-        &overrides,
+        overrides,
         &providers,
         &formatter_paths,
         "",
@@ -560,7 +559,7 @@ pub(super) fn plugin_summary_html(
         "文件内容渲染与预览扩展；关闭后回落到基础行为。",
         &content,
         form,
-        &overrides,
+        overrides,
         &providers,
         &formatter_paths,
         "",
@@ -580,7 +579,7 @@ pub(super) fn plugin_summary_html(
         "源码页临时格式化；Prettier 内置，外部工具按路径配置 → PATH → 内置回退。",
         &formatters,
         form,
-        &overrides,
+        overrides,
         &providers,
         &formatter_paths,
         &format_extra,

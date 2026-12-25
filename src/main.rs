@@ -105,7 +105,10 @@ async fn main() -> anyhow::Result<()> {
         Some((cert, key)) => Some(server::load_tls(cert, key)?),
     };
     let trust = trust::resolve(&cli, &root)?;
-    let effective = settings::EffectiveSettings::from_cli(&cli, &root);
+    let mut effective = settings::EffectiveSettings::from_cli(&cli, &root);
+    if let Some(location) = location.as_ref() {
+        effective.plugins = settings::load_stored_from(&location.settings_path()).plugins;
+    }
     if is_run {
         let location = location
             .as_ref()

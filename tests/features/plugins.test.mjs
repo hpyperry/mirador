@@ -236,9 +236,9 @@ timeout_ms = 5000
     check.eq('invalidated restart page hides settings form', await page.evaluate(`document.getElementById('settings-config-banner') === null && document.getElementById('settings-form') === null`), true);
     await sleep(700);
     check.eq('server answers after plugin restart', await waitHttp(`${server.url}/`, 8000), true);
-    const pluginConfig = await readFile(join(server.configDir, 'plugins.toml'), 'utf8');
-    check.includes('settings switch persists to plugins.toml', pluginConfig, 'format-prettier = false');
-    check.includes('settings highlight switch persists to plugins.toml', pluginConfig, 'ext-highlight = false');
+    const pluginConfig = await readFile(join(server.configDir, 'instances', 'plugins-main', 'settings.toml'), 'utf8');
+    check.includes('settings switch persists to run-unit settings.toml', pluginConfig, 'format-prettier = false');
+    check.includes('settings highlight switch persists to run-unit settings.toml', pluginConfig, 'ext-highlight = false');
     await page.goto(`${server.url}/data.json`);
     check.eq('toggled off plugin hides format button after restart', await page.evaluate(`document.getElementById('format-toggle') === null`), true);
     check.eq('toggled off plugin leaves no missing-formatter notice', await page.evaluate(`document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器')`), true);
@@ -260,7 +260,8 @@ timeout_ms = 5000
       mode: 'trusted',
       env,
       setupConfig: async (configDir) => {
-        await writeFile(join(configDir, 'plugins.toml'), `[plugins]
+        await mkdir(join(configDir, 'instances', 'disabled'), { recursive: true });
+        await writeFile(join(configDir, 'instances', 'disabled', 'settings.toml'), `[plugins]
 format-prettier = false
 format-system-rustfmt = false
 ext-search-content = false
@@ -271,6 +272,7 @@ ext-html = false
 core-fs = false
 `);
       },
+      extraArgs: ['--profile', 'disabled'],
     });
     try {
       const page2 = await browser.openPage();
@@ -557,13 +559,16 @@ core-fs = false
       await rm(uploadConfigDir, { recursive: true, force: true });
     }
 
-    const sharedConfigDir = await mkdtemp(join(tmpdir(), 'mirador-sharedplugins-'));
-    await writeFile(join(sharedConfigDir, 'plugins.toml'), '[plugins]\nformat-prettier = false\n');
+    const sharedConfigDir = await mkdtemp(join(tmpdir(), 'mirador-unitplugins-'));
+    const unitADir = join(sharedConfigDir, 'instances', 'unit-a');
+    await mkdir(unitADir, { recursive: true });
+    await writeFile(join(unitADir, 'settings.toml'), '[plugins]\nformat-prettier = false\n');
     const sharedA = await startServer({
       root: join(FIXTURES, 'plugins/root'),
       mode: 'trusted',
       env: { PATH: emptyBinDir },
       configDir: sharedConfigDir,
+      extraArgs: ['--profile', 'unit-a'],
     });
     try {
       const sharedB = await startServer({
@@ -571,13 +576,13 @@ core-fs = false
         mode: 'trusted',
         env: { PATH: emptyBinDir },
         configDir: sharedConfigDir,
-        extraArgs: ['--profile', 'second'],
+        extraArgs: ['--profile', 'unit-b'],
       });
       try {
         const pageA = await fetchText(`${sharedA.url}/data.json`);
         const pageB = await fetchText(`${sharedB.url}/data.json`);
-        check.eq('shared plugins.toml applies to default instance', pageA.text.includes('data-format-provider'), false);
-        check.eq('shared plugins.toml applies to profile instance', pageB.text.includes('data-format-provider'), false);
+        check.eq('unit plugin toggle disables formatter only in that unit', pageA.text.includes('data-format-provider'), false);
+        check.eq('other unit keeps the formatter plugin enabled', pageB.text.includes('data-format-provider'), true);
       } finally {
         await sharedB.stop();
       }

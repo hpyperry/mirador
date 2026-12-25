@@ -239,6 +239,7 @@ pub(crate) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
         host: Some(host),
         port: Some(port),
         html_port,
+        plugins: Default::default(),
         root: Some(root.to_string_lossy().to_string()),
         safe: Some(form_checkbox(form, "safe")),
         max_preview: Some(max_preview),
