@@ -782,4 +782,29 @@ mod tests {
         // (this or another process) can proceed.
         save_stored_to(&path, &loaded).unwrap();
     }
+
+    #[test]
+    fn save_stored_to_if_revision_rejects_stale_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let first = StoredSettings {
+            max_preview: Some("30M".to_string()),
+            ..Default::default()
+        };
+        save_stored_to(&path, &first).unwrap();
+        let newer = StoredSettings {
+            max_preview: Some("40M".to_string()),
+            ..Default::default()
+        };
+        let stale = settings_revision(&path);
+        save_stored_to_if_revision(&path, &newer, Some(&stale)).unwrap();
+        assert_eq!(load_stored_from(&path).max_preview.as_deref(), Some("40M"));
+
+        let latest = StoredSettings {
+            max_preview: Some("50M".to_string()),
+            ..Default::default()
+        };
+        save_stored_to_if_revision(&path, &latest, Some(&stale)).unwrap_err();
+        assert_eq!(load_stored_from(&path).max_preview.as_deref(), Some("40M"));
+    }
 }

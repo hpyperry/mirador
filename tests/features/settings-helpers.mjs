@@ -8,7 +8,7 @@ export const settingsChecked = (html, name) => new RegExp(`name="${name}"[^>]*\\
 export const settingsSelected = (html, name) => (new RegExp(`<select name="${name}"[^>]*>[\\s\\S]*?<option value="([^"]*)" selected>`).exec(html) || [])[1] || '';
 
 export const settingsFormValues = (html, overrides = {}) => ({
-  csrf: settingsCsrf(html), host: '127.0.0.1', security_level: settingsSelected(html, 'security_level') || '0',
+  csrf: settingsCsrf(html), settings_revision: settingsField(html, 'settings_revision'), host: '127.0.0.1', security_level: settingsSelected(html, 'security_level') || '0',
   ...(settingsChecked(html, 'trusted') ? { trusted: 'on' } : {}),
   ...Object.fromEntries([
     'port', 'port_tries', 'html_port', 'settings_port', 'root', 'max_preview', 'export_max_bytes', 'export_max_pages', 'export_max_depth', 'archive_max_depth',
