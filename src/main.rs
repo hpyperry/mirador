@@ -89,6 +89,13 @@ async fn main() -> anyhow::Result<()> {
             None
         }
     };
+    if is_run {
+        cli.port_tries = 0;
+        let name = cli.profile.clone().unwrap_or_default();
+        if report_running_run_unit(&base_dir, location.as_ref(), &name) {
+            return Ok(());
+        }
+    }
     let root = cli.resolve_root()?;
     let max_preview = cli.max_preview_bytes()?;
     let export_max_bytes = cli.export_max_bytes_value()?;
@@ -143,6 +150,25 @@ async fn main() -> anyhow::Result<()> {
         restart_process(&target_profile)?;
     }
     Ok(())
+}
+
+fn report_running_run_unit(
+    base_dir: &std::path::Path,
+    location: Option<&instance::InstanceLocation>,
+    name: &str,
+) -> bool {
+    let config_dir = location.map(|item| item.config_dir.to_string_lossy().to_string());
+    if let Some(existing) = instance::list_live_instances(base_dir)
+        .into_iter()
+        .find(|record| record.config_dir.is_some() && record.config_dir == config_dir)
+    {
+        println!(
+            "运行单元 {name} 已在运行：运行码 {}，主地址 {}",
+            existing.code, existing.main_origin
+        );
+        return true;
+    }
+    false
 }
 
 fn settings_link_command(code: &str) -> anyhow::Result<()> {
