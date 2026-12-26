@@ -421,7 +421,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(dir.path()).unwrap();
         let canonical = root.to_string_lossy().to_string();
-        let trailing = format!("{canonical}/");
+        let trailing = format!("{canonical}{}", std::path::MAIN_SEPARATOR);
         let mut config = TrustConfig::default();
         config.roots.insert(
             canonical.clone(),
