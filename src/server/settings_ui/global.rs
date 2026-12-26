@@ -138,7 +138,7 @@ async fn global_settings_document(
         },
     );
     let html = format!(
-        "{head}<body class=\"settings-standalone-body\" data-page=\"settings\">\
+        "{head}<body class=\"settings-standalone-body\" data-page=\"settings\" data-islands=\"settings\">\
          <main class=\"settings-standalone-main\">{body}</main></body></html>"
     );
     let mut extra_headers = Vec::new();
@@ -259,7 +259,7 @@ async fn global_settings_page(
             None => false,
         }
     };
-    let body = render_global_settings_page(&state, &runtime, session_ms, None, flash, None);
+    let body = render_global_settings_page(&runtime, session_ms, None, flash, None);
     let mut response =
         global_settings_document(&state, StatusCode::OK, body, method == Method::HEAD).await;
     if method == Method::HEAD {
@@ -272,11 +272,15 @@ async fn global_error_response(
     state: &AppState,
     runtime: &Arc<RuntimeSettings>,
     session_ms: u64,
-    form: Option<&HashMap<String, String>>,
+    form: &HashMap<String, String>,
     message: &str,
     status: StatusCode,
+    wants_json: bool,
 ) -> Response {
-    let body = render_global_settings_page(state, runtime, session_ms, form, false, Some(message));
+    if wants_json {
+        return save_json_error(message, SaveErrorDialog::Confirm, status);
+    }
+    let body = render_global_settings_page(runtime, session_ms, Some(form), false, Some(message));
     global_settings_document(state, status, body, false).await
 }
 
@@ -286,16 +290,36 @@ fn global_paths_section() -> String {
         .as_ref()
         .map(|dir| dir.join("tools").display().to_string())
         .unwrap_or_default();
+    let row = |label: &str, id: &str, value: &str| {
+        format!(
+            "<div class=\"settings-config-row\"><dt>{label}</dt>\
+             <dd class=\"settings-config-path-row\">\
+             <code class=\"settings-config-path\" id=\"{id}\" title=\"{value}\">{value}</code>\
+             </dd></div>",
+            label = escape_html(label),
+            id = id,
+            value = escape_html(value),
+        )
+    };
     format!(
-        "<section class=\"settings-config-section\"><h2 class=\"settings-config-label\">全局配置</h2>\
-         <dl class=\"settings-config-rows\">\
-         <div class=\"settings-config-row\"><dt>插件与格式化器配置</dt><dd><code>{plugins}</code></dd></div>\
-         <div class=\"settings-config-row\"><dt>Trust 配置</dt><dd><code>{trust}</code></dd></div>\
-         <div class=\"settings-config-row\"><dt>工具目录</dt><dd><code>{tools}</code></dd></div>\
-         </dl></section>",
-        plugins = escape_html(&crate::settings::plugins_path_display()),
-        trust = escape_html(&crate::trust::config_path_display()),
-        tools = escape_html(&tools),
+        "<section class=\"settings-config-banner\" id=\"settings-config-banner\">\
+         <div class=\"settings-config-head\"><span class=\"settings-config-icon\">{head_icon}</span>\
+         <div class=\"settings-config-heading\"><span class=\"settings-config-title\">配置文件位置</span></div></div>\
+         <div class=\"settings-config-grid is-single\"><section class=\"settings-config-section\">\
+         <dl class=\"settings-config-rows\">{plugins}{trust}{tools}</dl>\
+         </section></div></section>",
+        head_icon = icon("folder"),
+        plugins = row(
+            "插件与格式化器",
+            "settings-plugins-path",
+            &crate::settings::plugins_path_display()
+        ),
+        trust = row(
+            "Trust 与安全级别",
+            "settings-trust-path",
+            &crate::trust::config_path_display()
+        ),
+        tools = row("工具目录", "settings-tools-path", &tools),
     )
 }
 
@@ -311,9 +335,10 @@ fn global_formatters_section(form: Option<&HashMap<String, String>>) -> String {
             .unwrap_or_default();
         rows.push_str(&format!(
             "<label class=\"settings-field\"><span>{label} 路径</span>\
-             <input name=\"formatter_path_{command}\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" value=\"{value}\"></label>\
-             <label class=\"settings-field\"><span>{command} 可执行文件</span>\
-             <input type=\"file\" name=\"formatter_file_{command}\" aria-label=\"上传 {command} 可执行文件\"></label>",
+             <div class=\"path-picker\">\
+             <input class=\"path-picker-input\" name=\"formatter_path_{command}\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" value=\"{value}\">\
+             <label class=\"path-picker-button\" title=\"选择本机可执行文件上传\"><span class=\"path-picker-label\">选择文件</span>\
+             <input class=\"path-picker-file\" type=\"file\" name=\"formatter_file_{command}\" aria-label=\"上传 {command} 可执行文件\"></label></div></label>",
             label = escape_html(label),
             value = escape_html(&value),
         ));
@@ -349,40 +374,96 @@ fn trust_level_options(selected_level: u8) -> String {
         .collect::<String>()
 }
 
+#[derive(Clone)]
+struct TrustFormRow {
+    index: usize,
+    root: String,
+    trusted: bool,
+    security_level: u8,
+}
+
+fn trust_indices_from_form(form: &HashMap<String, String>) -> Vec<usize> {
+    let mut indices: Vec<usize> = form
+        .keys()
+        .filter_map(|name| name.strip_prefix("trust_root_"))
+        .filter_map(|suffix| suffix.parse::<usize>().ok())
+        .collect();
+    indices.sort_unstable();
+    indices.dedup();
+    indices
+}
+
+fn trust_rows_from_form(form: &HashMap<String, String>) -> Vec<TrustFormRow> {
+    trust_indices_from_form(form)
+        .into_iter()
+        .map(|index| {
+            let security_level = form
+                .get(&format!("trust_security_{index}"))
+                .and_then(|value| value.parse::<u8>().ok())
+                .filter(|level| *level <= 3)
+                .unwrap_or(0);
+            TrustFormRow {
+                index,
+                root: form
+                    .get(&format!("trust_root_{index}"))
+                    .cloned()
+                    .unwrap_or_default(),
+                trusted: form_checkbox(form, &format!("trust_trusted_{index}")),
+                security_level,
+            }
+        })
+        .collect()
+}
+
+fn trust_seed_rows() -> Vec<TrustFormRow> {
+    crate::trust::list_entries()
+        .into_iter()
+        .enumerate()
+        .map(|(index, entry)| TrustFormRow {
+            index,
+            root: entry.root,
+            trusted: entry.trusted,
+            security_level: entry.security_level,
+        })
+        .collect()
+}
+
+fn trust_row_html(index: &str, root: &str, trusted: bool, security_level: u8) -> String {
+    format!(
+        "<div class=\"settings-trust-row\" data-trust-row>\
+         <div class=\"settings-field settings-trust-path-field\">\
+         <input class=\"settings-trust-path\" name=\"trust_root_{index}\" type=\"text\" value=\"{root}\" placeholder=\"输入目录路径\" autocomplete=\"off\" spellcheck=\"false\" data-label=\"Trust 目录\" aria-label=\"Trust 目录\"></div>\
+         <label class=\"settings-check settings-trust-trusted\">\
+         <input type=\"checkbox\" name=\"trust_trusted_{index}\" data-label=\"信任\"{checked}><span>信任</span></label>\
+         <div class=\"settings-field settings-trust-level-field\">\
+         <select class=\"settings-trust-level\" name=\"trust_security_{index}\" data-label=\"安全级别\" aria-label=\"安全级别\">{options}</select></div>\
+         <button class=\"action settings-trust-delete\" type=\"button\" data-trust-delete aria-label=\"删除此 Trust 目录\" title=\"删除此 Trust 目录\">删除</button>\
+         </div>",
+        root = escape_html(root),
+        checked = checked(trusted),
+        options = trust_level_options(security_level),
+    )
+}
+
 fn global_trust_section(form: Option<&HashMap<String, String>>) -> String {
-    let entries = crate::trust::list_entries();
-    if entries.is_empty() {
-        return "<details class=\"settings-group settings-disclosure\" open>\
-                <summary class=\"settings-summary\"><span class=\"settings-summary-text\">\
-                <span class=\"settings-summary-title\">Trust 与安全级别</span>\
-                <span class=\"settings-summary-desc\">尚无按根目录保存的 Trust 记录；运行过的根会出现在这里</span></span>\
-                <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span>\
-                <span class=\"settings-disclosure-chevron\">{}</span></span></summary>\
-                <div class=\"settings-disclosure-body\"><p class=\"source-note\">尚无 Trust 记录。</p></div></details>"
-            .replace("{}", icon("chevron"));
-    }
-    let mut rows = String::new();
-    for (index, entry) in entries.iter().enumerate() {
-        let trusted = match form {
-            Some(values) => form_checkbox(values, &format!("trust_trusted_{index}")),
-            None => entry.trusted,
-        };
-        let selected = form
-            .and_then(|values| values.get(&format!("trust_security_{index}")))
-            .and_then(|value| value.parse::<u8>().ok())
-            .unwrap_or(entry.security_level);
-        rows.push_str(&format!(
-            "<div class=\"settings-config-row\">\
-             <input type=\"hidden\" name=\"trust_root_{index}\" value=\"{root}\">\
-             <dt><code>{root}</code></dt><dd>\
-             <label class=\"plugin-toggle\"><input type=\"checkbox\" name=\"trust_trusted_{index}\"{checked}> 信任</label>\
-             <select name=\"trust_security_{index}\" aria-label=\"安全级别\">{options}</select>\
-             </dd></div>",
-            root = escape_html(&entry.root),
-            checked = checked(trusted),
-            options = trust_level_options(selected),
-        ));
-    }
+    let rows = match form {
+        Some(values) => trust_rows_from_form(values),
+        None => trust_seed_rows(),
+    };
+    let list_hidden = if rows.is_empty() { " hidden" } else { "" };
+    let empty_hidden = if rows.is_empty() { "" } else { " hidden" };
+    let rows_html = rows
+        .iter()
+        .map(|row| {
+            trust_row_html(
+                &row.index.to_string(),
+                &row.root,
+                row.trusted,
+                row.security_level,
+            )
+        })
+        .collect::<String>();
+    let template = trust_row_html("__INDEX__", "", true, 0);
     format!(
         "<details class=\"settings-group settings-disclosure\" open>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\">\
@@ -390,49 +471,67 @@ fn global_trust_section(form: Option<&HashMap<String, String>>) -> String {
          <span class=\"settings-summary-desc\">按根目录保存；信任与安全级别对所有运行单元生效</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span>\
          <span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
-         <div class=\"settings-disclosure-body\">{rows}</div></details>",
+         <div class=\"settings-disclosure-body\"><div class=\"settings-trust-wrap\">\
+         <div class=\"settings-trust-list\" id=\"settings-trust-list\" role=\"group\" aria-label=\"Trust 目录\" tabindex=\"0\"{list_hidden}>{rows_html}</div>\
+         <p class=\"settings-trust-empty\" id=\"settings-trust-empty\"{empty_hidden}>尚无 Trust 记录。</p>\
+         <div class=\"settings-trust-add-wrap\"><button class=\"action settings-trust-add\" type=\"button\" id=\"settings-trust-add\" aria-label=\"添加 Trust 目录\" title=\"添加 Trust 目录\">{add_icon}<span>添加</span></button></div>\
+         <template id=\"settings-trust-row-template\">{template}</template>\
+         </div></div></details>",
         chevron = icon("chevron"),
-        rows = rows,
+        add_icon = icon("add"),
+        list_hidden = list_hidden,
+        empty_hidden = empty_hidden,
+        rows_html = rows_html,
+        template = template,
     )
 }
 
-fn global_plugins_section(state: &AppState) -> String {
-    let mut items = String::new();
-    for record in &state.plugins.records {
-        items.push_str(&format!(
-            "<li><code>{id}</code> · {name} · {status}</li>",
-            id = escape_html(&record.descriptor.id),
-            name = escape_html(&record.descriptor.name),
-            status = escape_html(record.status.label()),
-        ));
-    }
+fn global_confirm_dialog(confirm_error: Option<&str>) -> String {
+    let confirm_open_attr = if confirm_error.is_some() {
+        let field_attr = settings_error_field(confirm_error.unwrap_or(""))
+            .map(|field| format!(" data-confirm-field=\"{field}\""))
+            .unwrap_or_default();
+        format!(" data-open-confirm=\"1\" data-confirm-action=\"save\"{field_attr}")
+    } else {
+        String::new()
+    };
+    let confirm_error_hidden = if confirm_error.is_some() {
+        ""
+    } else {
+        " hidden"
+    };
+    let confirm_error_text = escape_html(confirm_error.unwrap_or(""));
     format!(
-        "<details class=\"settings-group settings-disclosure\">\
-         <summary class=\"settings-summary\"><span class=\"settings-summary-text\">\
-         <span class=\"settings-summary-title\">插件提供者</span>\
-         <span class=\"settings-summary-desc\">当前可用的插件提供者；开关仍由各运行单元自己决定</span></span>\
-         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span>\
-         <span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
-         <div class=\"settings-disclosure-body\"><ul class=\"plugin-provider-list\">{items}</ul></div></details>",
-        chevron = icon("chevron"),
-        items = items,
+        "<dialog class=\"settings-profile-dialog settings-confirm-dialog\" id=\"settings-confirm-dialog\" aria-modal=\"true\" aria-labelledby=\"settings-confirm-title\" aria-describedby=\"settings-confirm-desc settings-confirm-restart\"{confirm_open_attr}>\
+         <form class=\"settings-profile-form\" id=\"settings-confirm-form\" method=\"dialog\">\
+         <div class=\"settings-profile-head\"><span class=\"settings-profile-icon\">{icon}</span>\
+         <div class=\"settings-profile-heading\"><h2 class=\"settings-profile-title\" id=\"settings-confirm-title\">确认保存设置</h2>\
+         <p class=\"settings-profile-desc\" id=\"settings-confirm-desc\">确认后保存到全局配置。</p></div></div>\
+         <div class=\"settings-confirm-groups\" id=\"settings-confirm-changes-list\"></div>\
+         <div class=\"settings-confirm-note\" id=\"settings-confirm-restart\" role=\"note\">{info_icon}\
+         <p>保存不影响正在运行的实例，重启后生效。</p></div>\
+         <div class=\"settings-dialog-error-area\" id=\"settings-confirm-error-area\"{confirm_error_hidden}>\
+         <p class=\"settings-profile-error\" id=\"settings-confirm-error\" role=\"alert\"{confirm_error_hidden}>{confirm_error_text}</p>\
+         <button class=\"action settings-dialog-goto\" type=\"button\" id=\"settings-confirm-goto\" hidden>定位到问题字段</button></div>\
+         <div class=\"settings-profile-actions\"><button class=\"action\" type=\"button\" id=\"settings-confirm-cancel\">取消</button>\
+         <button class=\"action primary\" type=\"button\" id=\"settings-confirm-confirm\">确认保存</button></div>\
+         </form></dialog>",
+        confirm_open_attr = confirm_open_attr,
+        confirm_error_hidden = confirm_error_hidden,
+        confirm_error_text = confirm_error_text,
+        icon = icon("description"),
+        info_icon = icon("info"),
     )
 }
 
 fn render_global_settings_page(
-    state: &AppState,
     runtime: &RuntimeSettings,
     session_ms: u64,
     form: Option<&HashMap<String, String>>,
     flash: bool,
     error: Option<&str>,
 ) -> String {
-    let notice = if let Some(error) = error {
-        format!(
-            "<p class=\"source-note source-notice settings-error\" role=\"alert\">{}</p>",
-            escape_html(error)
-        )
-    } else if flash {
+    let notice = if flash {
         "<p class=\"source-note source-notice settings-saved\" id=\"settings-saved-status\" role=\"status\">全局设置已保存。</p>".to_string()
     } else {
         String::new()
@@ -444,9 +543,9 @@ fn render_global_settings_page(
          <input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">\
          <input type=\"hidden\" name=\"plugins_revision\" value=\"{plugins_revision}\">\
          <input type=\"hidden\" name=\"trust_revision\" value=\"{trust_revision}\">\
-         {formatters}{trust}{plugins}\
-         <div class=\"settings-actions\"><button class=\"action primary\" type=\"submit\" value=\"save\">保存</button></div>\
-         </form></div>",
+         {formatters}{trust}\
+         <div class=\"settings-actions\"><button class=\"action primary\" type=\"submit\" name=\"action\" value=\"save\">保存</button></div>\
+         </form>{confirm_dialog}</div>",
         session_ms = session_ms,
         notice = notice,
         paths = global_paths_section(),
@@ -456,7 +555,7 @@ fn render_global_settings_page(
         trust_revision = escape_html(&crate::trust::trust_revision()),
         formatters = global_formatters_section(form),
         trust = global_trust_section(form),
-        plugins = global_plugins_section(state),
+        confirm_dialog = global_confirm_dialog(error),
     )
 }
 
@@ -473,8 +572,9 @@ async fn global_settings_save(
     let Some(runtime) = state.runtime.clone() else {
         return settings_not_found_response(false);
     };
+    let wants_json = wants_json_response(&headers);
     let (session_token, session_ms) =
-        match require_settings_session(&state, &runtime, &headers, false).await {
+        match require_settings_session(&state, &runtime, &headers, wants_json).await {
             Ok(session) => session,
             Err(response) => return response,
         };
@@ -483,11 +583,13 @@ async fn global_settings_save(
         form,
         formatter_uploads,
         ..
-    } = match read_save_form(&state, false, multipart).await {
+    } = match read_save_form(&state, wants_json, multipart).await {
         Ok(data) => data,
         Err(response) => return response,
     };
-    if let Err(response) = validate_save_request(&state, &runtime, &headers, &form, false).await {
+    if let Err(response) =
+        validate_save_request(&state, &runtime, &headers, &form, wants_json).await
+    {
         return response;
     }
     let formatter_paths = match formatter_paths_from_form(&form) {
@@ -497,9 +599,10 @@ async fn global_settings_save(
                 &state,
                 &runtime,
                 session_ms,
-                Some(&form),
+                &form,
                 &message,
                 StatusCode::BAD_REQUEST,
+                wants_json,
             )
             .await;
         }
@@ -509,12 +612,7 @@ async fn global_settings_save(
             Ok(prepared) => prepared,
             Err((message, status)) => {
                 return global_error_response(
-                    &state,
-                    &runtime,
-                    session_ms,
-                    Some(&form),
-                    &message,
-                    status,
+                    &state, &runtime, session_ms, &form, &message, status, wants_json,
                 )
                 .await;
             }
@@ -527,9 +625,10 @@ async fn global_settings_save(
                 &state,
                 &runtime,
                 session_ms,
-                Some(&form),
+                &form,
                 &message,
                 StatusCode::BAD_REQUEST,
+                wants_json,
             )
             .await;
         }
@@ -542,8 +641,10 @@ async fn global_settings_save(
         } else {
             StatusCode::INTERNAL_SERVER_ERROR
         };
-        return global_error_response(&state, &runtime, session_ms, Some(&form), &message, status)
-            .await;
+        return global_error_response(
+            &state, &runtime, session_ms, &form, &message, status, wants_json,
+        )
+        .await;
     }
     if let Err(error) = prepared.commit() {
         let status = if error.contains("已被其他实例修改") {
@@ -555,11 +656,24 @@ async fn global_settings_save(
             &state,
             &runtime,
             session_ms,
-            Some(&form),
+            &form,
             &format!("保存全局设置失败：{error}"),
             status,
+            wants_json,
         )
         .await;
+    }
+    if wants_json {
+        return json_response(
+            StatusCode::OK,
+            serde_json::json!({
+                "ok": true,
+                "action": "save",
+                "redirect": "/settings?__mirador=settings",
+                "plugins_revision": crate::plugin::plugin_config_revision(),
+                "trust_revision": crate::trust::trust_revision(),
+            }),
+        );
     }
     if let Some(session) = runtime
         .settings_sessions
@@ -605,20 +719,35 @@ fn prepare_global_plugins(
 fn trust_updates_from_form(
     form: &HashMap<String, String>,
 ) -> Result<Vec<crate::trust::TrustEntry>, String> {
-    let mut entries = crate::trust::list_entries();
-    for (index, entry) in entries.iter_mut().enumerate() {
-        let trusted = form_checkbox(form, &format!("trust_trusted_{index}"));
+    let mut entries = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for row in trust_rows_from_form(form) {
+        let root = row.root.trim();
+        if root.is_empty() {
+            return Err(format!("第 {} 条 Trust 目录不能为空", row.index + 1));
+        }
+        if root.len() > 4096 || root.chars().any(|ch| matches!(ch, '\0' | '\n' | '\r')) {
+            return Err(format!("第 {} 条 Trust 目录路径格式不正确", row.index + 1));
+        }
+        if !Path::new(root).is_absolute() {
+            return Err(format!("第 {} 条 Trust 目录必须是绝对路径", row.index + 1));
+        }
+        if !seen.insert(root.to_string()) {
+            return Err(format!("Trust 目录不能重复：{root}"));
+        }
         let level = form
-            .get(&format!("trust_security_{index}"))
+            .get(&format!("trust_security_{}", row.index))
             .map(String::as_str)
-            .unwrap_or("");
-        let level = level
+            .unwrap_or("")
             .parse::<u8>()
             .ok()
             .filter(|value| *value <= 3)
-            .ok_or_else(|| "安全级别必须是 0–3 的整数".to_string())?;
-        entry.trusted = trusted;
-        entry.security_level = level;
+            .ok_or_else(|| format!("第 {} 条 Trust 安全级别必须是 0–3 的整数", row.index + 1))?;
+        entries.push(crate::trust::TrustEntry {
+            root: root.to_string(),
+            trusted: row.trusted,
+            security_level: level,
+        });
     }
     Ok(entries)
 }

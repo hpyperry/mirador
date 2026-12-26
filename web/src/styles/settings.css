@@ -250,13 +250,6 @@
 .settings-config-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .settings-config-label { margin: 0; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-label-large); font-weight: 600; }
 .settings-config-meta { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.settings-config-kind {
-  display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px;
-  background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);
-  font: var(--md-sys-typescale-label-small); white-space: nowrap;
-}
-.settings-config-kind::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .75; }
-.settings-config-kind.is-ephemeral { background: var(--md-sys-color-warning-container); color: var(--md-sys-color-on-warning-container); }
 .settings-config-code { color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); white-space: nowrap; }
 .settings-config-code code {
   margin-left: 2px; padding: 1px 6px; border-radius: 6px;
@@ -442,4 +435,61 @@ details.settings-disclosure[open] > .settings-summary { border-radius: 15px 15px
 
 @media (max-width: 640px) {
   .settings-summary-actions { align-self: flex-start; }
+}
+
+/* Global Trust directory editor */
+.settings-trust-wrap { display: grid; gap: 10px; min-width: 0; }
+.settings-trust-list {
+  display: grid; gap: 8px; align-content: start; min-width: 0;
+  max-height: clamp(240px, 30vh, 260px);
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  padding: 2px 4px 2px 2px;
+}
+.settings-trust-list:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 1px; }
+.settings-trust-list::-webkit-scrollbar { width: 10px; }
+.settings-trust-list::-webkit-scrollbar-thumb {
+  min-height: 36px; border: 2px solid var(--md-sys-color-surface-container-low);
+  border-radius: 999px; background: var(--md-sys-color-outline);
+}
+.settings-trust-list::-webkit-scrollbar-track { background: transparent; }
+.settings-trust-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto 198px auto;
+  align-items: center; gap: 8px; min-width: 0;
+}
+.settings-trust-row .settings-field { min-width: 0; }
+.settings-trust-row .settings-field input,
+.settings-trust-row .settings-field select { width: 100%; min-width: 0; }
+.settings-trust-trusted { gap: 6px; white-space: nowrap; cursor: pointer; }
+.settings-trust-delete { min-height: 40px; padding: 8px 12px; color: var(--md-sys-color-error); }
+.settings-trust-add-wrap { display: flex; justify-content: center; }
+.settings-trust-add { min-height: 40px; gap: 4px; padding: 8px 18px; }
+.settings-trust-add .icon { width: 18px; height: 18px; font-size: 18px; }
+.settings-trust-add span:not(.icon) { display: inline; }
+.settings-trust-empty {
+  margin: 0; padding: 12px 4px; color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-body-small);
+}
+.settings-trust-list[hidden], .settings-trust-empty[hidden] { display: none; }
+
+/* The restart note lives inside the global confirmation dialog. */
+.settings-confirm-note {
+  display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px;
+  border: 1px solid var(--md-sys-color-outline-variant); border-radius: 12px;
+  background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container);
+  font: var(--md-sys-typescale-body-small); line-height: 1.55;
+}
+.settings-confirm-note .icon { width: 18px; height: 18px; margin-top: 1px; font-size: 18px; }
+.settings-confirm-note p { margin: 0; }
+
+@media (max-width: 600px) {
+  .settings-trust-list { max-height: clamp(220px, 42vh, 350px); }
+  .settings-trust-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 8px; border: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: 12px; background: var(--md-sys-color-surface-container-lowest);
+  }
+  .settings-trust-path-field { flex: 1 1 calc(100% - 64px); order: 1; }
+  .settings-trust-delete { order: 2; }
+  .settings-trust-trusted { flex: 0 0 auto; order: 3; }
+  .settings-trust-level-field { flex: 1 1 140px; order: 4; }
 }

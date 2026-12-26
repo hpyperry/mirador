@@ -33,7 +33,7 @@ const POSITIVE_INTEGER_FIELDS: Record<string, { label: string; max?: number }> =
     format_max_concurrency: { label: "格式化并发数", max: 16 },
   };
 
-type SettingsFieldElement =
+export type SettingsFieldElement =
   HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 export type SaveErrorPayload = {
   ok?: boolean;
@@ -42,6 +42,9 @@ export type SaveErrorPayload = {
   dialog?: string;
   action?: string;
   redirect?: string;
+  settings_revision?: string;
+  plugins_revision?: string;
+  trust_revision?: string;
 };
 
 type NavigationLike = {
@@ -78,10 +81,20 @@ type FieldEdit = {
   after: string;
 };
 
-type FinalChange = { label: string; value: string; section: string };
+export type FinalChange = { label: string; value: string; section: string };
 
 export type SaveOutcome =
-  { ok: true; redirect: string } | { ok: false; payload: SaveErrorPayload };
+  | {
+      ok: true;
+      redirect: string;
+      action?: string;
+      settings_revision?: string;
+      plugins_revision?: string;
+      trust_revision?: string;
+    }
+  | { ok: false; payload: SaveErrorPayload };
+
+export type SaveSuccessOutcome = Extract<SaveOutcome, { ok: true }>;
 
 /** Interaction layer for the standalone settings page. */
 
@@ -832,10 +845,7 @@ export abstract class SettingsSession {
     if (!this.confirmChangesList) return;
     this.confirmChangesList.replaceChildren();
     if (this.confirmDesc) {
-      this.confirmDesc.textContent =
-        changes.length > 0
-          ? `共 ${changes.length} 项配置将写入 Profile，确认后立即保存。`
-          : "确认后立即写入 Profile。";
+      this.confirmDesc.textContent = this.confirmDescription(changes);
     }
     const groups = new Map<string, FinalChange[]>();
     for (const change of changes) {
@@ -874,6 +884,12 @@ export abstract class SettingsSession {
       group.append(head, list);
       this.confirmChangesList.appendChild(group);
     }
+  }
+
+  protected confirmDescription(changes: FinalChange[]): string {
+    return changes.length > 0
+      ? `共 ${changes.length} 项配置将写入 Profile，确认后立即保存。`
+      : "确认后立即写入 Profile。";
   }
 
   openConfirmDialog(

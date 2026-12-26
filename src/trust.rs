@@ -162,8 +162,8 @@ pub fn trust_revision() -> String {
     crate::util::sha256_hex(&text)
 }
 
-/// Update existing trust entries after checking the revision under the trust
-/// file lock. New roots are not created here; they are added by running a root.
+/// Replace the trust entries after checking the revision under the trust file
+/// lock. The global settings page can add, edit, and remove entries.
 pub fn save_entries_checked(entries: &[TrustEntry], expected_revision: &str) -> Result<(), String> {
     let path = config_path().ok_or_else(|| "配置目录不可用".to_string())?;
     let dir = path.parent().expect("trust.toml has parent");
@@ -172,12 +172,15 @@ pub fn save_entries_checked(entries: &[TrustEntry], expected_revision: &str) -> 
     if crate::util::sha256_hex(&text) != expected_revision {
         return Err("Trust 配置已被其他实例修改，请刷新设置页后重试".to_string());
     }
-    let mut config: TrustConfig = toml::from_str(&text).unwrap_or_default();
+    let mut config = TrustConfig::default();
     for entry in entries {
-        if let Some(existing) = config.roots.get_mut(&entry.root) {
-            existing.trusted = Some(entry.trusted);
-            existing.security_level = Some(entry.security_level);
-        }
+        config.roots.insert(
+            entry.root.clone(),
+            RootTrust {
+                trusted: Some(entry.trusted),
+                security_level: Some(entry.security_level),
+            },
+        );
     }
     let result =
         save_config_to(&path, &config).map_err(|error| format!("保存 Trust 配置失败：{error}"));

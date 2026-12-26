@@ -166,6 +166,7 @@ pub(super) fn apply_saved_snapshot(
     trusted: bool,
     security_level: u8,
     session_token: &str,
+    remember_saved: bool,
 ) {
     let current = {
         let snapshot = runtime.snapshot.lock().unwrap();
@@ -255,7 +256,7 @@ pub(super) fn apply_saved_snapshot(
         .unwrap()
         .get_mut(session_token)
     {
-        session.flash = Some(SettingsFlash::Saved);
+        session.flash = remember_saved.then_some(SettingsFlash::Saved);
     }
 }
 
@@ -388,14 +389,21 @@ pub(super) fn finish_save_only(
         trusted,
         security_level,
         session_token,
+        !wants_json,
     );
     if wants_json {
+        let settings_revision = runtime
+            .instance
+            .profile_location()
+            .map(|location| crate::settings::settings_revision(&location.settings_path()))
+            .unwrap_or_default();
         return json_response(
             StatusCode::OK,
             serde_json::json!({
                 "ok": true,
                 "action": "save",
                 "redirect": "/settings?__mirador=settings",
+                "settings_revision": settings_revision,
             }),
         );
     }

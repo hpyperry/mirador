@@ -326,8 +326,12 @@ port、html_port、safe、no_search、max_preview、导出与资源限制、verb
 （应用配置并使旧链接/会话失效）；保存前校验地址解析、根目录与 TLS，主端口占用会报错。
 
 **全局设置页**（`settings-link --global`）不绑定运行单元，编辑全局的 formatter 路径/
-工具与 Trust 条目，只读列出插件提供者；不显示运行单元字段。它带
-`plugins_revision` 与 `trust_revision`，同样在锁内校验并拒绝过期页面。
+工具与 Trust 条目；不显示运行单元字段。每条 formatter 路径可在同一行手动填写或
+选择本机文件上传。Trust 行可修改信任目录、信任开关和安全级别，也可以添加或删除
+条目；列表超出高度后内部滚动，手机宽度下自动换行。它带 `plugins_revision` 与
+`trust_revision`，同样在锁内校验并拒绝过期页面；保存前显示修改清单并说明正在运行
+的实例不受影响、重启后生效。实例与全局的普通保存确认成功后都只显示「保存成功」
+Toast（1 秒内消失），不刷新整个页面；实例页的「保存并重启」保持原流程。
 
 插件分两层：内置 Web Worker 提供者（Prettier core + Java）；本机 PATH 探测工具
 （Biome、rustfmt、gofmt、Ruff、clang-format、shfmt、fish_indent、StyLua、Tombi），

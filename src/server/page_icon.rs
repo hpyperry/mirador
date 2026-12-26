@@ -12,6 +12,9 @@ fn ui_icon(name: &str) -> Option<&'static str> {
         "search" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"search\" aria-hidden=\"true\"></span>"
         }
+        "add" => {
+            "<span class=\"icon material-symbols-rounded\" data-icon=\"add\" aria-hidden=\"true\"></span>"
+        }
         "chevron" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"chevron_right\" aria-hidden=\"true\"></span>"
         }

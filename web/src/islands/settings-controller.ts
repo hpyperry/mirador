@@ -1,5 +1,6 @@
 import {
   SaveErrorPayload,
+  SaveSuccessOutcome,
   showSessionEnded,
   SaveOutcome,
 } from "./settings-session";
@@ -57,7 +58,14 @@ export class SettingsController extends SettingsSession {
           payload.redirect.startsWith("/")
             ? payload.redirect
             : "/settings?__mirador=settings";
-        outcome = { ok: true, redirect };
+        outcome = {
+          ok: true,
+          redirect,
+          action: payload.action === "restart" ? "restart" : "save",
+          settings_revision: payload.settings_revision,
+          plugins_revision: payload.plugins_revision,
+          trust_revision: payload.trust_revision,
+        };
       } else if (
         payload &&
         typeof payload.error === "string" &&
@@ -93,10 +101,48 @@ export class SettingsController extends SettingsSession {
     }
     if (!outcome) return;
     if (outcome.ok) {
+      if (origin === "confirm" && action === "save") {
+        this.afterSaveSuccess(outcome);
+        return;
+      }
       window.location.assign(outcome.redirect);
       return;
     }
     this.handleServerError(outcome.payload);
+  }
+
+  protected refreshBaseline(): void {
+    this.baselineValues = {};
+    this.initialFields.clear();
+    for (const element of this.editableFields()) {
+      this.initialFields.set(element.name, this.fieldState(element));
+    }
+    if (this.baselineInput) this.baselineInput.value = "{}";
+  }
+
+  private applyServerRevisions(outcome: SaveSuccessOutcome): void {
+    for (const name of [
+      "settings_revision",
+      "plugins_revision",
+      "trust_revision",
+    ] as const) {
+      const value = outcome[name];
+      if (typeof value !== "string") continue;
+      const input = this.form?.querySelector<HTMLInputElement>(
+        `input[name="${name}"]`,
+      );
+      if (input) input.value = value;
+    }
+  }
+
+  protected afterSaveSuccess(outcome: SaveSuccessOutcome): void {
+    this.keepUnlocked = false;
+    if (this.profileDialog?.open) this.profileDialog.close();
+    if (this.confirmDialog?.open) this.confirmDialog.close();
+    this.applyServerRevisions(outcome);
+    this.refreshBaseline();
+    this.updateSummaryFlags();
+    showToast("保存成功", 1000);
   }
 
   async confirmProfileDialog(): Promise<void> {

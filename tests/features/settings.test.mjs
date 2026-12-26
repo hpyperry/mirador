@@ -65,6 +65,7 @@ export default async function run(check) {
     check.includes('settings form renders max preview', settingsHtml, 'name="max_preview"');
     check.includes('settings page has save-and-restart action', settingsHtml, '保存并重启');
     check.includes('settings page has plain save action', settingsHtml, 'value="save"');
+    check.eq('settings page has no run-unit kind badge after the heading', /class="settings-config-kind/.test(settingsHtml), false);
     check.includes('settings page exposes session expiry timer', settingsHtml, 'data-session-ms="');
     check.includes('settings CSP blocks framing', settingsPage.headers.get('content-security-policy') || '', "frame-ancestors 'none'");
     check.eq('settings sends X-Frame-Options DENY', settingsPage.headers.get('x-frame-options'), 'DENY');
@@ -114,12 +115,70 @@ export default async function run(check) {
     check.includes('page shows the saved value after restart', afterPage, 'value="2"');
     check.includes('page shows the run-unit name after restart', settingsText(afterPage, 'settings-profile-name'), server.unitName);
 
+    await page.setViewport(1440, 900);
     await page.goto(newLink);
     check.eq('browser opens the run-unit settings page', await page.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
     check.eq('browser settings page has no site topbar', await page.evaluate(`document.querySelector('.topbar') === null`), true);
     check.eq('browser lands on the clean settings url', await page.evaluate(`location.search`), '?__mirador=settings');
     await page.reload();
     check.eq('settings reload keeps the session', await page.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
+    check.eq(
+      'settings island mounts after the reload',
+      await page.waitFor("window.__miradorIslands?.mounted.includes('settings')", 3000),
+      true,
+    );
+    check.eq('instance settings has no island errors', await page.evaluate('window.__miradorIslands.errors.length'), 0);
+    const preInlineSave = JSON.parse(await page.evaluate(`JSON.stringify({
+      settingsRevision: document.querySelector('[name="settings_revision"]').value,
+      hasBadge: document.querySelector('#settings-config-banner .settings-config-kind') !== null,
+    })`));
+    check.eq('instance settings no longer renders the run-unit badge', preInlineSave.hasBadge, false);
+    await page.evaluate(`(() => {
+      const input = document.querySelector('input[name="max_preview_value"]');
+      input.value = '3';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      window.scrollTo(0, 300);
+      window.__preInlineSave = {
+        node: document.getElementById('settings-page'),
+        scrollY: window.scrollY,
+        settingsRevision: document.querySelector('[name="settings_revision"]').value,
+      };
+      document.querySelector('form.settings-form button[value="save"]').click();
+    })()`);
+    check.eq(
+      'instance save opens the confirmation dialog',
+      await page.waitFor("document.getElementById('settings-confirm-dialog')?.open === true", 2000),
+      true,
+    );
+    await page.evaluate(`(() => {
+      window.__toastLog = {};
+      new MutationObserver(() => {
+        const toast = document.getElementById('mirador-toast');
+        if (toast && !window.__toastLog.shownAt) window.__toastLog.shownAt = performance.now();
+        if (!toast && window.__toastLog.shownAt && !window.__toastLog.removedAt) window.__toastLog.removedAt = performance.now();
+      }).observe(document.body, { childList: true });
+      document.getElementById('settings-confirm-confirm').click();
+    })()`);
+    check.eq(
+      'instance save succeeds in place with a success toast',
+      await page.waitFor("document.getElementById('mirador-toast')?.textContent === '保存成功'", 3000),
+      true,
+    );
+    const afterInstanceSave = JSON.parse(await page.evaluate(`JSON.stringify({
+      dialogOpen: document.getElementById('settings-confirm-dialog').open,
+      sameNode: window.__preInlineSave.node === document.getElementById('settings-page'),
+      scrollY: window.scrollY,
+      savedNotice: document.getElementById('settings-saved-status') !== null,
+      settingsRevision: document.querySelector('[name="settings_revision"]').value,
+      errors: window.__miradorIslands.errors,
+    })`));
+    check.eq('instance save closes its dialog and keeps the page node', afterInstanceSave.dialogOpen === false && afterInstanceSave.sameNode, true);
+    check.eq('instance save keeps the scroll position', afterInstanceSave.scrollY, 300);
+    check.eq('instance save does not show a page-top saved notice', afterInstanceSave.savedNotice, false);
+    check.eq('instance save refreshes the hidden settings revision', afterInstanceSave.settingsRevision !== preInlineSave.settingsRevision, true);
+    await page.waitFor('window.__toastLog.removedAt', 2000);
+    const instanceToastDuration = await page.evaluate('window.__toastLog.removedAt - window.__toastLog.shownAt');
+    check.eq('instance success toast disappears within one second', instanceToastDuration >= 900 && instanceToastDuration <= 1150, true, `${Math.round(instanceToastDuration)}ms`);
     await page.close();
   } finally {
     await browser.close();

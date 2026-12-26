@@ -175,19 +175,13 @@ fn normalize_display_path(path: &Path) -> String {
         .to_string()
 }
 
-/// "实例信息" card, laid out like the "运行状态" card below it. The instance
-/// type lives on the 运行状态 heading; this card owns the run code row with
-/// its copy button plus the always-visible details (#234).
+/// "实例信息" card, laid out like the "运行状态" card below it. It owns the
+/// run-unit code row with its copy button plus the always-visible details.
 pub(super) fn settings_config_banner(
     profile_location: Option<&instance::InstanceLocation>,
     instance_ctx: &RuntimeContext,
 ) -> String {
     let copy_icon = icon("copy");
-    let (kind_class, kind_label) = if profile_location.is_some() {
-        ("", "运行单元")
-    } else {
-        (" is-ephemeral", "运行单元")
-    };
     let (profile_row, config_row) = match profile_location {
         Some(location) => {
             let profile_name = escape_html(&location.display_name());
@@ -210,7 +204,7 @@ pub(super) fn settings_config_banner(
         "<section class=\"settings-config-banner\" id=\"settings-config-banner\">\
          <div class=\"settings-config-head\"><span class=\"settings-config-icon\">{head_icon}</span>\
          <div class=\"settings-config-heading\"><span class=\"settings-config-title\">实例信息</span></div>\
-         <span class=\"settings-config-kind{kind_class}\">{kind_label}</span></div>\
+         </div>\
          <div class=\"settings-config-grid is-single\"><section class=\"settings-config-section\">\
          <dl class=\"settings-config-rows\">\
          <div class=\"settings-config-row\"><dt>标识</dt><dd><code class=\"settings-config-inline\" id=\"settings-instance-code\">{code}</code>\
@@ -232,8 +226,6 @@ pub(super) fn settings_config_banner(
         trust_path = escape_html(&trust::config_path_display()),
         copy_icon = copy_icon,
         head_icon = icon("description"),
-        kind_class = kind_class,
-        kind_label = kind_label,
     )
 }
 
