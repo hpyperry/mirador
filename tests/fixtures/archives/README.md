@@ -7,9 +7,9 @@
 
 ```bash
 cargo build --release
-./target/release/mirador --root tests/fixtures/archives/root --trust --port 8003
+MIRADOR_CONFIG_DIR=/tmp/mirador-archives-config ./target/release/mirador run archives --root tests/fixtures/archives/root --trust --port 8003
 # 验证更深嵌套（1–5，默认 2）：
-./target/release/mirador --root tests/fixtures/archives/root --trust --port 8003 --archive-max-depth 5
+MIRADOR_CONFIG_DIR=/tmp/mirador-archives-config ./target/release/mirador run archives --root tests/fixtures/archives/root --trust --port 8003 --archive-max-depth 5
 ```
 
 - 自动测试：`node tests/run-feature.mjs archives`
@@ -52,7 +52,7 @@ cargo build --release
 8. 打开 `/nested-links.zip/` 与 `/nested-links.zip/inner-links.zip/`：提示分别为 1 个与合并后的 3 个；`outer-link`、`leak`、`pipe` 404，`ok.md` 可读。打开 `/nested-budget.zip/big.tar/` 应 413 并说明 100 MB 单条上限；`/evil-nested.zip/inner-evil.zip/` 应 400 并说明越界路径。
 9. 未信任根下 `/nested.zip/inner.zip/note.md` 出现 Trust 确认页、`page.html` 与 `xhtml.zip/page.xhtml`、`page.xht` 302 到第二 origin 且原文可读（XHTML 保持 `application/xhtml+xml`、无 CSP）；`--safe` 下 `/nested.zip/`、`/nested.zip/inner.zip/note.md` 均 404。
 10. 加密压缩包（F-137）：
-    - 打开 `/encrypted.zip/`（密码 `secret`）、`/encrypted-aes.zip/`（`aes-pass`）、`/encrypted.7z/`（`7z-pass`）、`/encrypted-data.7z/`（`7z-data-pass`）：进入即出现“压缩包已加密”模态弹窗且焦点在密码框，页面 HTML 中没有任何包内条目名/正文；空密码在弹窗内提示“请输入密码”；错误密码在弹窗内提示“密码不正确，或加密数据已损坏，请重试”并保持弹窗打开、地址栏 URL 不含密码、不出现任何条目；正确密码后进入目录，包内 Markdown、图片、PDF/源码页、下载与文件夹打包都正常。
+    - 打开 `/encrypted.zip/`（密码 `secret`）、`/encrypted-aes.zip/`（`aes-pass`）、`/encrypted.7z/`（`7z-pass`）、`/encrypted-data.7z/`（`7z-data-pass`）：进入即出现“压缩包已加密”模态弹窗且焦点在密码框，页面 HTML 中没有任何包内条目名/正文；空密码在弹窗内提示“请输入密码”；错误密码在弹窗内提示“密码不正确，或加密数据已损坏。 请重新输入密码；如果仍然失败，压缩包可能已经损坏。”并保持弹窗打开、地址栏 URL 不含密码、不出现任何条目；正确密码后进入目录，包内 Markdown、图片、PDF/源码页、下载与文件夹打包都正常。
     - 每次重新输入地址/新标签打开、刷新（F5 / `location.reload()`）都会再次弹窗并清除旧的解锁 Cookie；包内点击目录/文件/面包屑不重复询问（同页会话）；刷新后从最外层重新询问。
     - 打开 `/plain-outer-encrypted.zip/`：外层不弹窗，直接看到 `outer.txt` 与 `inner.zip`；进入 `inner.zip` 才询问（`aes-pass`），取消回 `/plain-outer-encrypted.zip/`。
     - 打开 `/double-encrypted.zip/`（`outer-pass`），再点击 `inner.zip`（`inner-pass`）或 `inner.7z`（`inner-7z-pass`）：外层与每个内层分别弹窗，内层弹窗标题显示对应压缩包名，取消返回外层；内层输入错误密码只在弹窗内报错，不显示内层内容；刷新内层地址会从外层重新问起。

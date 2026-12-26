@@ -31,13 +31,13 @@ CI 为四个目标平台构建单文件二进制：
 
 ```bash
 # 服务当前目录，本机访问
-mirador --root . --host 127.0.0.1
+mirador run site --root . --host 127.0.0.1
 
 # 只暴露 Markdown、图片与 HTML 源码
-mirador --root docs --host 127.0.0.1 --safe
+mirador run docs --root docs --host 127.0.0.1 --safe
 
-# 端口被占用时自动 +1 重试（默认 10 次）
-mirador --root docs --port 8000
+# 端口被占用时直接报错，用 --port 换一个端口
+mirador run docs --root docs --port 8001
 ```
 
 默认监听 `127.0.0.1:8000`（只监听本机）；需要局域网访问时显式加 `--host 0.0.0.0`（无登录认证，整个 `--root` 对局域网可读，未信任 HTML 的第二 origin 静态镜像还包含隐藏文件与 `.git` 路径，请勿在含机密的目录对外监听）。
@@ -55,7 +55,7 @@ mirador --root docs --port 8000
 | `--export-max-depth` | `16` | 单文件 HTML 导出链接递归最大层数（根文档为第 0 层）；`0` 不限制（配合链接文档内嵌） |
 | `--archive-max-depth` | `2` | 压缩包最大嵌套层数（最外层算第 1 层，默认 `2` = 支持一层嵌套）；取值 `1`–`5`；到达上限的嵌套压缩包按普通文件提供下载 |
 | `--no-search` | 关 | 关闭全文搜索 |
-| `--trust` / `--untrusted` | — | 本次运行强制信任/不信任（不写入配置；信任允许该目录 HTML 以同源脚本运行） |
+| `--trust` / `--untrusted` | — | 写入当前根目录的 Trust 配置（信任允许该目录 HTML 以同源脚本运行） |
 | `--security-level` | 配置或 `0` | CSP 级别 0–3 |
 | `--tls-cert` | — | TLS 证书链 PEM 文件；必须与 `--tls-key` 同时提供 |
 | `--tls-key` | — | TLS 私钥 PEM 文件；必须与 `--tls-cert` 同时提供 |
@@ -81,36 +81,37 @@ mirador --root docs --port 8000
 | Linux | `$XDG_CONFIG_HOME/mirador/`（默认 `~/.config/mirador/`） |
 | Windows | `%APPDATA%\mirador\config\` |
 
-基础目录下 `plugins.toml`、`trust.toml` 与 `tools/` 全局共享。只有**运行单元**：
+基础目录下 `plugins.toml`（格式化器路径与上传上限）、`trust.toml` 与 `tools/` 全局共享。只有**运行单元**：
 `mirador run <名字> [--from <名字>] [选项…]` 创建或启动，独占
 `instances/<名字>/settings.toml`（另有 `tls/` 与设置链接）。新名字用默认值加选项
-创建配置；同名再次 `run` 读取已有配置并把本次选项写回；`--from` 复制已有运行
+创建配置；同名且没有在运行时再次 `run` 读取已有配置并把本次选项写回，已在运行时只
+打印运行信息并退出，不写回本次选项；`--from` 复制已有运行
 单元配置，目标已存在时报错。同一运行单元同一时刻只运行一个进程。`run` 的选项就是
 该单元配置的修改，没有「只本次生效的命令行覆盖」。主端口冲突直接报错；HTML 第二
 origin 端口只在未信任且非 safe 的真实启动/重启检查冲突；设置页没有端口配置——每次
 `settings-link` 在 `127.0.0.1:0` 取系统临时端口。
 
-`--trust` / `--untrusted` 只影响本次运行，不写配置；`--security-level` 会写入当前
-根目录的全局 Trust 条目。
+`--trust` / `--untrusted` 与 `--security-level` 都会写入当前根目录的全局 Trust 条目。
 
 设置页不由顶栏或主站路由进入。`mirador settings-link <名字>` 生成运行单元设置页
 链接，`mirador settings-link --global` 生成不绑定运行单元的全局设置页链接；按需
 设置进程绑定临时端口并打印 10 分钟有效且可重复打开的链接，无界面时先运行
 `mirador instances` 查看在线运行单元。重新生成链接、链接过期、离开设置页或
 「保存并重启」后旧链接/会话失效；会话 Cookie 为 HttpOnly、SameSite=Strict，保存
-要求 CSRF 与同源 Origin。运行单元设置页保存该单元的 `settings.toml`（含插件开关与
-对应 root 的 Trust/安全级别），初始值读磁盘配置，保存锁内比较 `settings_revision`，
-过期页面返回 409 并提示刷新；全局设置页只改 formatter 路径/工具与 Trust 条目，
-比较 `plugins_revision` 与 `trust_revision`。「保存」只落盘并保持会话，「保存并
+要求 CSRF 与同源 Origin。运行单元设置页只保存该单元的 `settings.toml`（含插件
+开关），不写全局配置；Trust/安全级别只在全局设置页修改。初始值读磁盘配置，保存
+锁内比较必需的 `settings_revision`，缺字段返回 400、过期页面返回 409；校验通过前
+不写 TLS 或上传工具文件。全局设置页只改 formatter 路径/工具、格式化器上传上限与
+Trust 条目，比较 `plugins_revision` 与 `trust_revision`，同样严格校验。「保存」只落盘并保持会话，「保存并
 重启」立即应用并按同一运行单元名重新启动，旧链接失效。
 
 内置 Prettier 与 Java Worker 不依赖平台二进制，也不随包携带额外插件目录；
 本机 PATH 探测优先寻找可能更快的实现（Biome、clang-format、Tombi、Ruff、
 shfmt、stylua、rustfmt、gofmt、fish_indent 等），命中时优先于内置 Prettier，未命中或
 执行失败再按候选顺序回落，全部失败才保留原文；未安装时不影响单文件二进制运行。
-也可以在设置页“插件与能力 → 格式化器 → 各工具插件卡片 → 路径配置”中手动填写服务器
-绝对路径，或选择本机可执行文件上传到基础配置目录的全局 `tools/`，配置路径优先于
-PATH 探测。TLS 同样支持手动填写证书/私钥的服务器绝对路径或上传 PEM 文件到实例
+也可以在全局设置页“格式化器与工具”中手动填写服务器绝对路径，或选择本机可执行
+文件上传到基础配置目录的全局 `tools/`，配置路径优先于 PATH 探测；同一处可设置
+全局“格式化器上传上限”。TLS 同样支持手动填写证书/私钥的服务器绝对路径或上传 PEM 文件到实例
 配置目录的 `tls/`；推荐证书用 `.crt`、私钥用 `.key`，也可用 `.pem`/`.cer`，内容必须是
 PEM（`BEGIN CERTIFICATE` / `BEGIN PRIVATE KEY` 等），不支持 `.pfx`/`.p12`/`.jks`/二进制 DER
 和带口令私钥。

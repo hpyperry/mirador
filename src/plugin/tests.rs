@@ -423,7 +423,6 @@ async fn configured_format_limits_govern_output_and_concurrency() {
     let host = PluginHost::builtins().with_format_limits(FormatLimits {
         max_output_bytes: 4,
         max_concurrency: 1,
-        ..Default::default()
     });
     let error = execute_format_provider(&host, &provider, "hello", "a.txt")
         .await

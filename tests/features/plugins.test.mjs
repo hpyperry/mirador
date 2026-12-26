@@ -1,4 +1,4 @@
-import { FIXTURES, startServer, launchBrowser, fetchText, fetchStatus, waitHttp, sleep, newSettingsLink, openSettingsLink } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, fetchText, fetchStatus, waitHttp, sleep, newSettingsLink, newGlobalSettingsLink } from './harness.mjs';
 import { join } from 'node:path';
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -110,30 +110,38 @@ timeout_ms = 5000
       return groups.length === 3 && groups.every((group) => !group.open) &&
         groups.map((group) => group.querySelector('.plugin-group-title')?.textContent).join('|') === '核心能力|内容与预览|格式化器';
     })()`), true);
-    check.eq('formatter plugin cards expose per-tool path config', await page.evaluate(`(() => {
-      const biome = document.querySelector('input[name="formatter_path_biome"]');
-      const clang = document.querySelector('input[name="formatter_path_clang-format"]');
-      const ruff = document.querySelector('input[name="formatter_path_ruff"]');
-      return document.getElementById('formatter-paths') === null &&
-        biome?.placeholder === '/usr/local/bin/biome' &&
-        clang?.placeholder === '/usr/local/bin/clang-format' &&
-        ruff?.placeholder === '/usr/local/bin/ruff' &&
-        document.querySelector('input[name="formatter_path_ktfmt"]') === null;
-    })()`), true);
-    await page.evaluate(`document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config')?.querySelector('summary')?.click()`);
-    check.eq('formatter path config expands inside plugin card', await page.evaluate(`document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config')?.open === true`), true);
-    await page.evaluate(`document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config')?.querySelector('summary')?.click()`);
-    await page.evaluate(`document.querySelectorAll('#settings-plugins details.plugin-group')[2].open = true`);
-    await page.evaluate(`(() => { const details = document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config'); if (details) details.open = true; })()`);
-    check.eq('expanded formatter path config keeps small typography', await page.evaluate(`(() => {
-      const body = document.querySelector('input[name="formatter_path_biome"]')?.closest('.plugin-config-body');
-      const label = body?.querySelector('.settings-field > span');
-      const input = body?.querySelector('.path-picker-input');
-      const px = (el) => parseFloat(getComputedStyle(el).fontSize);
-      return px(label) <= 12 && px(input) <= 12;
-    })()`), true);
-    await page.evaluate(`(() => { const details = document.querySelector('input[name="formatter_path_biome"]')?.closest('details.plugin-config'); if (details) details.open = false; })()`);
-    check.eq('all formatter titles match capability group title size', await page.evaluate(`(() => { const size = (el) => getComputedStyle(el).fontSize; const group = size(document.querySelector('#settings-plugins .plugin-group-title')); const title = size(document.querySelector('.plugin-card.fmt-card .fmt-card-title .plugin-name')); const pathTitle = size(document.querySelector('.plugin-card.fmt-card .plugin-config-label')); const alertTitle = size(document.querySelector('.plugin-card.fmt-card .fmt-card-alert-title')); return group === '14px' && title === group && pathTitle === group && alertTitle === group; })()`), true);
+    const toggleDisplay = await page.evaluate(`(() => {
+      const switches = Array.from(document.querySelectorAll('.plugin-switch'));
+      const toggles = Array.from(document.querySelectorAll('.plugin-toggle'));
+      const css = (el, properties) => {
+        const style = getComputedStyle(el);
+        return properties.map((property) => style[property]).join('|');
+      };
+      const switchStyles = new Set(switches.map((el) => css(el, ['width', 'height', 'borderRadius', 'borderWidth'])));
+      const toggleStyles = new Set(toggles.map((el) => css(el, ['paddingTop', 'gap', 'alignItems'])));
+      return {
+        count: toggles.length,
+        labelNodes: document.querySelectorAll('.plugin-toggle-label').length,
+        noVisibleText: toggles.every((el) => el.textContent.trim() === ''),
+        accessible: toggles.every((el) => el.querySelector('input')?.getAttribute('aria-label')?.startsWith('启用插件 ') === true),
+        switchStyles: switchStyles.size,
+        toggleStyles: toggleStyles.size,
+      };
+    })()`);
+    check.eq('plugin toggles show only the switch, with no visible enable/disable text', toggleDisplay.count > 5 && toggleDisplay.labelNodes === 0 && toggleDisplay.noVisibleText && toggleDisplay.accessible, true, JSON.stringify(toggleDisplay));
+    check.eq('all plugin switches share the same toggle styling', toggleDisplay.switchStyles === 1 && toggleDisplay.toggleStyles === 1, true, JSON.stringify(toggleDisplay));
+    const formatterStates = await page.evaluate(`(() => {
+      const cards = Array.from(document.querySelectorAll('.plugin-card.fmt-card'));
+      return {
+        badges: document.querySelectorAll('.plugin-card.fmt-card .plugin-config-state').length,
+        stateText: cards.some((card) => /已生效|未生效|已禁用/.test(card.querySelector('.fmt-card-head')?.textContent || '')),
+      };
+    })()`);
+    check.eq('formatter cards omit active, ineffective and disabled status labels', formatterStates.badges === 0 && !formatterStates.stateText, true, JSON.stringify(formatterStates));
+    check.eq('run-unit page omits global formatter path controls', await page.evaluate(`document.querySelector('#settings-plugins input[name^="formatter_path_"]') === null && document.querySelector('#settings-plugins .plugin-config') === null`), true);
+    check.eq('all formatter titles match capability group title size', await page.evaluate(`(() => { const size = (el) => getComputedStyle(el).fontSize; const group = size(document.querySelector('#settings-plugins .plugin-group-title')); const title = size(document.querySelector('.plugin-card.fmt-card .fmt-card-title .plugin-name')); const alertTitle = size(document.querySelector('.plugin-card.fmt-card .fmt-card-alert-title')); return group === '14px' && title === group && alertTitle === group; })()`), true);
+    await page.evaluate(`(() => { const group = Array.from(document.querySelectorAll('#settings-plugins details.plugin-group')).find((el) => el.querySelector('.plugin-group-title')?.textContent === '格式化器'); group.querySelector('summary')?.click(); })()`);
+    check.eq('formatter capability group expands for help checks', await page.evaluate(`(() => { const group = Array.from(document.querySelectorAll('#settings-plugins details.plugin-group')).find((el) => el.querySelector('.plugin-group-title')?.textContent === '格式化器'); return group?.open === true; })()`), true);
     await page.evaluate(`document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .field-help-trigger')?.focus()`);
     await sleep(180);
     check.eq('formatter help opens from keyboard focus inside its card', await page.waitFor(`document.getElementById('settings-help-plugin-format-system-biome')?.classList.contains('is-open')`, 2000), true);
@@ -168,7 +176,6 @@ timeout_ms = 5000
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await sleep(100);
     check.eq('formatter help closes on Escape and returns focus', await page.evaluate(`document.querySelectorAll('.field-help.is-open').length === 0 && document.activeElement === document.querySelector('.plugin-card[data-plugin-id="format-system-biome"] .fmt-card-title .field-help-trigger')`), true);
-    check.eq('formatter path config carries its own `?` help', await page.evaluate(`(() => { const input = document.querySelector('input[name="formatter_path_biome"]'); const panel = document.getElementById('settings-help-plugin-path-biome'); return Boolean(input?.closest('.settings-field')?.querySelector('.field-help-trigger')) && panel?.getAttribute('role') === 'dialog' && (panel.textContent || '').includes('biome'); })()`), true);
     check.includes('settings shows plugin dependency chips', settingsHtml, 'plugin-deps');
     check.eq('export plugin card lists markdown and html dependencies with help', await page.evaluate(`(() => {
       const card = Array.from(document.querySelectorAll('.plugin-card')).find((node) => node.querySelector('.plugin-id')?.textContent === 'ext-export');
@@ -224,7 +231,21 @@ timeout_ms = 5000
     await sleep(250);
     await page.goto(newSettingsLink(server));
     check.eq('new one-time link reopens settings', await page.waitFor(`location.pathname === '/settings' && document.getElementById('settings-page') !== null`, 3000), true);
-    await page.evaluate(`(() => { const box = document.querySelector('input[name="plugin:format-prettier"]'); box.checked = false; const hl = document.querySelector('input[name="plugin:ext-highlight"]'); hl.checked = false; })()`);
+    await page.evaluate(`(() => {
+      const toggle = (name) => {
+        const box = document.querySelector('input[name="' + name + '"]');
+        box.checked = false;
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      toggle('plugin:format-prettier');
+      toggle('plugin:ext-highlight');
+    })()`);
+    check.eq('formatter and content-preview toggles switch off without showing status text', await page.evaluate(`(() => {
+      const off = (name) => document.querySelector('input[name="' + name + '"]')?.checked === false;
+      return off('plugin:format-prettier') && off('plugin:ext-highlight') &&
+        document.querySelectorAll('.plugin-toggle-label').length === 0 &&
+        Array.from(document.querySelectorAll('.plugin-toggle')).every((el) => el.textContent.trim() === '');
+    })()`), true);
     check.eq('settings offers save and save-and-restart', await page.evaluate(`(() => { const buttons = Array.from(document.querySelectorAll('.settings-actions button')); return buttons.length === 2 && buttons.some((button) => button.value === 'save') && buttons.some((button) => button.value === 'restart'); })()`), true);
     await page.evaluate(`document.querySelector('button[value="restart"]').click()`);
     check.eq('save confirmation dialog opens for page edits', await page.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000), true);
@@ -244,7 +265,12 @@ timeout_ms = 5000
     check.eq('highlight plugin off omits highlight assets and language class', noHl.includes('/_assets/highlight.js') || noHl.includes('language-json'), false);
     check.eq('highlight plugin off keeps source readable', await page.evaluate(`document.querySelector('.source-wrap code')?.textContent.includes('"name":"mirador"') || false`), true);
     await page.goto(newSettingsLink(server));
-    check.eq('settings shows switch off after restart', await page.evaluate(`document.querySelector('input[name="plugin:format-prettier"]')?.checked === false`), true);
+    const offToggle = await page.evaluate(`(() => {
+      const input = document.querySelector('input[name="plugin:format-prettier"]');
+      return { checked: input?.checked, labelNodes: document.querySelectorAll('.plugin-toggle-label').length };
+    })()`);
+    check.eq('settings shows switch off after restart', offToggle.checked, false);
+    check.eq('restarted settings page keeps only the switch without a status label', offToggle.labelNodes, 0);
     const activeDir = await fetchText(`${server.url}/`);
     check.includes('media plugin marks directory media row', activeDir.text, 'data-media="image"');
     check.includes('source plugin contributes html source link', activeDir.text, '?raw=1');
@@ -359,29 +385,21 @@ core-fs = false
     });
     try {
       const page4 = await browser.openPage();
-      await page4.goto(newSettingsLink(configuredServer));
-      check.eq('formatter path settings page opens', await page4.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
-      check.eq('PATH-probed formatter shows effective state and path', await page4.evaluate(`(() => {
-        const card = document.querySelector('input[name="formatter_path_biome"]')?.closest('.plugin-card');
-        const text = card?.textContent || '';
-        return text.includes('已生效') && text.includes(${JSON.stringify(join(priorityBin, 'biome'))}) && text.includes('PATH 探测');
-      })()`), true);
-      check.eq('enabled formatter without executable shows ineffective state', await page4.evaluate(`(() => {
-        const card = document.querySelector('input[name="formatter_path_ruff"]')?.closest('.plugin-card');
-        const text = card?.textContent || '';
-        return text.includes('未生效') && text.includes('找不到可执行文件') && text.includes('尚未配置有效的执行路径');
-      })()`), true);
-      check.eq('formatter status pill sits next to plugin name', await page4.evaluate(`(() => { const card = document.querySelector('input[name="formatter_path_ruff"]')?.closest('.plugin-card'); return Boolean(card?.querySelector('.fmt-card-title .plugin-config-state')) && card?.querySelector('details.plugin-config summary .plugin-config-state') === null; })()`), true);
+      await page4.goto(newGlobalSettingsLink(configuredServer));
+      check.eq('global formatter settings page opens', await page4.waitFor(`document.getElementById('global-settings-form') !== null`, 3000), true);
+      check.eq('global formatter input starts empty before configuring', await page4.evaluate(`document.querySelector('input[name="formatter_path_biome"]')?.value === ''`), true);
       await page4.evaluate(`(() => {
         const input = document.querySelector('input[name="formatter_path_biome"]');
-        const details = input.closest('details.plugin-config');
-        if (details) details.open = true;
         input.value = ${JSON.stringify(customBiome)};
         input.dispatchEvent(new Event('input', { bubbles: true }));
+        document.querySelector('#global-settings-form button[type="submit"]').click();
       })()`);
-      await page4.evaluate(`document.querySelector('button[value="restart"]').click()`);
-      check.eq('formatter path confirmation dialog opens without a profile dialog', await page4.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000), true);
+      check.eq('formatter path confirmation dialog opens', await page4.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2000), true);
       await page4.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
+      check.eq('global formatter save shows success toast', await page4.waitFor("document.getElementById('mirador-toast')?.textContent === '保存成功'", 3000), true);
+      await page4.goto(newSettingsLink(configuredServer));
+      check.eq('run-unit settings opens to restart after formatter save', await page4.waitFor(`document.getElementById('settings-page') !== null`, 3000), true);
+      await page4.evaluate(`document.querySelector('button[value="restart"]').click()`);
       check.eq('formatter path save invalidates page for restart', await page4.waitFor(`location.search === '?__mirador=settings' && document.body.innerText.includes('设置链接已失效')`, 3000), true);
       await sleep(700);
       check.eq('server answers after formatter path restart', await waitHttp(`${configuredServer.url}/`, 8000), true);
@@ -392,13 +410,8 @@ core-fs = false
       check.eq('configured path outranks PATH probe', await page4.evaluate(`document.querySelector('.source-wrap')?.dataset.formatProvider`), 'system-biome-json');
       await page4.evaluate(`document.getElementById('format-toggle').click()`);
       check.eq('configured path formatter executes instead of PATH', await page4.waitFor(`document.querySelector('.source-format-view code')?.textContent.startsWith('\\n{"name":"mirador","items":[1,2,3]}')`, 5000), true);
-      await page4.goto(newSettingsLink(configuredServer));
-      check.eq('settings reloads saved formatter path', await page4.waitFor(`document.querySelector('input[name="formatter_path_biome"]')?.value === ${JSON.stringify(customBiome)}`, 3000), true);
-      check.eq('configured formatter shows effective state and path', await page4.evaluate(`(() => {
-        const card = document.querySelector('input[name="formatter_path_biome"]')?.closest('.plugin-card');
-        const text = card?.textContent || '';
-        return text.includes('已生效') && text.includes(${JSON.stringify(customBiome)}) && text.includes('设置路径');
-      })()`), true);
+      await page4.goto(newGlobalSettingsLink(configuredServer));
+      check.eq('global settings reloads saved formatter path', await page4.waitFor(`document.querySelector('input[name="formatter_path_biome"]')?.value === ${JSON.stringify(customBiome)}`, 3000), true);
       await page4.close();
     } finally {
       await configuredServer.stop();
@@ -439,7 +452,10 @@ core-fs = false
       check.eq('no builtin fallback leaves unsupported type without formatter', await page6.evaluate(`document.getElementById('format-toggle') === null`), true);
       check.eq('unsupported type renders no missing-formatter notice', await page6.evaluate(`document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器') && !document.body.innerText.includes('shfmt')`), true);
       await page6.goto(newSettingsLink(fallbackBuiltinServer));
-      check.eq('enabled formatter with missing path remains ineffective', await page6.waitFor(`document.querySelector('input[name="formatter_path_biome"]')?.closest('.plugin-card')?.textContent.includes('未生效')`, 3000), true);
+      check.eq('enabled formatter with missing path keeps its failure reason without a status badge', await page6.waitFor(`(() => {
+        const card = document.querySelector('.plugin-card[data-plugin-id="format-system-biome"]');
+        return Boolean(card?.querySelector('.fmt-card-alert')?.textContent.includes('找不到可执行文件') && !card.querySelector('.plugin-config-state'));
+      })()`, 3000), true);
       await page6.close();
     } finally {
       await fallbackBuiltinServer.stop();
@@ -519,28 +535,19 @@ core-fs = false
       configDir: uploadConfigDir,
     });
     try {
-      const uploadSession = await openSettingsLink(newSettingsLink(uploadServer));
-      check.eq('upload tool settings session opens', uploadSession.status, 303);
-      const uploadSettings = await fetchText(`${uploadServer.settingsUrl}/settings?__mirador=settings`, { headers: { cookie: uploadSession.cookie } });
-      const uploadToken = (/name="csrf" value="([^"]+)"/.exec(uploadSettings.text) || [])[1] || '';
-      const uploadRevision = (/name="plugins_revision" value="([^"]*)"/.exec(uploadSettings.text) || [])[1] || '';
-      const uploadForm = new FormData();
-      for (const [key, value] of Object.entries({
-        csrf: uploadToken, host: '127.0.0.1', port: String(uploadServer.port),
-        html_port: '', root: uploadServer.root, profile_name: 'upload-main', max_preview: '20M',
-        export_max_bytes: '50M', export_max_pages: '200', export_max_depth: '16',
-        security_level: '0', trusted: 'on', format_paths_form: '1', plugins_revision: uploadRevision,
-      })) uploadForm.append(key, value);
-      uploadForm.append('formatter_file_biome', new Blob([`#!/bin/sh\n/bin/cat >/dev/null\nprintf '{"name": "mirador", "items": [1, 2, 3]}\\n'\n`], { type: 'application/octet-stream' }), 'biome');
-      const uploadSave = await fetch(`${uploadServer.settingsUrl}/settings?__mirador=settings`, {
-        method: 'POST',
-        headers: { cookie: uploadSession.cookie },
-        body: uploadForm,
-        redirect: 'manual',
-      });
-      check.eq('settings uploads formatter executable and restarts', uploadSave.status, 303);
-      await sleep(700);
-      check.eq('server answers after formatter upload restart', await waitHttp(`${uploadServer.url}/`, 8000), true);
+      const uploadPage = await browser.openPage();
+      await uploadPage.goto(newGlobalSettingsLink(uploadServer));
+      check.eq('global formatter settings opens for upload', await uploadPage.waitFor(`document.getElementById('global-settings-form') !== null`, 3000), true);
+      const uploadScript = `#!/bin/sh\n/bin/cat >/dev/null\nprintf '{"name": "mirador", "items": [1, 2, 3]}\\n'\n`;
+      await uploadPage.evaluate(`(() => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([new TextEncoder().encode(${JSON.stringify(uploadScript)})], 'biome', { type: 'application/octet-stream' }));
+        const input = document.querySelector('input[name="formatter_file_biome"]');
+        input.files = dt.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        document.querySelector('#global-settings-form button[type="submit"]').click();
+      })()`);
+      check.eq('global settings uploads formatter executable and shows success', await uploadPage.waitFor("document.getElementById('mirador-toast')?.textContent === '保存成功'", 5000), true);
       const toolFiles = await readdir(join(uploadConfigDir, 'tools'));
       const toolFile = toolFiles.find((name) => name.startsWith('biome-'));
       check.eq('uploaded tool saved under global tools dir with content hash', Boolean(toolFile), true);
@@ -548,8 +555,7 @@ core-fs = false
       check.includes('uploaded tool content saved', uploadedTool, 'mirador');
       const uploadedConfig = await readFile(join(uploadConfigDir, 'plugins.toml'), 'utf8');
       check.includes('uploaded tool path persisted to plugins.toml', uploadedConfig, join(uploadConfigDir, 'tools', toolFile));
-      const uploadedPage = await fetchText(`${uploadServer.url}/data.json`);
-      check.includes('uploaded tool becomes active formatter provider', uploadedPage.text, 'data-format-provider="system-biome-json"');
+      await uploadPage.close();
     } finally {
       await uploadServer.stop();
       await rm(uploadConfigDir, { recursive: true, force: true });

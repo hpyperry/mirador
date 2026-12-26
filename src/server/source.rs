@@ -194,14 +194,13 @@ fn source_page_head(input: SourceHeadInputs<'_>) -> PageHead {
     }
     if input.info.kind == Kind::Markdown {
         if !input.source_lite {
-            head = head.action(PageAction::link(
-                format!("/{}", encode_path(input.rel)),
-                "预览",
-                "book",
-            ));
+            head = head.action(
+                PageAction::link(format!("/{}", encode_path(input.rel)), "预览", "book")
+                    .loading("preview"),
+            );
         }
     } else if let Some(href) = input.preview_href {
-        head = head.action(PageAction::link(href, "预览", "book"));
+        head = head.action(PageAction::link(href, "预览", "book").loading("preview"));
     }
     head = head.topbar_title().island().file_tools();
     if input.source_lite {

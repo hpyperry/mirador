@@ -176,6 +176,7 @@ pub(super) struct ArchiveWalk {
     /// duration of the request prevents cache eviction from deleting a parent
     /// tree while a nested entry is still being served.
     layers: Vec<Arc<Extracted>>,
+    archive_size: u64,
     /// Virtual URL prefix of the innermost archive (`outer.zip/inner.zip`).
     archive_rel: String,
     /// Real path in the innermost extraction cache.
@@ -187,6 +188,8 @@ pub(super) struct ArchiveWalk {
 
 struct ArchiveView {
     download_href: String,
+    size: u64,
+    entries: usize,
     skipped: archive::SkippedEntries,
     /// Links materialized in the extraction cache under Trust mode.
     followed: archive::FollowedLinks,
@@ -195,7 +198,7 @@ struct ArchiveView {
     depth: usize,
 }
 
-fn archive_view_for(archive_rel: &str, layers: &[Arc<Extracted>]) -> ArchiveView {
+fn archive_view_for(archive_rel: &str, layers: &[Arc<Extracted>], size: u64) -> ArchiveView {
     let skipped = layers
         .iter()
         .fold(archive::SkippedEntries::default(), |acc, layer| {
@@ -208,6 +211,8 @@ fn archive_view_for(archive_rel: &str, layers: &[Arc<Extracted>]) -> ArchiveView
         });
     ArchiveView {
         download_href: format!("/{}?download=1", encode_path(archive_rel)),
+        size,
+        entries: layers.last().map_or(0, |layer| layer.entries),
         skipped,
         followed,
         depth: layers.len(),
@@ -368,7 +373,7 @@ async fn handle_archive_root(
         return directory_zip(state, &extracted.root, &request.archive_rel, query, is_head).await;
     }
     let layers = [extracted.clone()];
-    let view = archive_view_for(&request.archive_rel, &layers);
+    let view = archive_view_for(&request.archive_rel, &layers, request.size);
     list_dir_with(
         state,
         &extracted.root,
@@ -450,6 +455,7 @@ pub(super) async fn walk_archive(
     let follows_links = archive_link_policy(state) == archive::LinkPolicy::Trusted;
     let mut layers = vec![outer];
     let mut archive_rel = request.archive_rel.clone();
+    let mut archive_size = request.size;
     let mut current_root = layers[0].root.clone();
     let mut inside = PathBuf::new();
     let mut index = 0usize;
@@ -459,6 +465,7 @@ pub(super) async fn walk_archive(
             // The target is the root directory of the innermost archive.
             return Ok(ArchiveWalk {
                 layers,
+                archive_size,
                 archive_rel: archive_rel.clone(),
                 path: current_root,
                 rel: archive_rel,
@@ -492,6 +499,7 @@ pub(super) async fn walk_archive(
             if last {
                 return Ok(ArchiveWalk {
                     layers,
+                    archive_size,
                     archive_rel,
                     path: canonical,
                     rel: inner_rel,
@@ -512,6 +520,7 @@ pub(super) async fn walk_archive(
             if last && (explicit_download || mode == ServeMode::Static || !trailing_slash) {
                 return Ok(ArchiveWalk {
                     layers,
+                    archive_size,
                     archive_rel: inner_rel.clone(),
                     path: canonical,
                     rel: inner_rel,
@@ -533,6 +542,7 @@ pub(super) async fn walk_archive(
             current_root = extracted.root.clone();
             layers.push(extracted);
             archive_rel = inner_rel;
+            archive_size = size;
             inside = PathBuf::new();
             index += 1;
             continue;
@@ -544,6 +554,7 @@ pub(super) async fn walk_archive(
         }
         return Ok(ArchiveWalk {
             layers,
+            archive_size,
             archive_rel,
             path: canonical,
             rel: inner_rel,
@@ -571,7 +582,7 @@ async fn serve_archive_directory(
     if query.get("download").is_some_and(|value| value == "zip") {
         return directory_zip(state, &walk.path, &walk.rel, query, is_head).await;
     }
-    let view = archive_view_for(&walk.archive_rel, &walk.layers);
+    let view = archive_view_for(&walk.archive_rel, &walk.layers, walk.archive_size);
     list_dir_with(state, &walk.path, &walk.rel, is_head, Some(&view)).await
 }
 
@@ -590,7 +601,7 @@ fn directory_parent_href(rel: &str) -> Option<String> {
     })
 }
 
-fn empty_state_html(rel: &str, filtered: usize, safe: bool) -> String {
+fn empty_state_html(rel: &str, filtered: usize, safe: bool, inside_archive: bool) -> String {
     let filtered_out = filtered > 0;
     let kind = if filtered_out { "filtered" } else { "empty" };
     let root = rel.trim_matches('/').is_empty();
@@ -635,15 +646,20 @@ fn empty_state_html(rel: &str, filtered: usize, safe: bool) -> String {
     };
     let mut actions = String::new();
     if let Some(href) = parent_href.as_deref() {
+        let parent_scene = if inside_archive && href != "/" {
+            "extract"
+        } else {
+            "generic"
+        };
         actions.push_str(&format!(
-            "<a class=\"action primary\" href=\"{href}\" data-empty-action=\"parent\">\
+            "<a class=\"action primary\" href=\"{href}\" data-empty-action=\"parent\" data-loading-scene=\"{parent_scene}\">\
              {icon}<span>返回上一级</span></a>",
             href = escape_html(href),
             icon = icon("arrow-left")
         ));
         if href != "/" {
             actions.push_str(&format!(
-                "<a class=\"action\" href=\"/\" data-empty-action=\"home\">\
+                "<a class=\"action\" href=\"/\" data-empty-action=\"home\" data-loading-scene=\"generic\">\
                  {icon}<span>返回首页</span></a>",
                 icon = icon("home")
             ));
@@ -674,10 +690,11 @@ fn dir_content_html(
     rel: &str,
     filtered: usize,
     safe: bool,
+    inside_archive: bool,
 ) -> String {
     let empty = rows.is_empty();
     let sections = if empty {
-        empty_state_html(rel, filtered, safe)
+        empty_state_html(rel, filtered, safe, inside_archive)
     } else {
         format!("<div class=\"dir-list\">{DIR_HEAD_HTML}{rows}</div>")
     };
@@ -710,10 +727,17 @@ fn mtime_parts(metadata: &std::fs::Metadata) -> (u64, String) {
     (mtime_secs, format_mtime(mtime))
 }
 
-fn dir_row_html(rel: &str, name: &str, metadata: &std::fs::Metadata, can_zip: bool) -> String {
+fn dir_row_html(
+    rel: &str,
+    name: &str,
+    metadata: &std::fs::Metadata,
+    can_zip: bool,
+    inside_archive: bool,
+) -> String {
     let href_raw = join_href(rel, name, true);
     let href = escape_html(&href_raw);
     let (mtime_secs, time_label) = mtime_parts(metadata);
+    let loading_scene = if inside_archive { "extract" } else { "generic" };
     let zip_link = if can_zip {
         format!(
             "<a class=\"dl zip\" href=\"{href}?download=zip\" \
@@ -728,28 +752,39 @@ fn dir_row_html(rel: &str, name: &str, metadata: &std::fs::Metadata, can_zip: bo
     format!(
         "<div class=\"dir-row\" data-kind=\"dir\" data-name=\"{name}\" data-mtime=\"{mtime_secs}\">\
          <span class=\"file-icon folder\">{icon}</span>\
-         <a class=\"nm\" href=\"{href}\" title=\"{name}\">{name}</a>\
+         <a class=\"nm\" href=\"{href}\" title=\"{name}\" data-loading-scene=\"{loading_scene}\">{name}</a>\
          <span class=\"meta-size\">—</span>\
          <span class=\"meta-time\">{time_label}</span>\
          <span class=\"row-actions\">{zip_link}</span></div>",
         icon = icon("folder"),
+        loading_scene = loading_scene,
         name = escape_html(name),
         time_label = time_label,
         zip_link = zip_link
     )
 }
 
-fn file_row_html(state: &AppState, rel: &str, name: &str, metadata: &std::fs::Metadata) -> String {
+fn file_row_html(
+    state: &AppState,
+    rel: &str,
+    name: &str,
+    metadata: &std::fs::Metadata,
+    link_scene: Option<&str>,
+) -> String {
     let href_raw = join_href(rel, name, false);
     let href = escape_html(&href_raw);
     let (mtime_secs, time_label) = mtime_parts(metadata);
     let size_bytes = metadata.len();
     let size_label = format_size(size_bytes);
     let html = html_plugin::is_html_path(Path::new(name));
+    let loading_attr = link_scene
+        .map(|scene| format!(" data-loading-scene=\"{scene}\""))
+        .unwrap_or_default();
     let source_link = if html && !state.safe && state.plugins.action(ActionKind::HtmlSource) {
         format!(
             "<a class=\"dl\" href=\"{href}?raw=1\" title=\"查看 {name} 源码\" \
-             aria-label=\"查看 {name} 源码\">{code}<span class=\"dl-label\">源码</span></a>",
+             aria-label=\"查看 {name} 源码\" data-loading-scene=\"preview\">{code}\
+             <span class=\"dl-label\">源码</span></a>",
             name = escape_html(name),
             code = icon("code")
         )
@@ -779,7 +814,7 @@ fn file_row_html(state: &AppState, rel: &str, name: &str, metadata: &std::fs::Me
         "<div class=\"dir-row\" data-file=\"{file}\" data-kind=\"file\" \
          data-size=\"{size_bytes}\" data-mtime=\"{mtime_secs}\"{media_attrs}>\
          {file_icon}\
-         <a class=\"nm\" href=\"{href}\" title=\"{name}\">{name}</a>\
+         <a class=\"nm\" href=\"{href}\" title=\"{name}\"{loading_attr}>{name}</a>\
          <span class=\"meta-size\">{size}</span>\
          <span class=\"meta-time\">{time}</span>\
          <span class=\"row-actions\">{source_link}\
@@ -790,6 +825,7 @@ fn file_row_html(state: &AppState, rel: &str, name: &str, metadata: &std::fs::Me
          <div class=\"more-panel\" hidden><div class=\"page-actions\"></div></div></span>\
          </span></div>",
         file = escape_html(name),
+        loading_attr = loading_attr,
         size_bytes = size_bytes,
         mtime_secs = mtime_secs,
         media_attrs = media_attrs,
@@ -804,6 +840,7 @@ fn file_row_html(state: &AppState, rel: &str, name: &str, metadata: &std::fs::Me
 }
 
 mod archive_notices;
+mod rows;
 
 pub(super) async fn list_dir(state: &AppState, path: &Path, rel: &str, is_head: bool) -> Response {
     list_dir_with(state, path, rel, is_head, None).await
@@ -894,14 +931,17 @@ async fn list_dir_with(
         && entries.iter().any(|(is_dir, name, _)| {
             !*is_dir && archive::ArchiveKind::detect(Path::new(name)).is_some()
         });
-    let mut rows = String::new();
-    for (is_dir, name, metadata) in &entries {
-        if *is_dir {
-            rows.push_str(&dir_row_html(rel, name, metadata, can_zip));
-        } else {
-            rows.push_str(&file_row_html(state, rel, name, metadata));
-        }
-    }
+    let inside_archive = archive.is_some();
+    let rows = rows::dir_rows_html(
+        state,
+        path,
+        rel,
+        &entries,
+        can_zip,
+        archive_at_limit,
+        inside_archive,
+    )
+    .await;
     let dir_name = if rel.is_empty() {
         root_name(state)
     } else {
@@ -915,18 +955,29 @@ async fn list_dir_with(
     // left of the main island head like every other file action. Notices share
     // that row as a top-right marker without pushing the columns below.
     let island_head = archive.as_ref().and_then(|view| {
+        let meta = [
+            PageMeta::with_icon("database", format_size(view.size)),
+            PageMeta::with_icon("format_list_numbered", format!("{} 个条目", view.entries)),
+        ];
         island_head_html(
             &[
                 PageAction::link(view.download_href.clone(), "下载压缩包", "download")
                     .aria("下载压缩包"),
             ],
-            &[],
+            &meta,
             false,
             false,
             &notice,
         )
     });
-    let body = dir_content_html(island_head.as_deref(), &rows, rel, filtered, state.safe);
+    let body = dir_content_html(
+        island_head.as_deref(),
+        &rows,
+        rel,
+        filtered,
+        state.safe,
+        inside_archive,
+    );
     html_page(
         state,
         StatusCode::OK,

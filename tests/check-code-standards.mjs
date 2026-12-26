@@ -62,7 +62,8 @@ function toPosix(path) {
   return path.replaceAll('\\', '/');
 }
 
-// 只扫描 git 跟踪的文件：node_modules、target、未入库的临时产物不会影响结果。
+// 只扫描 git 跟踪且当前存在的工作区文件：node_modules、target、未入库的临时产物
+// 不会影响结果；已删除但尚未暂存的路径仍会出现在 ls-files 中。
 function listTrackedFiles() {
   let out;
   try {
@@ -78,6 +79,7 @@ function listTrackedFiles() {
     .split('\0')
     .filter(Boolean)
     .map(toPosix)
+    .filter((rel) => existsSync(join(ROOT, rel)))
     .sort();
 }
 

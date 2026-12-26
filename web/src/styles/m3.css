@@ -327,13 +327,6 @@ body[data-page="other"] .content-card { box-shadow: none; }
 .trust-panel { color: var(--md-sys-color-on-surface); }
 .trust-panel h1, .empty-state:not([data-empty-kind]) h1 { color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-headline-small); font-weight: 600; }
 .trust-panel p, .empty-state:not([data-empty-kind]) { color: var(--md-sys-color-on-surface-variant); }
-.trust-icon {
-  width: 64px; height: 64px; margin: 0 auto 18px;
-  border-radius: var(--md-sys-shape-corner-large);
-  background: var(--md-sys-color-accent-container);
-  color: var(--md-sys-color-on-accent-container);
-}
-.trust-icon .icon.material-symbols-rounded { width: 32px; height: 32px; font-size: 32px; }
 .trust-path {
   display: inline-block; padding: 6px 12px;
   border-radius: var(--md-sys-shape-corner-small);

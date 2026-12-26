@@ -90,7 +90,15 @@ pub(super) async fn search(
     let crumbs = page_crumbs(&state, "", PageKind::Search);
     let gap_crumb = gap_crumb_html(&crumbs);
     let content_search = state.plugins.service(ServiceKind::ContentSearch);
-    let body = render_search(&q, scope.as_deref(), &results, &crumbs, content_search);
+    let body = render_search(
+        &state,
+        &q,
+        scope.as_deref(),
+        &results,
+        &crumbs,
+        content_search,
+    )
+    .await;
     html_page(
         &state,
         StatusCode::OK,
@@ -138,6 +146,9 @@ pub(super) struct SearchGroup {
     path: String,
     kind: SearchKind,
     name_hit: bool,
+    /// A text candidate whose content could not be read or decoded. Its name
+    /// hit still needs a link to the containing directory.
+    fallback_dir: bool,
     in_scope: bool,
     hits: Vec<SearchHit>,
     truncated: bool,
@@ -230,7 +241,8 @@ fn search_page_form(q: &str, dir: Option<&str>, content_search: bool) -> String 
         "搜索文件名"
     };
     format!(
-        "<form class=\"search-page-form\" action=\"/search\" method=\"get\" role=\"search\">\
+        "<form class=\"search-page-form\" action=\"/search\" method=\"get\" role=\"search\" \
+         data-loading-scene=\"search\">\
          <input type=\"hidden\" name=\"__mirador\" value=\"search\">{}\
          <input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"{placeholder}\" \
          aria-label=\"{placeholder}\" autocomplete=\"off\">\
@@ -297,12 +309,30 @@ fn split_result_path(group: &SearchGroup) -> (String, String) {
     (dir, name)
 }
 
-fn search_group_html(group: &SearchGroup) -> String {
+async fn search_group_html(state: &AppState, group: &SearchGroup) -> String {
     let (dir, name) = split_result_path(group);
     let display = format!("{dir}{name}");
-    let href = match group.kind {
-        SearchKind::Folder => format!("/{}/", encode_path(&group.path)),
-        _ => format!("/{}", encode_path(&group.path)),
+    let href = if group.fallback_dir {
+        let dir = group.path.rsplit_once('/').map_or("", |(dir, _)| dir);
+        if dir.is_empty() {
+            "/".to_string()
+        } else {
+            format!("/{}/", encode_path(dir))
+        }
+    } else {
+        match group.kind {
+            SearchKind::Folder => format!("/{}/", encode_path(&group.path)),
+            _ => format!("/{}", encode_path(&group.path)),
+        }
+    };
+    let return_attrs = if group.fallback_dir {
+        format!(
+            " data-return-dir=\"{}\" data-return-file=\"{}\"",
+            escape_html(&href),
+            escape_html(&name)
+        )
+    } else {
+        String::new()
     };
     let match_kind = match group.kind {
         SearchKind::Folder => "folder",
@@ -320,13 +350,25 @@ fn search_group_html(group: &SearchGroup) -> String {
     } else {
         ""
     };
+    let link_scene = if group.fallback_dir || group.kind == SearchKind::Folder {
+        Some("generic")
+    } else if matches!(group.kind, SearchKind::Doc | SearchKind::Text) {
+        Some("preview")
+    } else {
+        super::routing::file_link_scene(state, &state.root.join(&group.path), true).await
+    };
+    let scene_attr = link_scene
+        .map(|scene| format!(" data-loading-scene=\"{scene}\""))
+        .unwrap_or_default();
     let mut html = format!(
         "<section class=\"result-group\" data-kind=\"{}\" data-match=\"{match_kind}\" data-hits=\"{count}\"{truncated_attr}>\
-         <a class=\"result-head\" href=\"{}\" aria-label=\"打开 {}\">\
+         <a class=\"result-head\" href=\"{}\"{}{} aria-label=\"打开 {}\">\
          <span class=\"path\">{}<span class=\"result-path\"><span class=\"result-dir\">{}</span><span class=\"result-name\">{}</span></span></span>\
          <span class=\"badge badge-{}\">{}</span><span class=\"badge\">{}</span></a>",
         group.kind.badge(),
         escape_html(&href),
+        return_attrs,
+        scene_attr.as_str(),
         escape_html(&display),
         group.kind.icon(),
         escape_html(&dir),
@@ -345,20 +387,22 @@ fn search_group_html(group: &SearchGroup) -> String {
         };
         let href = escape_html(&href);
         html.push_str(&format!(
-            "<a class=\"hit\" href=\"{href}\" aria-label=\"打开 {} 第 {} 行\">\
+            "<a class=\"hit\" href=\"{href}\"{scene_attr} aria-label=\"打开 {} 第 {} 行\">\
              <div class=\"hit-top\"><span>第 {} 行</span></div>\
              <p class=\"hit-snippet\">{}</p></a>",
             escape_html(&group.path),
             hit.line,
             hit.line,
-            escape_html(&hit.text)
+            escape_html(&hit.text),
+            scene_attr = scene_attr
         ));
     }
     html.push_str("</section>");
     html
 }
 
-fn render_search(
+async fn render_search(
+    state: &AppState,
     q: &str,
     dir: Option<&str>,
     results: &SearchResults,
@@ -418,7 +462,7 @@ fn render_search(
         }
     } else {
         for group in &results.groups {
-            body.push_str(&search_group_html(group));
+            body.push_str(&search_group_html(state, group).await);
         }
     }
     if results.more {
@@ -549,6 +593,7 @@ fn search_folder_group(
         path: rel,
         kind: SearchKind::Folder,
         name_hit: true,
+        fallback_dir: false,
         in_scope,
         hits: Vec::new(),
         truncated: false,
@@ -598,6 +643,7 @@ fn search_file_group(
         .contains(needle);
     let mut hits = Vec::new();
     let mut file_truncated = false;
+    let mut fallback_dir = false;
     if text_candidate
         && (max_preview == 0
             || entry
@@ -605,10 +651,21 @@ fn search_file_group(
                 .map(|meta| meta.len() <= max_preview)
                 .unwrap_or(false))
     {
-        let Ok(bytes) = std::fs::read(entry.path()) else {
-            return None;
+        let decoded = std::fs::read(entry.path())
+            .ok()
+            .and_then(|bytes| encoding::decode(&bytes, true));
+        let Some(decoded) = decoded else {
+            fallback_dir = name_hit;
+            return name_hit.then_some(SearchGroup {
+                path: rel,
+                kind,
+                name_hit,
+                fallback_dir,
+                in_scope,
+                hits,
+                truncated: file_truncated,
+            });
         };
-        let decoded = encoding::decode(&bytes, true)?;
         for (index, line) in decoded.text.lines().enumerate() {
             if !line.to_lowercase().contains(needle) {
                 continue;
@@ -641,6 +698,7 @@ fn search_file_group(
             path: rel,
             kind,
             name_hit,
+            fallback_dir,
             in_scope,
             hits,
             truncated: file_truncated,

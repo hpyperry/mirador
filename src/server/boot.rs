@@ -72,19 +72,14 @@ fn runtime_record(
     };
     instance::RuntimeRecord {
         code: instance_ctx.code.clone(),
-        kind: instance_ctx.kind(),
-        profile: instance_ctx.profile_name(),
+        profile: Some(instance_ctx.unit_name()),
         pid: std::process::id(),
         started_unix: instance::now_unix(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         root: instance_ctx.root.to_string_lossy().to_string(),
-        config_id: instance_ctx.config_id(),
-        config_dir: instance_ctx
-            .config_dir()
-            .map(|path| path.to_string_lossy().to_string()),
-        settings_path: instance_ctx
-            .settings_path()
-            .map(|path| path.to_string_lossy().to_string()),
+        config_id: Some(instance_ctx.config_id()),
+        config_dir: Some(instance_ctx.config_dir().to_string_lossy().to_string()),
+        settings_path: Some(instance_ctx.settings_path().to_string_lossy().to_string()),
         lock_path: instance_ctx.lock_path.to_string_lossy().to_string(),
         main_origin,
         main_port: port,
@@ -95,7 +90,6 @@ fn runtime_record(
         trusted: Some(trusted_snapshot),
         security_level: Some(security_snapshot),
         default_root,
-        cli_overrides: instance_ctx.cli_overrides(),
     }
 }
 
@@ -369,15 +363,8 @@ pub(super) fn print_banner(
     );
     println!("  root:        {}", root.display());
     println!("  listen:      {scheme}://{}", format_addr(&cli.host, port));
-    println!(
-        "  instance:    {} ({})",
-        instance_ctx.code,
-        instance_ctx.kind().label()
-    );
-    match instance_ctx.config_dir() {
-        Some(config_dir) => println!("  config:      {}", config_dir.display()),
-        None => println!("  config:      (临时实例，仅内存配置)"),
-    }
+    println!("  unit:        {}", instance_ctx.unit_name());
+    println!("  config:      {}", instance_ctx.config_dir().display());
     if !cli.safe && !trust.trusted {
         match html_port {
             Some(html_port) => {

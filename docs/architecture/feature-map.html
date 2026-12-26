@@ -126,7 +126,7 @@
           <li><b>安全边界</b><span>Trust 拦截、CSP、路径越界/软链接防护、--safe、SVG 沙箱</span></li>
           <li><b>HTML 第二 origin</b><span>未信任 HTML 在独立端口隔离运行的宿主</span></li>
           <li><b>独立设置页</b><span>单独端口、10 分钟设置链接、会话隔离、防嵌入</span></li>
-          <li><b>配置与重启</b><span>实例配置目录、全局 plugins/trust、运行码与 instances、TLS 上传、保存并重启</span></li>
+          <li><b>配置与重启</b><span>运行单元配置目录、全局 plugins/trust、instances、TLS 上传、保存并重启</span></li>
           <li><b>插件开关与诊断</b><span>设置里显示插件状态、依赖、保存开关</span></li>
         </ul>
       </div>
@@ -177,7 +177,7 @@
 
       <div class="plugin-card">
         <div><div class="plugin-name">格式化</div><div class="plugin-id">format-prettier / format-prettier-java / PATH 工具（Biome · clang-format · Tombi · Ruff 等优先）</div></div>
-        <div><div class="plugin-desc">源码页临时格式化：第一层内置 Prettier core 与 Java Worker；第二层本机 PATH 探测优先选择更快的实现（Biome、clang-format、Tombi、Ruff 等），命中即优先于内置 Prettier，否则回落；设置页分组折叠，系统工具插件卡片内可展开配置服务器绝对路径并优先于 PATH；外部失败按候选降级到内置 Prettier，全部失败才保留原文；不随包附带插件目录。</div><div class="dep">不写回文件；失败保留原文；格式化入口按两层支持矩阵显示</div></div>
+        <div><div class="plugin-desc">源码页临时格式化：第一层内置 Prettier core 与 Java Worker；第二层本机 PATH 探测优先选择更快的实现（Biome、clang-format、Tombi、Ruff 等），命中即优先于内置 Prettier，否则回落；运行单元设置页分组折叠显示状态，系统工具路径与上传在全局设置页配置（优先于 PATH）；外部失败按优先级降级到下一候选，全部失败才保留原文；不随包附带插件目录。</div><div class="dep">不写回文件；失败保留原文；格式化入口按两层支持矩阵显示</div></div>
       </div>
 
       <div class="note"><b>说明：</b>目录排序、文件图标、文件夹打包已经归回基础功能，不再是插件；基础功能在设置页里显示“始终启用”且没有开关。</div>

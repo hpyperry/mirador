@@ -8,9 +8,7 @@ mod security_paths;
 mod settings;
 
 use super::search::search_files;
-use super::settings_ui::{
-    build_override_displays, remove_managed_tls_files, settings_from_form, split_size_display,
-};
+use super::settings_ui::{remove_managed_tls_files, settings_from_form, split_size_display};
 use super::source::source_language_label;
 use super::*;
 use crate::limits::SearchLimits;

@@ -8,4 +8,4 @@ RUN cargo build --release --locked
 FROM debian:bookworm-slim
 COPY --from=builder /app/target/release/mirador /usr/local/bin/mirador
 EXPOSE 8000
-CMD ["mirador", "--root", "/docs", "--host", "0.0.0.0"]
+CMD ["mirador", "run", "docs", "--root", "/docs", "--host", "0.0.0.0"]

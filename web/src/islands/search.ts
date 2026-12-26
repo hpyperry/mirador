@@ -1,5 +1,29 @@
 import { pushLayer } from '../ui/layers';
 import { abortAfter, isNarrow } from '../utils';
+import { saveReturnTarget } from '../return-position';
+
+/** Search results that point at a directory use the existing directory-row
+ * return target to scroll to and briefly highlight the matched file. */
+function mountResultReturnTargets(): void {
+  document.addEventListener('click', (event) => {
+    const link = (event.target as Element | null)?.closest<HTMLAnchorElement>(
+      'a.result-head[data-return-dir]',
+    );
+    if (!link) return;
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) return;
+    const dir = link.dataset.returnDir;
+    const file = link.dataset.returnFile;
+    if (!dir || !file) return;
+    saveReturnTarget({ dir, file });
+  });
+}
 
 function markNode(node: Node, needle: string): void {
   if (!needle) return;
@@ -154,6 +178,7 @@ export function mountSearch(): void {
 }
 
 function mountSearchResults(): void {
+  mountResultReturnTargets();
   window.addEventListener('pageshow', () => {
     document.querySelectorAll<HTMLAnchorElement>('a.search-more.is-loading').forEach((more) => {
       more.classList.remove('is-loading');

@@ -28,9 +28,14 @@ export async function runRunCliScenario(check, binary) {
   try {
     check.eq('run creates and starts a named run unit', await waitHttp(`http://127.0.0.1:${port}/`, 10000), true);
     check.includes('new run unit stores its options', await readFile(baseSettings, 'utf8'), 'max_preview = "7K"');
+    check.includes(
+      'run --trust persists the unit root trust',
+      await readFile(join(configDir, 'trust.toml'), 'utf8'),
+      'trusted = true',
+    );
     const same = spawnSync(binary, ['run', 'base', '--max-preview', '8K'], { env, encoding: 'utf8', timeout: 8000 });
     check.eq('running the same unit again exits cleanly', same.status, 0);
-    check.includes('running unit reports its code and address', same.stdout, `运行单元 base 已在运行：运行码 `);
+    check.includes('running unit reports its address', same.stdout, `运行单元 base 已在运行：主地址 `);
     check.includes('running unit keeps its persisted value', await readFile(baseSettings, 'utf8'), 'max_preview = "7K"');
     const duplicate = spawnSync(binary, ['run', 'base', '--from', 'base'], { env, encoding: 'utf8', timeout: 8000 });
     check.eq('--from to an existing unit fails', duplicate.status !== 0, true);

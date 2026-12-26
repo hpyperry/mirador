@@ -1,17 +1,13 @@
-//! Instance types, shared profile configuration and runtime registry.
+//! Run-unit configuration locations and the live runtime registry.
 //!
-//! An instance is one serving process identified by its runtime code. Without
-//! `--profile` it is ephemeral: settings stay in memory and no instance config
-//! directory is created. With `--profile` it loads a shared profile directory
-//! (`instances/<name>/` or an explicit directory); several instances may use
-//! the same profile concurrently. Every running process registers a short
-//! runtime code in `run/<code>.toml` and holds its own liveness lock under
-//! `run/locks/`; stale records are removed once that lock is no longer held.
+//! Each run unit owns `instances/<name>/settings.toml` and TLS/link files.
+//! Every running process registers a short process code in `run/<code>.toml`
+//! and holds its own liveness lock under `run/locks/`; stale records are
+//! removed once that lock is no longer held.
 
 use std::fs::{File, OpenOptions};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use rand::RngExt;
@@ -24,31 +20,14 @@ const LOCK_DIR: &str = "locks";
 const INSTANCES_DIR: &str = "instances";
 const CODE_ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum InstanceKind {
-    #[default]
-    Ephemeral,
-    Profile,
-}
-
-impl InstanceKind {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Ephemeral => "临时",
-            Self::Profile => "持久",
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct InstanceLocation {
-    /// Persistent config identity: profile name or `path-<hash>`.
+    /// Run-unit configuration identity.
     pub config_id: String,
-    /// Directory holding this profile's `settings.toml`, `tls/` and link file.
+    /// Directory holding this run unit's `settings.toml`, `tls/` and link file.
     pub config_dir: PathBuf,
-    /// Raw `--profile` value when supplied, or the chosen profile name.
-    pub profile: Option<String>,
+    /// Run-unit display name.
+    pub name: String,
 }
 
 impl InstanceLocation {
@@ -65,24 +44,19 @@ impl InstanceLocation {
     }
 
     pub fn display_name(&self) -> String {
-        match &self.profile {
-            Some(raw) if is_simple_profile_name(raw) => raw.clone(),
-            _ => self.config_id.clone(),
-        }
+        self.name.clone()
     }
 }
 
-/// Resolved instance context shared with the server for footer, settings page,
-/// links and runtime registration. The profile location can be attached when
-/// an ephemeral instance is saved into a new persistent profile.
+/// Resolved run-unit context shared with the server for footer, settings page,
+/// links and runtime registration.
 #[derive(Debug)]
 pub struct RuntimeContext {
     pub base_dir: PathBuf,
     pub root: PathBuf,
     pub code: String,
     pub lock_path: PathBuf,
-    location: Mutex<Option<InstanceLocation>>,
-    cli_overrides: Mutex<Vec<String>>,
+    location: Mutex<InstanceLocation>,
 }
 
 impl RuntimeContext {
@@ -91,7 +65,7 @@ impl RuntimeContext {
         root: PathBuf,
         code: String,
         lock_path: PathBuf,
-        location: Option<InstanceLocation>,
+        location: InstanceLocation,
     ) -> Self {
         Self {
             base_dir,
@@ -99,117 +73,46 @@ impl RuntimeContext {
             code,
             lock_path,
             location: Mutex::new(location),
-            cli_overrides: Mutex::new(Vec::new()),
         }
     }
 
-    pub fn set_cli_overrides(&self, fields: Vec<String>) {
-        *self.cli_overrides.lock().unwrap() = fields;
-    }
-
-    pub fn cli_overrides(&self) -> Vec<String> {
-        self.cli_overrides.lock().unwrap().clone()
-    }
-
-    pub fn clear_cli_overrides(&self) {
-        self.cli_overrides.lock().unwrap().clear();
-    }
-
-    pub fn kind(&self) -> InstanceKind {
-        if self.profile_location().is_some() {
-            InstanceKind::Profile
-        } else {
-            InstanceKind::Ephemeral
-        }
-    }
-
-    /// User-facing identity: the run-unit name, or the legacy runtime code for
-    /// an ephemeral instance during the transition.
+    /// User-facing identity: the run-unit name.
     pub fn unit_name(&self) -> String {
-        self.profile_location()
-            .map(|location| location.display_name())
-            .unwrap_or_else(|| self.code.clone())
+        self.location().display_name()
     }
 
-    pub fn profile_location(&self) -> Option<InstanceLocation> {
+    pub fn location(&self) -> InstanceLocation {
         self.location.lock().unwrap().clone()
     }
 
-    pub fn set_profile_location(&self, location: InstanceLocation) {
-        *self.location.lock().unwrap() = Some(location);
+    pub fn config_id(&self) -> String {
+        self.location().config_id
     }
 
-    /// Raw `--profile` value or chosen profile name, used when restarting.
-    pub fn profile_name(&self) -> Option<String> {
-        self.profile_location()
-            .and_then(|location| location.profile)
+    pub fn config_dir(&self) -> PathBuf {
+        self.location().config_dir
     }
 
-    pub fn config_id(&self) -> Option<String> {
-        self.profile_location().map(|location| location.config_id)
+    pub fn settings_path(&self) -> PathBuf {
+        self.location().settings_path()
     }
 
-    pub fn config_dir(&self) -> Option<PathBuf> {
-        self.profile_location().map(|location| location.config_dir)
-    }
-
-    pub fn settings_path(&self) -> Option<PathBuf> {
-        self.profile_location()
-            .map(|location| location.settings_path())
-    }
-
-    pub fn tls_dir(&self) -> Option<PathBuf> {
-        self.profile_location().map(|location| location.tls_dir())
+    pub fn tls_dir(&self) -> PathBuf {
+        self.location().tls_dir()
     }
 
     pub fn link_path(&self) -> PathBuf {
-        match self.profile_location() {
-            Some(location) => location.link_path(),
-            None => ephemeral_link_path(&self.base_dir, &self.code),
-        }
-    }
-
-    pub fn public_label(&self) -> String {
-        match self.profile_location() {
-            None => "临时实例".to_string(),
-            Some(location) => match &location.profile {
-                Some(raw) if is_simple_profile_name(raw) => format!("配置 {raw}"),
-                _ => "持久实例".to_string(),
-            },
-        }
+        self.location().link_path()
     }
 }
 
-fn is_simple_profile_name(raw: &str) -> bool {
-    let trimmed = raw.trim();
-    !trimmed.is_empty()
-        && trimmed == raw
-        && !trimmed.contains('/')
-        && !trimmed.contains('\\')
-        && !trimmed.contains(':')
-}
-
-/// Location for `--profile <name>` or `--profile <directory>`.
-pub fn location_for_profile(base: &Path, raw: &str) -> Result<InstanceLocation> {
+/// Location for a run unit named `raw` under `instances/<name>/`.
+pub fn location_for_run_unit(base: &Path, raw: &str) -> Result<InstanceLocation> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        bail!("--profile 不能为空");
+        bail!("运行单元名不能为空");
     }
-    let path = Path::new(trimmed);
-    let looks_like_path = path.is_absolute()
-        || trimmed.contains('/')
-        || trimmed.contains('\\')
-        || trimmed.contains(':');
-    if looks_like_path {
-        let config_dir = normalize_profile_dir(trimmed)?;
-        let hash = short_hash(&config_dir.to_string_lossy());
-        return Ok(InstanceLocation {
-            config_id: format!("path-{hash}"),
-            config_dir,
-            profile: Some(trimmed.to_string()),
-        });
-    }
-    validate_profile_name(trimmed)?;
+    validate_run_unit_name(trimmed)?;
     let mut config_dir = base.join(INSTANCES_DIR).join(trimmed);
     if let Ok(canonical) = std::fs::canonicalize(&config_dir)
         && canonical.is_dir()
@@ -219,33 +122,11 @@ pub fn location_for_profile(base: &Path, raw: &str) -> Result<InstanceLocation> 
     Ok(InstanceLocation {
         config_id: trimmed.to_string(),
         config_dir,
-        profile: Some(trimmed.to_string()),
+        name: trimmed.to_string(),
     })
 }
 
-/// Location for a new persistent profile created from the settings page.
-pub fn location_for_new_profile(base: &Path, raw: &str) -> Result<InstanceLocation> {
-    let trimmed = raw.trim();
-    validate_new_profile_name(trimmed)?;
-    let config_dir = base.join(INSTANCES_DIR).join(trimmed);
-    Ok(InstanceLocation {
-        config_id: trimmed.to_string(),
-        config_dir,
-        profile: Some(trimmed.to_string()),
-    })
-}
-
-pub fn validate_new_profile_name(name: &str) -> Result<()> {
-    if name.is_empty() {
-        bail!("profile 名称不能为空");
-    }
-    if name.contains('/') || name.contains('\\') || name.contains(':') {
-        bail!("profile 名称只能填写名称，不能包含路径分隔符");
-    }
-    validate_profile_name(name)
-}
-
-pub fn validate_profile_name(name: &str) -> Result<()> {
+pub fn validate_run_unit_name(name: &str) -> Result<()> {
     if name.len() > 64
         || name == "."
         || name == ".."
@@ -254,9 +135,7 @@ pub fn validate_profile_name(name: &str) -> Result<()> {
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
     {
-        bail!(
-            "profile 名称只能包含字母、数字、'-'、'_'、'.'，长度不超过 64 且不能以 '.' 结尾；指定目录请使用带分隔符的路径"
-        );
+        bail!("运行单元名只能包含字母、数字、'-'、'_'、'.'，长度不超过 64 且不能以 '.' 结尾");
     }
     let upper = name.to_ascii_uppercase();
     let reserved = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
@@ -265,62 +144,9 @@ pub fn validate_profile_name(name: &str) -> Result<()> {
             && upper.as_bytes()[3].is_ascii_digit()
             && upper.as_bytes()[3] != b'0');
     if reserved {
-        bail!("profile 名称不能使用系统保留名：{name}");
+        bail!("运行单元名不能使用系统保留名：{name}");
     }
     Ok(())
-}
-
-fn normalize_profile_dir(raw: &str) -> Result<PathBuf> {
-    let path = Path::new(raw);
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .context("无法获取当前目录")?
-            .join(path)
-    };
-    let cleaned = lexical_clean(&absolute);
-    if cleaned.exists() {
-        let canonical = std::fs::canonicalize(&cleaned)
-            .with_context(|| format!("无法解析 profile 目录: {}", cleaned.display()))?;
-        if !canonical.is_dir() {
-            bail!("profile 路径不是目录: {}", canonical.display());
-        }
-        return Ok(canonical);
-    }
-    let mut suffix = Vec::new();
-    let mut ancestor = cleaned.as_path();
-    while !ancestor.exists() {
-        let Some(name) = ancestor.file_name() else {
-            return Ok(cleaned);
-        };
-        suffix.push(name.to_os_string());
-        let Some(parent) = ancestor.parent() else {
-            return Ok(cleaned);
-        };
-        ancestor = parent;
-    }
-    let mut base = std::fs::canonicalize(ancestor).unwrap_or_else(|_| ancestor.to_path_buf());
-    for part in suffix.into_iter().rev() {
-        base.push(part);
-    }
-    Ok(base)
-}
-
-fn lexical_clean(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push(component.as_os_str());
-                }
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
 }
 
 pub fn short_hash(text: &str) -> String {
@@ -337,10 +163,6 @@ fn locks_dir(base: &Path) -> PathBuf {
 
 pub fn lock_path_for_code(base: &Path, code: &str) -> PathBuf {
     locks_dir(base).join(format!("{code}.lock"))
-}
-
-pub fn ephemeral_link_path(base: &Path, code: &str) -> PathBuf {
-    run_dir(base).join(format!("{code}.link.toml"))
 }
 
 pub fn settings_stop_path(base: &Path, code: &str) -> PathBuf {
@@ -431,39 +253,6 @@ pub fn update_runtime_settings_origin(
     Ok(())
 }
 
-pub fn clear_runtime_cli_overrides(base: &Path, code: &str) -> Result<()> {
-    let dir = run_dir(base);
-    let path = dir.join(format!("{code}.toml"));
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Ok(());
-    };
-    let Ok(mut record) = toml::from_str::<RuntimeRecord>(&text) else {
-        return Ok(());
-    };
-    record.cli_overrides.clear();
-    let text = toml::to_string_pretty(&record).context("无法序列化实例运行信息")?;
-    fsutil::write_atomic(
-        &path,
-        text.as_bytes(),
-        WriteMode::Private,
-        AtomicFallback::Memory,
-    )?;
-    Ok(())
-}
-
-pub fn link_path_for_record(base: &Path, record: &RuntimeRecord) -> Result<PathBuf> {
-    match record.kind {
-        InstanceKind::Ephemeral => Ok(ephemeral_link_path(base, &record.code)),
-        InstanceKind::Profile => {
-            let config_dir = record
-                .config_dir
-                .as_deref()
-                .ok_or_else(|| anyhow::anyhow!("实例 {} 缺少配置目录", record.code))?;
-            Ok(Path::new(config_dir).join("settings-link.toml"))
-        }
-    }
-}
-
 /// Exclusive OS file lock held for the lifetime of the serving process.
 pub struct InstanceLock {
     path: PathBuf,
@@ -481,7 +270,7 @@ impl InstanceLock {
         match fsutil::acquire_lock(&file, LockMode::Immediate) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                bail!("运行码 {code} 的实例锁已被占用，请重试");
+                bail!("运行进程 {code} 的锁已被占用，请重试");
             }
             Err(error) => {
                 bail!("无法锁定实例 {}: {error}", lock_path.display());
@@ -505,6 +294,32 @@ impl Drop for InstanceLock {
     }
 }
 
+/// Exclusive lock for one run unit. The file is intentionally left in place:
+/// removing a lock file after unlocking lets a new process lock a fresh inode
+/// while another process still holds the old one.
+pub struct RunUnitLock {
+    _file: File,
+}
+
+impl RunUnitLock {
+    pub fn acquire(location: &InstanceLocation) -> Result<Self> {
+        std::fs::create_dir_all(&location.config_dir)
+            .with_context(|| format!("无法创建运行单元目录: {}", location.config_dir.display()))?;
+        let lock_path = location.config_dir.join("run.lock");
+        let file = fsutil::open_lock(&lock_path)
+            .with_context(|| format!("无法打开运行单元锁: {}", lock_path.display()))?;
+        match fsutil::acquire_lock(&file, LockMode::Immediate) {
+            Ok(()) => Ok(Self { _file: file }),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                bail!("运行单元 {} 已在运行", location.display_name())
+            }
+            Err(error) => {
+                bail!("无法锁定运行单元 {}: {error}", lock_path.display());
+            }
+        }
+    }
+}
+
 fn lock_held(lock_path: &Path) -> bool {
     let Ok(file) = OpenOptions::new().read(true).write(true).open(lock_path) else {
         return false;
@@ -521,8 +336,6 @@ fn lock_held(lock_path: &Path) -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeRecord {
     pub code: String,
-    #[serde(default)]
-    pub kind: InstanceKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
     pub pid: u32,
@@ -553,13 +366,10 @@ pub struct RuntimeRecord {
     pub trusted: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub security_level: Option<u8>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub cli_overrides: Vec<String>,
 }
 
 pub struct RuntimeFileGuard {
     path: PathBuf,
-    extra_paths: Vec<PathBuf>,
 }
 
 impl RuntimeFileGuard {
@@ -571,9 +381,6 @@ impl RuntimeFileGuard {
 impl Drop for RuntimeFileGuard {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
-        for path in &self.extra_paths {
-            let _ = std::fs::remove_file(path);
-        }
     }
 }
 
@@ -609,97 +416,11 @@ pub fn write_runtime(base: &Path, record: &RuntimeRecord) -> Result<RuntimeFileG
         WriteMode::Private,
         AtomicFallback::Memory,
     )?;
-    let mut extra_paths = Vec::new();
-    if record.kind == InstanceKind::Ephemeral {
-        let link = ephemeral_link_path(base, &record.code);
-        extra_paths.push(link.with_extension("lock"));
-        extra_paths.push(link);
-    }
-    Ok(RuntimeFileGuard { path, extra_paths })
-}
-
-/// Rewrite the identity fields of an existing runtime record after an
-/// ephemeral instance saves its settings into a new persistent profile.
-pub fn update_runtime_profile(
-    base: &Path,
-    code: &str,
-    location: Option<&InstanceLocation>,
-) -> Result<()> {
-    let dir = run_dir(base);
-    let path = dir.join(format!("{code}.toml"));
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("无法读取运行记录 {}", path.display()))?;
-    let mut record: RuntimeRecord = toml::from_str(&text).context("无法解析实例运行信息")?;
-    match location {
-        Some(location) => {
-            record.kind = InstanceKind::Profile;
-            record.profile = location.profile.clone();
-            record.config_id = Some(location.config_id.clone());
-            record.config_dir = Some(location.config_dir.to_string_lossy().to_string());
-            record.settings_path = Some(location.settings_path().to_string_lossy().to_string());
-        }
-        None => {
-            record.kind = InstanceKind::Ephemeral;
-            record.profile = None;
-            record.config_id = None;
-            record.config_dir = None;
-            record.settings_path = None;
-        }
-    }
-    let text = toml::to_string_pretty(&record).context("无法序列化实例运行信息")?;
-    fsutil::write_atomic(
-        &path,
-        text.as_bytes(),
-        WriteMode::Private,
-        AtomicFallback::Memory,
-    )?;
-    Ok(())
-}
-
-fn remove_ephemeral_aux(base: &Path, code: &str) {
-    let link = ephemeral_link_path(base, code);
-    let _ = std::fs::remove_file(link.with_extension("lock"));
-    let _ = std::fs::remove_file(link);
-}
-
-/// Remove abandoned profile staging directories older than an hour. Fresh
-/// directories may belong to another instance's in-flight first save.
-pub fn cleanup_stale_staging(base: &Path) {
-    let dir = base.join(INSTANCES_DIR);
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return;
-    };
-    let cutoff = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
-        .saturating_sub(3600);
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-            continue;
-        };
-        if !name.starts_with(".staging-") || !path.is_dir() {
-            continue;
-        }
-        let Ok(metadata) = entry.metadata() else {
-            continue;
-        };
-        let modified = metadata
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map(|duration| duration.as_secs())
-            .unwrap_or(u64::MAX);
-        if modified < cutoff {
-            let _ = std::fs::remove_dir_all(&path);
-        }
-    }
+    Ok(RuntimeFileGuard { path })
 }
 
 /// Remove runtime files whose instance lock is no longer held, plus stale temp files.
 pub fn cleanup_stale_runtime(base: &Path) {
-    cleanup_stale_staging(base);
     let dir = run_dir(base);
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return;
@@ -727,9 +448,6 @@ pub fn cleanup_stale_runtime(base: &Path) {
                 } else {
                     let _ = std::fs::remove_file(&path);
                     let _ = std::fs::remove_file(&record.lock_path);
-                    if record.kind == InstanceKind::Ephemeral {
-                        remove_ephemeral_aux(base, &record.code);
-                    }
                 }
             }
             Err(_) => {
@@ -737,7 +455,6 @@ pub fn cleanup_stale_runtime(base: &Path) {
             }
         }
     }
-    // Remove orphan files left by ephemeral instances that are no longer registered.
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for entry in entries.flatten() {
             let path = entry.path();
@@ -775,9 +492,6 @@ pub fn read_runtime_record(base: &Path, code: &str) -> Option<RuntimeRecord> {
     if !lock_held(Path::new(&record.lock_path)) {
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&record.lock_path);
-        if record.kind == InstanceKind::Ephemeral {
-            remove_ephemeral_aux(base, &record.code);
-        }
         return None;
     }
     Some(record)
@@ -786,7 +500,7 @@ pub fn read_runtime_record(base: &Path, code: &str) -> Option<RuntimeRecord> {
 /// Find the live runtime record whose config directory belongs to the run
 /// unit named `name` (stored under `<config>/instances/<name>`).
 pub fn find_live_run_unit(base: &Path, name: &str) -> Option<RuntimeRecord> {
-    let location = location_for_profile(base, name).ok()?;
+    let location = location_for_run_unit(base, name).ok()?;
     let wanted = std::fs::canonicalize(&location.config_dir).unwrap_or(location.config_dir);
     list_live_instances(base).into_iter().find(|record| {
         record
@@ -826,9 +540,6 @@ pub fn list_live_instances(base: &Path) -> Vec<RuntimeRecord> {
         } else {
             let _ = std::fs::remove_file(&path);
             let _ = std::fs::remove_file(&record.lock_path);
-            if record.kind == InstanceKind::Ephemeral {
-                remove_ephemeral_aux(base, &record.code);
-            }
         }
     }
     records.sort_by(|left, right| {
@@ -837,71 +548,6 @@ pub fn list_live_instances(base: &Path) -> Vec<RuntimeRecord> {
             .then_with(|| left.code.cmp(&right.code))
     });
     records
-}
-
-/// Create a private staging directory for a profile that is being created from
-/// an ephemeral instance's first save.
-pub fn create_profile_staging(base: &Path, name: &str) -> Result<PathBuf> {
-    let dir = base.join(INSTANCES_DIR);
-    std::fs::create_dir_all(&dir)
-        .with_context(|| format!("无法创建实例配置目录: {}", dir.display()))?;
-    let mut rng = rand::rng();
-    for _ in 0..32 {
-        let suffix: String = (0..8)
-            .map(|_| CODE_ALPHABET[rng.random_range(0..CODE_ALPHABET.len())] as char)
-            .collect();
-        let staging = dir.join(format!(".staging-{name}-{suffix}"));
-        match std::fs::create_dir(&staging) {
-            Ok(()) => {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ =
-                        std::fs::set_permissions(&staging, std::fs::Permissions::from_mode(0o700));
-                }
-                return Ok(staging);
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => {
-                return Err(error)
-                    .with_context(|| format!("无法创建 profile 暂存目录: {}", staging.display()));
-            }
-        }
-    }
-    bail!("无法生成唯一的 profile 暂存目录")
-}
-
-struct ProfileCreateLock {
-    _file: File,
-}
-
-fn acquire_profile_create_lock(base: &Path) -> Result<ProfileCreateLock> {
-    let dir = locks_dir(base);
-    std::fs::create_dir_all(&dir)
-        .with_context(|| format!("无法创建运行锁目录: {}", dir.display()))?;
-    let lock_path = dir.join("profile-create.lock");
-    let file = fsutil::open_lock(&lock_path)
-        .with_context(|| format!("无法打开 profile 创建锁: {}", lock_path.display()))?;
-    match fsutil::acquire_lock(&file, LockMode::Retry) {
-        Ok(()) => Ok(ProfileCreateLock { _file: file }),
-        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-            bail!("等待 profile 创建锁超时")
-        }
-        Err(error) => bail!("无法锁定 profile 创建操作: {error}"),
-    }
-}
-
-/// Atomically publish a staged profile directory after checking the name is
-/// still free. Serialized across processes with a small lock file so two
-/// ephemeral instances cannot claim the same name at once.
-pub fn commit_new_profile(base: &Path, location: &InstanceLocation, staging: &Path) -> Result<()> {
-    let _lock = acquire_profile_create_lock(base)?;
-    if location.config_dir.exists() {
-        bail!("profile 已存在：{}，请换一个名称", location.display_name());
-    }
-    std::fs::rename(staging, &location.config_dir)
-        .with_context(|| format!("无法创建 profile 目录 {}", location.config_dir.display()))?;
-    Ok(())
 }
 
 #[cfg(test)]

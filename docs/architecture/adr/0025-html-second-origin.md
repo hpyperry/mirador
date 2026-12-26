@@ -96,9 +96,9 @@
 ## 验证
 
 - Rust 单测：302 Location、Host 端口剥离、静态 MIME、目录 404、内部路由不可用、
-  SVG CSP、压缩包条目、端口不可用回退源码页。
+  SVG CSP、压缩包条目、端口冲突直接启动报错。
 - `node tests/run-feature.mjs html`：untrusted 302、第二 origin 原文/MIME/无 CSP、源码页
-  预览链接、压缩包 HTML、`--html-port`、端口冲突回退；`.xhtml`/`.xht` 的
+  预览链接、压缩包 HTML、`--html-port`、端口冲突直接报错；`.xhtml`/`.xht` 的
   `application/xhtml+xml`、trusted 原文、untrusted 第二 origin 与 `--safe` 源码。
 - `node tests/run-feature.mjs html` 的浏览器断言：module + sessionStorage + service worker + fetch +
   相对 CSS 在第二 origin 全部可用；主 origin 无 iframe/外壳。

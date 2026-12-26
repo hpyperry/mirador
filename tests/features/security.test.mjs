@@ -1,4 +1,4 @@
-import { FIXTURES, startServer, launchBrowser, fetchText, withTempRoot, newSettingsLink, openSettingsLink } from './harness.mjs';
+import { FIXTURES, startServer, launchBrowser, fetchText, withTempRoot, newSettingsLink, newGlobalSettingsLink, openSettingsLink } from './harness.mjs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { symlink, writeFile } from 'node:fs/promises';
@@ -44,7 +44,7 @@ export default async function run(check) {
     await page.goto(`${trusted.url}/evil.svg`);
     check.eq('direct svg script blocked', await page.waitFor(`document.documentElement.dataset.x === undefined`, 500), true);
 
-    const helpOut = spawnSync(trusted.binary, ['--help'], { encoding: 'utf8' });
+    const helpOut = spawnSync(trusted.binary, ['run', '--help'], { encoding: 'utf8' });
     check.eq('cli help succeeds', helpOut.status, 0);
     check.includes('cli help warns 0.0.0.0 has no auth and exposes root', helpOut.stdout, '无认证，整个 root 可读');
     check.includes('cli help warns trust runs same-origin html scripts', helpOut.stdout, '同源脚本');
@@ -55,11 +55,20 @@ export default async function run(check) {
     const settingsHtml = (await fetchText(`${settingsOrigin}/settings?__mirador=settings`, { headers: { cookie: opened.cookie } })).text;
     check.includes('settings page warns 0.0.0.0 exposes entire root without auth', settingsHtml, '无登录认证');
     check.includes('settings page warns 0.0.0.0 exposes entire root without auth detail', settingsHtml, '局域网设备可读取整个根目录（含隐藏文件与 .git）');
-    check.includes('settings page warns trust allows same-origin html scripts', settingsHtml, '主站点直接执行脚本（无 CSP）');
     await page.goto(link);
-    check.eq('settings browser page renders trust and host consequence notes', await page.evaluate(`(() => {
+    check.eq('settings browser page renders host consequence notes', await page.evaluate(`(() => {
       const body = document.body.textContent || '';
-      return body.includes('主站点直接执行脚本（无 CSP）') && body.includes('可读取全站数据') && body.includes('局域网设备可读取整个根目录（含隐藏文件与 .git）');
+      return body.includes('局域网设备可读取整个根目录（含隐藏文件与 .git）');
+    })()`), true);
+    const globalLink = newGlobalSettingsLink(trusted);
+    const globalOpened = await openSettingsLink(globalLink);
+    const globalSettingsHtml = (await fetchText(`${new URL(globalLink).origin}/settings?__mirador=settings`, { headers: { cookie: globalOpened.cookie } })).text;
+    check.includes('global settings page warns trust allows same-origin html scripts', globalSettingsHtml, '主站点直接执行脚本（无 CSP）');
+    check.includes('global settings page warns trust can read all site data', globalSettingsHtml, '可读取全站数据');
+    await page.goto(globalLink);
+    check.eq('global settings browser page renders trust consequence notes', await page.evaluate(`(() => {
+      const body = document.body.textContent || '';
+      return body.includes('主站点直接执行脚本（无 CSP）') && body.includes('可读取全站数据');
     })()`), true);
     await page.close();
 

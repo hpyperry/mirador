@@ -363,6 +363,46 @@ async fn serve_by_kind(req: &FileRequest<'_>) -> Response {
     }
 }
 
+/// The loading scene for a same-origin link that opens this file, or `None`
+/// when the link's ordinary response is a direct download (or otherwise must
+/// not opt into delayed loading). `archive_enterable` is false at the archive
+/// depth limit, where an archive link is an ordinary file again.
+pub(super) async fn file_link_scene(
+    state: &AppState,
+    path: &Path,
+    archive_enterable: bool,
+) -> Option<&'static str> {
+    if archive_enterable
+        && !state.safe
+        && state.plugins.preview(PreviewKind::Archive)
+        && archive::ArchiveKind::detect(path).is_some()
+    {
+        return Some("extract");
+    }
+    let info = classify(path).await;
+    let html_preview = state.plugins.preview(PreviewKind::Html);
+    let source_preview = state.plugins.preview(PreviewKind::Source);
+    let markdown_preview = state.plugins.preview(PreviewKind::Markdown);
+    match info.kind {
+        // Without the Markdown previewer this response is raw text, not a
+        // rendered page; leave it unmarked rather than guess a scene.
+        Kind::Markdown if markdown_preview => Some("preview"),
+        // Text keeps a readable text/plain fallback even without the source
+        // previewer, so its link always opens a page.
+        Kind::Text => Some("preview"),
+        Kind::Html if html_preview || (state.safe && !source_preview) => Some("preview"),
+        Kind::Binary if browser_displays_mime(&info.mime) => Some("preview"),
+        _ => None,
+    }
+}
+
+fn browser_displays_mime(mime: &str) -> bool {
+    mime == "application/pdf"
+        || mime.starts_with("image/")
+        || mime.starts_with("audio/")
+        || mime.starts_with("video/")
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn handle_file(
     state: &AppState,

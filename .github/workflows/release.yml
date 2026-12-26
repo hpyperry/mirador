@@ -71,6 +71,9 @@ jobs:
           mkdir -p "dist/$name"
           cp "target/${{ matrix.target }}/release/mirador" "dist/$name/"
           cp README.md LICENSE THIRD-PARTY-NOTICES.md "dist/$name/"
+          mkdir -p "dist/$name/licenses/assets/fonts" "dist/$name/licenses/assets/file-icons"
+          cp assets/fonts/LICENSE-*.txt "dist/$name/licenses/assets/fonts/"
+          cp assets/file-icons/LICENSE-*.txt "dist/$name/licenses/assets/file-icons/"
           tar -czf "dist/$name.tar.gz" -C dist "$name"
       - name: Package (windows)
         if: runner.os == 'Windows'
@@ -83,6 +86,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/mirador.exe" "dist/$name/"
           Copy-Item README.md, LICENSE, THIRD-PARTY-NOTICES.md "dist/$name/"
+          New-Item -ItemType Directory -Force -Path "dist/$name/licenses/assets/fonts", "dist/$name/licenses/assets/file-icons" | Out-Null
+          Copy-Item assets/fonts/LICENSE-*.txt "dist/$name/licenses/assets/fonts/"
+          Copy-Item assets/file-icons/LICENSE-*.txt "dist/$name/licenses/assets/file-icons/"
           Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip"
       - uses: actions/upload-artifact@v4
         with:
@@ -98,6 +104,14 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - name: Verify tag matches package version
+        run: |
+          version="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ -z "$version" ] || [ "$tag" != "$version" ]; then
+            echo "::error::Release tag $GITHUB_REF_NAME does not match Cargo.toml version ${version:-unknown}"
+            exit 1
+          fi
       - uses: actions/download-artifact@v4
         with:
           pattern: mirador-*

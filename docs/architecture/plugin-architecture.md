@@ -59,11 +59,11 @@ mirador 继续以一个单文件、离线、零外部请求的只读浏览服务
 
 ### 2.2 激活、回滚与隐藏入口（v1 已实现范围）
 
-1. `PluginHost::load()` 组装插件列表：内核与内置插件清单 → 内置 `format-prettier`
-   → PATH 命中允许列表的系统工具（每个工具一个插件）→ 插件目录 TOML 清单
-   （按目录顺序、文件名排序）。清单校验 `api_version=1`、id 合法且不重复、至少
+1. `PluginHost::load()` 组装插件列表：内核与 `builtin_plugins()` 的内置插件清单
+   （含 `format-prettier`、`format-prettier-java`）→ PATH 命中允许列表的系统工具（每个工具一个插件）
+   → 插件目录 TOML 清单（按目录顺序、文件名排序）。清单校验 `api_version=1`（缺省按 1）、id 合法且不重复、至少
    声明一个扩展名/文件名；解析失败、版本不支持或缺少字段写入诊断并跳过。
-2. 读取配置目录 `plugins.toml` 的 `[plugins]` 覆盖：非核心插件设为 `false` 时
+2. 读取当前运行单元 `settings.toml` 的 `[plugins]` 开关：非核心插件设为 `false` 时
    标记 `disabled` 并跳过后续检查，核心插件不可关闭（只记诊断）。其余插件按
    注册顺序检查 `requires` 是否已被已激活插件提供，缺失时标记 `blocked` 并记录
    原因；通过依赖检查后调用 `Plugin::check` 做能力探测（命令是否存在等），失败
@@ -89,7 +89,7 @@ mirador 继续以一个单文件、离线、零外部请求的只读浏览服务
 - **Provider**：
   - 内置 `format-prettier`：把现有 Prettier standalone/官方与社区解析器声明为
     提供者；实际格式化仍在浏览器按需创建的专用 Worker 内执行，保持 F-123 的
-    语言覆盖、解析行为、5 秒超时、失败保留原文与不写回磁盘。
+    语言覆盖、解析行为、基础 5 秒超时并随内容大小放宽（最多 30 秒）、失败保留原文与不写回磁盘。
   - 可选系统工具提供者（插件 id `format-system-rustfmt`、`format-system-gofmt`
     等）：按内置白名单探测 PATH，命中即注册对应提供者；未探测到的不注册、不显示
     入口，并在设置页列出缺失工具。当前只保留实测较快的外部工具：`biome`（JS/TS/
@@ -101,7 +101,7 @@ mirador 继续以一个单文件、离线、零外部请求的只读浏览服务
     高于内置 Prettier（200）与 manifest 命令插件（100）；同优先级按注册顺序取第一个
     匹配。每个命令的程序路径按“设置页保存的 `plugins.toml` `[formatter_paths]`
     绝对路径（必须可执行）→ PATH 同名命令”解析。白名单内所有系统工具都注册为插件
-    记录：找不到可执行文件时状态为不可用，但卡片仍可展开配置路径。
+    记录：找不到可执行文件时状态为不可用，卡片仍显示原因；路径在全局设置页配置。
   - manifest 命令插件：插件目录中的 v1 清单字段为 `api_version`、`id`、
     `name`、`description`、`extensions`、`file_names`、`command`、`args`、
     `timeout_ms`；`command` 为相对路径时按清单所在目录解析（Windows 缺少扩展名
@@ -146,8 +146,8 @@ bundle 是插件分组；组合预设是 bundle 的命名组合（这里的预�
 ### 3.1 核心服务（内核，不可被插件替换）
 
 - **运行时与交付**：单文件二进制、内嵌资产、零外部请求；HTTP/HTTPS 监听、
-  端口回退、TLS 与同端口 308 明文重定向；HTML 第二 origin 只读静态镜像与端口
-  回退；内部 URL 标记判歧。
+  主端口与 HTML 第二 origin 端口冲突时直接报错并提示换端口（不自动顺延）、TLS 与
+  同端口 308 明文重定向；HTML 第二 origin 只读静态镜像；内部 URL 标记判歧。
 - **只读文件树与路径**：`--root`、canonicalize 与根夹紧、拒绝 NUL/反斜杠与
   symlink 逃逸、目录 301/尾斜杠规则、文件读取、下载 `Content-Disposition`、
   MIME/文本嗅探、大小格式化、编码检测与解码、文件扩展名分类（`.md`/`.markdown`）。
@@ -238,7 +238,7 @@ CSP 头或第二 origin 行为。压缩包容器段检测发生在预览处理�
   `plugins.toml` `[formatter_paths]` 中配置的绝对路径；配置缺失或不可执行时回退
   PATH 同名命令；仍找不到时该工具不注册，继续回落内置 Prettier，内置也不支持该
   类型时不显示格式化入口。运行期按候选链逐个尝试：外部工具失败或超时继续下一个
-  候选，最后尝试内置 Prettier；全部失败才保留原文并提示。
+  候选，内置 Prettier 之后还会尝试 manifest 命令插件；全部失败才保留原文并提示。
 - 提供者选择只影响“用哪个格式化实现”，不改变文件可见性、Trust/CSP/大小限制
   或结果只读语义；格式化输出仅在当前页面临时展示，退出回到原文。PATH 探测命中
   覆盖同一扩展名时优先于内置 Prettier，未命中才回落到内置提供者或 manifest 插件。
@@ -253,8 +253,8 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 `AssetKind`（highlight CSS/JS）与 `ServiceKind`（contentSearch/highlight）；
 内置声明在 `src/plugins/` 各模块。内置插件在激活时通过 `Context::register_*` 注册并返回 `Effect`，
 `server.rs` 与 `html_page` 只查询 `preview/action/island/asset/service` 或
-`highlight_enabled()`，不再出现插件 id 字符串。设置项仍由设置页按插件记录只读
-展示；外部插件 v1 仍只开放格式化提供者。下表给出各贡献类型的约束。
+`highlight_enabled()`，不再出现插件 id 字符串。设置项由设置页按插件记录展示，
+非核心插件可在此启停；外部插件 v1 仍只开放格式化提供者。下表给出各贡献类型的约束。
 
 
 | 贡献类型 | 注册内容 | 生效与撤销 | 约束 |
@@ -262,7 +262,7 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 | Action | 页面操作区的按钮/菜单项描述：id、适用页面（目录/文档/源码/搜索）、图标/文案、顺序、触发的岛或内部请求 | 注册返回 `Effect`；插件失活/失败即从服务端渲染中移除，不留下死按钮 | 声明式描述由服务端外壳渲染；无 JS 时保持可读或隐藏；不注入任意 HTML/内联脚本 |
 | Island | 岛名称与挂载入口：页面满足条件时加入 `body[data-islands]`，由 `app.js` 按 immediate/idle/visible 水合 | 插件活跃且当前页需要时才列出；effect 释放后不再列出 | 内置插件的岛代码编译进 `app.js`；岛失败不阻断其它岛；无 JS 基线保留；外部插件 v1 不贡献客户端 JS/island |
 | Asset | 内嵌资产（JS/CSS/字体/Worker/图标）并登记版本与 MIME | 资产访问走 `?__mirador=asset&v=<hash>`；插件未激活不渲染引用 | 一律 `include_str!`/`include_bytes!` 编进二进制；不出现外部 `<link>`/`<script src>`；CSP 只信任 per-response nonce，worker 仅 `worker-src 'self'` |
-| 设置项 | 只读能力条目：插件状态、版本/API、来源、`requires`/`provides`、失败原因 | 能力注册自动进入设置页能力视图；effect 释放即移除 | v1 只读展示，不通过设置页上传/执行插件；外部清单不支持任意设置表单 |
+| 设置项 | 插件状态、版本/API、来源、`requires`/`provides`、失败原因 | 能力注册自动进入设置页能力视图；effect 释放即移除 | 运行单元设置页可开关插件；全局设置页可配置白名单系统工具路径或上传；外部清单不支持任意设置表单 |
 
 ### 5.2 岛屿归属（目标）与当前清单
 
@@ -275,6 +275,7 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 | 内置 `markdown` | `toc`、`code`、`linetarget` | 仅 Markdown 文档页；按标题/代码块/搜索定位需要 |
 | 内置 `source` | `source`、`minimap` | 仅源码页且非轻量模式；分块高亮按可见块懒加载 |
 | 内置 `media` | `media` | 目录页仅带 `data-media` 行时挂载；文档页有媒体时 idle 挂载 |
+| 内置 `archive` | `archive` | 仅加密压缩包密码弹窗页，正文有 `data-archive-unlock` 时挂载 |
 | 内置 `export` | `export` | 文档页 idle 挂载；无 JS 隐藏导出按钮 |
 
 ### 5.3 按需加载
@@ -293,7 +294,7 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 
 文件名搜索、分批游标、目录过滤与安全限制属于核心；正文内容扫描由内置插件
 `ext-search-content` 通过 `search.content` 能力提供，关闭后搜索路由只返回文件名
-命中、不读取文件内容（`plugins.toml` 可关闭该插件）。搜索不开放外部索引器：
+命中、不读取文件内容（在该运行单元 `settings.toml` 的 `[plugins]` 中关闭）。搜索不开放外部索引器：
 
 - 覆盖范围固定：文件名覆盖所有文件（含图片/PDF/二进制）；正文只扫可识别文本
   （Markdown、文本扩展名/已知文件名与嗅探为文本的文件），按核心编码检测解码，
@@ -309,29 +310,28 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 
 ## 7. 设置页能力展示
 
-设置页（`/settings?__mirador=settings`，F-126）在配置表单下方显示只读
-`#settings-plugins` 面板：
+设置页（`/settings?__mirador=settings`，F-126）在配置表单下方显示
+`#settings-plugins` 插件与能力面板，非核心插件可在其中启停：
 
 - 列出活跃插件的名称、类别（核心/内置扩展/外部能力）与处理的文件类型/语言说明；
   格式化器卡片直接写清支持的格式和扩展名，不显示“N 个格式化器”数量徽标。
-- 列出未启用插件及状态（已禁用/缺少依赖/不可用/初始化失败）与原因、未检测到的
-  系统工具列表、manifest 解析/版本/重复 id、核心插件关闭忽略与 `plugins.toml`
-  解析等诊断，以及扫描的插件目录路径。
-- 插件分组（核心能力/内容与预览/格式化器）本身也是可折叠子项；每个系统工具插件
-  卡片内有可展开的“路径配置”，填写该工具在服务器上的绝对路径；未探测到的工具仍
-  以不可用插件卡片显示，因此可以先配置路径再生效。卡片和路径配置显示“已生效/
-  未生效”状态：已启用但无可执行文件时是“未生效”，生效时展示实际绝对路径及来源
-  （设置路径/PATH 探测）。路径保存到全局 `plugins.toml` 的 `[formatter_paths]`，
-  全局设置页的保存带版本校验；插件开关则写在各运行单元 `settings.toml` 的
-  `[plugins]`，只影响该单元。每个外部二进制对应一个可开关插件（Biome 的
-  Web/文档与 JSON 打印模式共享同一个 `biome` 路径）。
+- 列出未启用插件及状态（已禁用/缺少依赖/不可用/初始化失败）与原因；未探测到的
+  系统工具以不可用插件卡片展示（含原因）；同时列出 manifest 解析/版本/重复 id、
+  核心插件关闭忽略与 `plugins.toml` 解析等诊断，以及扫描的插件目录路径。
+- 插件分组（核心能力/内容与预览/格式化器）本身也是可折叠子项；格式化器卡片
+  不显示“已生效/未生效”标签，未探测到的工具仍以不可用插件卡片与原因提示显示。运行单元设置页
+  只提供插件开关与状态，不再提供格式化器路径输入或上传。路径与上传在全局设置页
+  「格式化器与工具」配置，保存到全局 `plugins.toml` 的 `[formatter_paths]`，保存
+  带版本校验；插件开关写在各运行单元 `settings.toml` 的 `[plugins]`，只影响该单元。
+  每个外部二进制对应一个可开关插件（Biome 的 Web/文档与 JSON 打印模式共享同一个
+  `biome` 路径）。
 - 设置页运行在按需进程的临时端口 settings origin（`127.0.0.1:0`），主 origin 不
   注册设置路由；通过 `mirador settings-link <名字>` 或 `settings-link --global`
   生成的 10 分钟链接换取进程内会话进入。不提供上传清单、编辑插件目录或触发布局/
   命令执行的表单；表单提供“保存”（仅落盘并保持会话）与“保存并重启”按钮，要求
   CSRF 令牌与同源 `Origin`；配置目录隔离通过 `MIRADOR_CONFIG_DIR`。v1 不展示
   manifest 版本/优先级矩阵或 bundle 生效结果。
-- 基础配置目录的 `plugins.toml`（提供者/格式化器路径）与 `trust.toml` 是全局共享
+- 基础配置目录的 `plugins.toml`（提供者/格式化器路径/上传上限）与 `trust.toml` 是全局共享
   的，保存带文件内容版本校验，其他实例已修改时返回冲突并提示刷新；运行单元自己
   的端口、根目录、TLS、插件开关与设置链接位于 `instances/<名字>/`。
 
@@ -347,16 +347,17 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
   清单用相对命令即可使用。
 - **系统 PATH**：只用于内置白名单系统工具探测，以及解析清单中声明的命令名；
   裸二进制若没有清单声明不会被当作通用插件加载。
-- **开关覆盖与深层设置**：基础配置目录全局共享的 `plugins.toml` 的 `[plugins]` 可按插件 id
+- **开关与深层设置**：插件开关位于各运行单元 `settings.toml` 的 `[plugins]`，可按插件 id
   （如 `format-prettier`、`format-system-rustfmt`、`plugin.<manifest-id>`）写布尔
-  值，`false` 关闭非核心插件；核心插件关闭会被忽略并写诊断。`[formatter_paths]`
-  按工具命令名（如 `biome = "/opt/homebrew/bin/biome"`、`ruff = "/usr/local/bin/ruff"`）
-  保存服务器绝对路径；未知工具名忽略并写诊断。设置页插件开关与格式化器路径一起
-  保存到全局 `plugins.toml`（带版本校验，避免多实例互相覆盖），随“保存并重启”生效。
-  设置页每个工具卡片还提供文件选择上传：上传的本机可执行文件保存到基础配置目录
+  值，`false` 关闭非核心插件；核心插件关闭会被忽略并写诊断。旧版全局 `plugins.toml`
+  里的 `[plugins]` 开关不再生效，也不会影响任何运行单元。全局 `plugins.toml` 的
+  `[formatter_paths]` 按工具命令名（如 `biome = "/opt/homebrew/bin/biome"`、
+  `ruff = "/usr/local/bin/ruff"`）保存服务器绝对路径，在全局设置页配置并带版本校验，
+  重启后生效；未知工具名忽略并写诊断。
+  全局设置页每个格式化器路径行还提供文件选择上传：上传的本机可执行文件保存到基础配置目录
   全局共享的 `tools/<command>-<内容哈希>` 并自动写入 `[formatter_paths]`，与手动输入同时提供
   时上传文件优先。
-- **清单 v1**（无旧版兼容）：字段为 `api_version`（缺省按 1，其他值拒绝）、
+- **清单 v1**（不提供 v0 兼容层）：字段为 `api_version`（缺省按 1，其他值拒绝；旧 `api` 字段忽略，不据此拒绝）、
   `id`（仅字母数字/`-`/`_`，重复 id 第二个忽略）、`name`、`description`、
   `extensions`、`file_names`、`command`（程序名或相对/绝对路径，无 shell 字符串；
   相对路径相对清单目录解析）、`args`（字面量参数数组，可用 `{filename}` 占位符
@@ -373,13 +374,13 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 - **隔离临时 cwd**：每次命令型格式化在系统临时区下新建 0700 目录作为 cwd，
   结束后清理；stdin 传入待格式化文本，stdout 收取纯文本结果；参数与环境变量中
   不暴露根路径，环境变量按白名单清理，不读取用户根外任意配置。
-- **超时、大小与并发**：默认 5 秒超时（清单可配 100–60000 ms），超时终止子进程
+- **超时、大小与并发**：系统工具服务端默认 5 秒超时（清单可配 100–60000 ms）；客户端系统工具请求基础 8 秒、内置 Worker 基础 5 秒，并随内容大小放宽（最多 30 秒），超时终止子进程
   并清理临时目录；输入受当前文件与 `--max-preview`/轻量模式约束（F-122 轻量源码
   不显示格式化入口），服务端端点另有 32 MB 输入硬上限，输出上限 32 MB，超限
   失败并保留原文；全局并发上限 2，忙碌时返回错误提示。
 - **Trust / CSP / safe**：插件不能改变 Trust 拦截面、CSP nonce、`nosniff`、
   第二 origin 或 SVG sandbox；格式化结果是文本节点，不按 HTML 解析，不刷新
-  页面外壳，不注入 CSS/JS。`--safe` 下外部命令型提供者不激活；`--no-search`
+  页面外壳，不注入 CSS/JS。`--safe` 下查询时排除外部命令型提供者、源码页隐藏入口，`/_format` 端点拒绝；`--no-search`
   与 Trust 状态不受插件影响；所有插件入口沿用内部 URL 标记、同源校验与路径
   夹紧。
 - **失败隔离**：发现/激活失败在启动期回滚并隐藏入口；单次格式化失败只提示并
@@ -391,12 +392,12 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 
 ## 9. 功能全量盘点
 
-下表覆盖 `docs/reference/features.md` 当前全部 127 条（F-01–F-128；F-97 无条目、
+下表覆盖 `docs/reference/features.md` 当前全部 141 条（F-01–F-142；F-97 无条目、
 编号空缺），包括乱序编号 F-118 等；F-18 与 F-103 已 deprecated，明确标注且不计为
 现行能力。归属按插件端口划分；具体渲染实现仍在单二进制内的 `src/server.rs` 与
 核心模块中，但入口选择与回退已通过类型化端口完成。
 
-### 9.1 核心服务（67 项）
+### 9.1 核心服务（76 项）
 
 | ID | 功能 | 核心服务与落点 |
 |---|---|---|
@@ -446,7 +447,7 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 | F-110 | 单列正文宽度与宽表格 | 外壳布局与正文容器（Markdown 表格规则归 `markdown`） |
 | F-111 | 主岛自定义滚动条 | 外壳 `scrollbar` 岛（源码页由 `minimap` 复用） |
 | F-121 | Material 3 视觉系统 | 主题/外壳/内嵌字体与基础图标资产（文件类型图标属于核心目录能力） |
-| F-126 | 设置页与重启 | 设置服务、`settings` 岛、配置持久化与受控重启；新增只读能力面板 |
+| F-126 | 设置页与重启 | 设置服务、`settings` 岛、配置持久化与受控重启；新增插件与能力面板 |
 | F-103 | 外观预设（deprecated） | 已被 F-121 取代的历史外观预设，不再提供，保留编号作废说明 |
 | F-58 | Trust 拦截面 | Trust 服务与一次性令牌 |
 | F-59 | CSP 四档 | 安全响应层 `csp_header`/nonce 策略 |
@@ -466,9 +467,19 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 | F-86 | 导航容错 | 导航服务 `partial` 与不可读目录处理 |
 | F-91 | 导航分层预载与按需展开 | 导航服务、`/_nav?__mirador=nav` 与 `nav` 岛 |
 | F-102 | 资源按需加载与压缩 | 内核资产/岛宿主与响应压缩（构建期 minify 属基础设施） |
-| F-128 | 插件宿主与格式化能力 | `src/plugin.rs`：PluginHost/Context/Effect、内置清单、系统工具插件（每个外部二进制一个可开关插件，未探测到也以不可用记录展示）、插件目录 manifest、`plugins.toml` `[formatter_paths]` 每插件卡片深层路径配置（配置路径→PATH→内置 Prettier 回落）、运行期候选降级链与受限执行；manifest 相对命令按清单目录解析，release 保持单文件、不附带插件目录 |
+| F-128 | 插件宿主与格式化能力 | `src/plugin.rs`：PluginHost/Context/Effect、内置清单、系统工具插件（每个外部二进制一个可开关插件，未探测到也以不可用记录展示）、插件目录 manifest、全局设置页写入 `plugins.toml` `[formatter_paths]` 的路径配置（配置路径→PATH→内置 Prettier→manifest 按优先级回落）、运行期候选降级链与受限执行；manifest 相对命令按清单目录解析，release 保持单文件、不附带插件目录 |
+| F-129 | 运行单元与 `--from` | 运行单元配置目录、`run`/`--from`、运行锁与 `instances` 运维 |
+| F-130 | 手机窄屏折叠不丢数据与触屏交互 | 页面外壳与响应式 CSS、移动端折叠与触屏交互 |
+| F-132 | 资源限制配置 | 核心限制解析/校验与运行状态接线；运行单元资源限制表单 |
+| F-134 | 统一耗时操作 loading | `loading.ts` 统一遮罩与场景，接入核心页面操作 |
+| F-138 | 错误页返回上一页 | 页面外壳、错误页与历史返回处理 |
+| F-139 | 目录/压缩包返回原行定位 | 目录/虚拟目录的返回目标与 `.is-return` 高亮 |
+| F-140 | 空目录空态重设计 | 目录页外壳、`.empty-icon` 空态与操作 |
+| F-141 | 设置页配置项 `?` 说明 | 设置页外壳、帮助面板与字段呈现 |
+| F-142 | 设置页保存反馈与全局 Trust 目录编辑 | 设置服务/控制器保存反馈、全局 Trust 行编辑 |
 
-### 9.2 内置扩展插件（51 项）
+
+### 9.2 内置扩展插件（56 项）
 
 | ID | 功能 | 内置插件与落点 |
 |---|---|---|
@@ -523,6 +534,12 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 | F-118 | 目录表头与排序 | 核心目录：表头吸顶、排序状态与文件夹优先 |
 | F-120 | 目录文件类型图标 | 核心目录：`file_icons.rs` 40 个内嵌单色图标与中性底块 |
 | F-123 | 源码临时格式化 | `format`：`FormatProvider`、内置 `format-prettier` 与源码页临时视图；外部提供者按优先级形成候选降级链，见 9.3 |
+| F-131 | 压缩包虚拟目录打包下载 | `archive`：已解压子树打包、token 绑定与安全限制 |
+| F-133 | 嵌套压缩包与 `archive-max-depth` | `archive`：逐层解压、深度门禁与各层预算 |
+| F-135 | `.xhtml`/`.xht` 纳入 HTML 预览 | `html`：与 HTML 同规则、第二 origin 与源码入口 |
+| F-136 | Trust 模式压缩包链接 | `archive`：链接策略、包内硬链接、跳过统计与缓存键 |
+| F-137 | 加密压缩包按密码预览 | `archive`：密码弹窗、进程内会话与密码指纹缓存键 |
+
 
 > 说明：文件夹打包下载（`directory_zip`/`dirzip`）属于核心目录能力；
 > `docs/reference/features.md` 尚未给它独立 `F-xx` 编号；后续补编号时追加新号，
@@ -532,7 +549,7 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 
 | 能力 | 形态 | 对应功能与约束 |
 |---|---|---|
-| `format-system` 系统工具探测 | 外部可选提供者 | F-123 的扩展路径之一：按白名单探测 PATH 中的 CLI 格式化器；未启用/未探测到不激活、不显示入口；`--safe` 下不激活 |
+| `format-system` 系统工具探测 | 外部可选提供者 | F-123 的扩展路径之一：按白名单探测 PATH 中的 CLI 格式化器；未启用/未探测到不提供入口；`--safe` 下查询时排除、入口隐藏 |
 | format 清单命令插件 | 插件目录/PATH 的 v1 清单 + 命令 | F-123 的扩展路径之一：manifest 命令型 `FormatProvider`，仅在用户请求格式化时于隔离临时 cwd 执行，受超时/大小/并发/路径/Trust/CSP 约束 |
 | 未来外部能力 | 后续扩展点（未实现） | 外部 WASM/沙箱预览处理器、外部导出/目录贡献、外部客户端资产包等；需要单独 ADR，不占用当前功能编号，当前代码与验收不得假设其存在 |
 
@@ -552,8 +569,8 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
 
 ### 9.5 覆盖核对
 
-- 核心服务 67 项（含 F-128 插件宿主）、内置扩展插件 51 项、构建测试基础设施 9 项，
-  共 127 项，与 `docs/reference/features.md` 当前的 `F-01`–`F-128`（F-97 空缺）
+- 核心服务 76 项（含 F-128 插件宿主）、内置扩展插件 56 项、构建测试基础设施 9 项，
+  共 141 项，与 `docs/reference/features.md` 当前的 `F-01`–`F-142`（F-97 空缺）
   逐条对应。
 - 可选外部插件当前不独占任何 `F-xx`，是 F-123 的可选提供者路径；未来外部能力
   作为未实现扩展点记录，不进入现行验收。
@@ -589,7 +606,7 @@ markdown/media/source）及优先级、`ActionKind`（htmlSource/export）、
   按钮不渲染、发现时渲染、执行失败不切换第二个命令”。
 - **设置页与能力清单**：能力面板展示活跃/未激活/失败原因、来源与格式化提供者；
   设置页独立 settings origin、10 分钟可复用链接、单按钮保存重启与 CSRF/Origin 断言不退化。
-- **回归与夹具约定**：现有 15 个模块 feature 套件（含新增 `plugins`）、Rust 单测、渲染兼容/golden、
+- **回归与夹具约定**：现有 16 个模块 feature 套件（含新增 `plugins`）、Rust 单测、渲染兼容/golden、
   浏览器探针、性能预算与 artifact 冒烟保持全绿；按仓库规则新增模块夹具使用
   `tests/fixtures/<module>/README.md` + `root/` 与 `tests/features/<module>.test.mjs`
   （不按日期/版本/Issue 命名），新增功能在 `docs/reference/features.md` 追加

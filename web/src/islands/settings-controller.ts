@@ -1,5 +1,6 @@
 import {
   SaveErrorPayload,
+  SaveSuccessOutcome,
   showSessionEnded,
   SaveOutcome,
 } from "./settings-session";
@@ -9,13 +10,18 @@ import { SettingsSession } from "./settings-session";
 
 /** The command that recreates the settings link for this instance. */
 function settingsLinkCommand(): string {
-  const code = document.getElementById("settings-instance-code")?.textContent?.trim();
-  return code ? `mirador settings-link ${code}` : "mirador settings-link <运行码>";
+  const unit = document
+    .getElementById("settings-unit-name")
+    ?.textContent?.trim();
+  if (unit) return `mirador settings-link ${unit}`;
+  return document.getElementById("global-settings-form")
+    ? "mirador settings-link --global"
+    : "mirador settings-link <运行单元名>";
 }
 
 /** Wiring, submit and dialog flows for the standalone settings page. */
 export class SettingsController extends SettingsSession {
-  async submitSettings(origin: "confirm" | "profile"): Promise<void> {
+  async submitSettings(): Promise<void> {
     if (!this.form || this.saving) return;
     const action =
       this.pendingSubmitter?.value === "restart" ? "restart" : "save";
@@ -24,14 +30,10 @@ export class SettingsController extends SettingsSession {
     this.saving = true;
     this.keepUnlocked = true;
     this.clearPageError();
-    const dialog =
-      origin === "confirm" ? this.confirmDialog : this.profileDialog;
-    const button =
-      origin === "confirm" ? this.confirmConfirm : this.profileConfirm;
-    const cancelButton =
-      origin === "confirm" ? this.confirmCancel : this.profileCancel;
-    const gotoButton =
-      origin === "confirm" ? this.confirmGoto : this.profileGoto;
+    const dialog = this.confirmDialog;
+    const button = this.confirmConfirm;
+    const cancelButton = this.confirmCancel;
+    const gotoButton = this.confirmGoto;
     dialog?.setAttribute("aria-busy", "true");
     if (button) button.disabled = true;
     if (cancelButton instanceof HTMLButtonElement) cancelButton.disabled = true;
@@ -57,7 +59,14 @@ export class SettingsController extends SettingsSession {
           payload.redirect.startsWith("/")
             ? payload.redirect
             : "/settings?__mirador=settings";
-        outcome = { ok: true, redirect };
+        outcome = {
+          ok: true,
+          redirect,
+          action: payload.action === "restart" ? "restart" : "save",
+          settings_revision: payload.settings_revision,
+          plugins_revision: payload.plugins_revision,
+          trust_revision: payload.trust_revision,
+        };
       } else if (
         payload &&
         typeof payload.error === "string" &&
@@ -93,83 +102,47 @@ export class SettingsController extends SettingsSession {
     }
     if (!outcome) return;
     if (outcome.ok) {
+      if (action === "save") {
+        this.afterSaveSuccess(outcome);
+        return;
+      }
       window.location.assign(outcome.redirect);
       return;
     }
     this.handleServerError(outcome.payload);
   }
 
-  async confirmProfileDialog(): Promise<void> {
-    if (!this.profileInput || !this.form || this.saving) return;
-    const name = this.profileInput.value.trim();
-    const error = this.profileNameError(name);
-    if (error) {
-      this.showProfileError(error);
-      this.profileInput.focus();
-      return;
+  protected refreshBaseline(): void {
+    this.baselineValues = {};
+    this.initialFields.clear();
+    for (const element of this.editableFields()) {
+      this.initialFields.set(element.name, this.fieldState(element));
     }
-    this.profileInput.value = name;
-    this.showProfileError("");
-    const validationMessage = this.validateAll();
-    if (validationMessage) {
-      this.showProfileError(validationMessage, this.firstInvalidField());
-      this.profileConfirm?.focus();
-      return;
+    if (this.baselineInput) this.baselineInput.value = "{}";
+  }
+
+  private applyServerRevisions(outcome: SaveSuccessOutcome): void {
+    for (const name of [
+      "settings_revision",
+      "plugins_revision",
+      "trust_revision",
+    ] as const) {
+      const value = outcome[name];
+      if (typeof value !== "string") continue;
+      const input = this.form?.querySelector<HTMLInputElement>(
+        `input[name="${name}"]`,
+      );
+      if (input) input.value = value;
     }
-    if (this.profileConfirm) this.profileConfirm.disabled = true;
-    let available = true;
-    try {
-      try {
-        const response = await fetch(
-          `/settings?__mirador=settings&check_profile=${encodeURIComponent(name)}`,
-          {
-            headers: { accept: "application/json" },
-            credentials: "same-origin",
-            cache: "no-store",
-          },
-        );
-        if (response.ok) {
-          const result = (await response.json()) as {
-            available?: boolean;
-            error?: string;
-          };
-          if (result.available === false) {
-            this.showProfileError(
-              result.error || "profile 已存在，请换一个名称",
-            );
-            this.profileInput.focus();
-            this.profileInput.select();
-            available = false;
-          }
-        }
-      } catch {
-        // Fall back to the POST validation response when the precheck fails.
-      }
-    } finally {
-      if (this.profileConfirm) this.profileConfirm.disabled = false;
-    }
-    if (!available) return;
-    let hidden = this.form.querySelector<HTMLInputElement>(
-      'input[name="profile_name"]',
-    );
-    if (!hidden) {
-      hidden = document.createElement("input");
-      hidden.type = "hidden";
-      hidden.name = "profile_name";
-      this.form.appendChild(hidden);
-    }
-    hidden.value = name;
-    this.profileConfirmed = true;
-    this.clearPageError();
-    const submitter = this.pendingSubmitter;
-    const changes = this.collectFinalChanges();
-    if (this.confirmDialog && this.confirmDialogForm && changes.length > 0) {
-      if (this.profileDialog?.open) this.profileDialog.close();
-      this.openConfirmDialog(submitter, changes);
-      return;
-    }
-    this.pendingSubmitter = submitter;
-    await this.submitSettings("profile");
+  }
+
+  protected afterSaveSuccess(outcome: SaveSuccessOutcome): void {
+    this.keepUnlocked = false;
+    if (this.confirmDialog?.open) this.confirmDialog.close();
+    this.applyServerRevisions(outcome);
+    this.refreshBaseline();
+    this.updateSummaryFlags();
+    showToast("保存成功", 1000);
   }
 
   mount(): void {
@@ -190,7 +163,6 @@ export class SettingsController extends SettingsSession {
     this.bindFormEvents();
     this.bindSubmit();
     this.bindConfirmDialog();
-    this.bindProfileDialog();
     this.restoreDialogState();
     this.bindLifecycle();
   }
@@ -286,26 +258,6 @@ export class SettingsController extends SettingsSession {
       const submitter = (event as SubmitEvent).submitter;
       const buttonSubmitter =
         submitter instanceof HTMLButtonElement ? submitter : null;
-      if (this.profileDialog && this.profileInput && !this.profileConfirmed) {
-        this.pendingSubmitter = buttonSubmitter;
-        this.clearPageError();
-        const restarting = this.pendingSubmitter?.value === "restart";
-        if (this.profileConfirm)
-          this.profileConfirm.textContent = restarting
-            ? "创建并重启"
-            : "创建并保存";
-        this.showProfileError("");
-        if (typeof this.profileDialog.showModal === "function") {
-          if (!this.profileDialog.open) this.profileDialog.showModal();
-        } else {
-          this.profileDialog.setAttribute("open", "");
-        }
-        window.setTimeout(() => {
-          this.profileInput?.focus();
-          this.profileInput?.select();
-        }, 0);
-        return;
-      }
       if (this.confirmDialog && this.confirmDialogForm) {
         const changes = this.collectFinalChanges();
         if (changes.length > 0) {
@@ -314,7 +266,7 @@ export class SettingsController extends SettingsSession {
         }
       }
       this.pendingSubmitter = buttonSubmitter;
-      void this.submitSettings("confirm");
+      void this.submitSettings();
     });
   }
 
@@ -345,75 +297,7 @@ export class SettingsController extends SettingsSession {
     });
   }
 
-  bindProfileDialog(): void {
-    this.profileDialogForm?.addEventListener("submit", (event) => {
-      event.preventDefault();
-      this.confirmProfileDialog();
-    });
-    this.profileCancel?.addEventListener("click", () =>
-      this.closeProfileDialog(),
-    );
-    this.profileConfirm?.addEventListener("click", () =>
-      this.confirmProfileDialog(),
-    );
-    this.profileDialog?.addEventListener("cancel", (event) => {
-      if (this.saving) {
-        event.preventDefault();
-        return;
-      }
-      this.pendingSubmitter = null;
-      this.profileConfirmed = false;
-      this.showProfileError("");
-    });
-    this.profileGoto?.addEventListener("click", () => {
-      const target = this.profileFieldTarget;
-      if (!target) return;
-      this.showProfileError("");
-      this.profileConfirmed = false;
-      if (this.profileDialog?.open) this.profileDialog.close();
-      this.revealField(target);
-      target.focus();
-    });
-    this.profileInput?.addEventListener("input", () =>
-      this.showProfileError(""),
-    );
-  }
-
   restoreDialogState(): void {
-    if (this.profileDialog?.dataset.open === "1") {
-      const action =
-        this.profileDialog.dataset.pendingAction === "restart"
-          ? "restart"
-          : "save";
-      this.pendingSubmitter =
-        this.form?.querySelector<HTMLButtonElement>(
-          `button[type="submit"][value="${action}"]`,
-        ) ?? null;
-      if (this.profileConfirm)
-        this.profileConfirm.textContent =
-          action === "restart" ? "创建并重启" : "创建并保存";
-      const initialField = this.profileDialog.dataset.dialogField || "";
-      const initialMessage =
-        this.profileError && !this.profileError.hidden
-          ? this.profileError.textContent || ""
-          : "";
-      if (initialMessage) {
-        const field = this.applyServerFieldError(initialField, initialMessage);
-        this.showProfileError(
-          initialMessage,
-          field === this.profileInput ? null : field,
-        );
-      }
-      if (typeof this.profileDialog.showModal === "function") {
-        if (!this.profileDialog.open) this.profileDialog.showModal();
-      } else {
-        this.profileDialog.setAttribute("open", "");
-      }
-      window.setTimeout(() => {
-        this.profileInput?.focus();
-        this.profileInput?.select();
-      }, 0);
-    }
     if (this.confirmDialog?.dataset.openConfirm === "1") {
       const action =
         this.confirmDialog.dataset.confirmAction === "restart"
@@ -433,10 +317,7 @@ export class SettingsController extends SettingsSession {
           : "";
       if (initialMessage) {
         const field = this.applyServerFieldError(initialField, initialMessage);
-        this.showConfirmError(
-          initialMessage,
-          field === this.profileInput ? null : field,
-        );
+        this.showConfirmError(initialMessage, field);
       }
       this.renderConfirmChanges(this.collectFinalChanges());
       if (typeof this.confirmDialog.showModal === "function") {

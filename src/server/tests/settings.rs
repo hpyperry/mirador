@@ -33,11 +33,11 @@ async fn settings_link_reopens_until_replaced_and_lock_clears_session() {
             root.clone(),
             "abcd2345".to_string(),
             links_dir.path().join("instance.lock"),
-            Some(crate::instance::InstanceLocation {
+            crate::instance::InstanceLocation {
                 config_id: "test".to_string(),
                 config_dir: links_dir.path().to_path_buf(),
-                profile: Some("test".to_string()),
-            }),
+                name: "test".to_string(),
+            },
         )),
         save_lock: Arc::new(tokio::sync::Mutex::new(())),
     });
@@ -138,7 +138,7 @@ async fn settings_link_reopens_until_replaced_and_lock_clears_session() {
     assert!(html.contains("settings-standalone-card"), "{html}");
     assert!(html.contains("<h1>设置</h1>"), "{html}");
     assert!(html.contains("name=\"csrf\""), "{html}");
-    assert!(html.contains("id=\"settings-profile-name\""), "{html}");
+    assert!(html.contains("id=\"settings-unit-name\""), "{html}");
     assert!(html.contains("data-session-ms=\""), "{html}");
     assert!(html.contains("data-islands=\"settings\""), "{html}");
     assert!(!html.contains("class=\"topbar\""), "{html}");
@@ -167,6 +167,30 @@ async fn settings_link_reopens_until_replaced_and_lock_clears_session() {
             .contains("frame-ancestors 'none'")
     );
     assert_eq!(response_headers.get("x-frame-options").unwrap(), "DENY");
+    let mut no_csp_state = super::state(dir.path(), false, 0, 2);
+    no_csp_state.runtime = Some(runtime.clone());
+    let no_csp_response = settings_app(no_csp_state)
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/settings?__mirador=settings")
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        no_csp_response
+            .headers()
+            .get("content-security-policy")
+            .unwrap(),
+        "frame-ancestors 'none'"
+    );
+    assert_eq!(
+        no_csp_response.headers().get("x-frame-options").unwrap(),
+        "DENY"
+    );
     let asset = app
         .clone()
         .oneshot(
@@ -222,23 +246,6 @@ async fn settings_link_reopens_until_replaced_and_lock_clears_session() {
     assert_eq!(headers.get("x-content-type-options").unwrap(), "nosniff");
     assert_eq!(headers.get(header::CONTENT_LENGTH).unwrap(), "2");
     assert_eq!(body, "ok");
-    let (status, headers, body) = get(
-        app.clone(),
-        "/settings?__mirador=settings&check_profile=header-probe".to_string(),
-        Some(cookie.clone()),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(headers.get("x-content-type-options").unwrap(), "nosniff");
-    assert_eq!(
-        headers
-            .get(header::CONTENT_LENGTH)
-            .unwrap()
-            .to_str()
-            .unwrap(),
-        body.len().to_string()
-    );
-    assert!(body.contains("\"available\":true"), "{body}");
     let (status, _, _) = get(
         app.clone(),
         "/settings?__mirador=settings&ping=1".to_string(),
@@ -444,52 +451,6 @@ fn resource_limit_form_fields_parse_default_and_validate() {
 }
 
 #[test]
-fn override_display_marks_cli_resource_limits_against_defaults() {
-    let stored = StoredSettings::default();
-    let mut cli = Cli::try_parse_from([
-        "mirador",
-        "--search-max-groups",
-        "7",
-        "--archive-max-bytes",
-        "10M",
-        "--format-max-concurrency",
-        "4",
-    ])
-    .unwrap();
-    cli.search_max_groups = 7;
-    let effective = EffectiveSettings::from_cli(&cli, Path::new("/srv/site"));
-    let overrides = build_override_displays(
-        &explicit(&[
-            "search_max_groups",
-            "archive_max_bytes",
-            "format_max_concurrency",
-            "search_max_hits",
-        ]),
-        &stored,
-        &effective,
-        false,
-        0,
-        (None, None),
-        Some("/srv/site"),
-    );
-    assert_eq!(
-        overrides
-            .iter()
-            .map(|entry| entry.field)
-            .collect::<Vec<_>>(),
-        [
-            "archive_max_bytes",
-            "search_max_groups",
-            "format_max_concurrency"
-        ]
-    );
-    let find = |field: &str| overrides.iter().find(|entry| entry.field == field).unwrap();
-    assert_eq!(find("search_max_groups").baseline, "默认值：40");
-    assert_eq!(find("archive_max_bytes").baseline, "默认值：200M");
-    assert_eq!(find("format_max_concurrency").baseline, "默认值：2");
-}
-
-#[test]
 fn configured_folder_zip_limit_is_enforced_by_tokens() {
     let dir = fixture();
     let state = AppState::new(
@@ -533,68 +494,8 @@ fn managed_tls_cleanup_removes_only_profile_files() {
     assert!(tls_dir.join("keep.txt").exists());
 }
 
-fn explicit(fields: &[&str]) -> HashSet<String> {
-    fields.iter().map(|field| (*field).to_string()).collect()
-}
-
 #[test]
-fn override_display_compares_with_defaults_for_an_unsaved_profile() {
-    let stored = StoredSettings::default();
-    let mut cli = Cli::try_parse_from(["mirador"]).unwrap();
-    cli.port = 8123;
-    cli.max_preview = "20480K".to_string();
-    let effective = EffectiveSettings::from_cli(&cli, Path::new("/srv/site"));
-    let overrides = build_override_displays(
-        &explicit(&["host", "port", "root", "max_preview"]),
-        &stored,
-        &effective,
-        false,
-        0,
-        (None, None),
-        Some("/srv/site"),
-    );
-    let fields: Vec<&str> = overrides.iter().map(|entry| entry.field).collect();
-    assert_eq!(fields, ["port"], "{overrides:?}");
-    let port = overrides
-        .iter()
-        .find(|entry| entry.field == "port")
-        .unwrap();
-    assert_eq!(port.baseline, "默认值：8000");
-}
-
-#[test]
-fn override_display_keeps_saved_profile_value_as_baseline() {
-    let stored = StoredSettings {
-        host: Some("0.0.0.0".to_string()),
-        ..StoredSettings::default()
-    };
-    let mut cli = Cli::try_parse_from(["mirador"]).unwrap();
-    cli.host = "127.0.0.1".to_string();
-    let effective = EffectiveSettings::from_cli(&cli, Path::new("/srv/site"));
-    let overrides = build_override_displays(
-        &explicit(&["host", "root"]),
-        &stored,
-        &effective,
-        false,
-        0,
-        (None, None),
-        Some("/srv/elsewhere"),
-    );
-    assert_eq!(overrides.len(), 2, "{overrides:?}");
-    let host = overrides
-        .iter()
-        .find(|entry| entry.field == "host")
-        .unwrap();
-    assert_eq!(host.baseline, "原配置值：对外开放");
-    let root = overrides
-        .iter()
-        .find(|entry| entry.field == "root")
-        .unwrap();
-    assert_eq!(root.baseline, "默认值：/srv/elsewhere");
-}
-
-#[test]
-fn archive_max_depth_form_and_override_display() {
+fn archive_max_depth_form_fields() {
     let mut form = HashMap::new();
     form.insert("host".to_string(), "127.0.0.1".to_string());
     form.insert("port".to_string(), "8080".to_string());
@@ -624,22 +525,4 @@ fn archive_max_depth_form_and_override_display() {
     form.remove("archive_max_depth");
     let stored = settings_from_form(&form).expect("missing archive depth defaults");
     assert_eq!(stored.archive_max_depth, Some(2));
-
-    let cli = Cli::try_parse_from(["mirador", "--archive-max-depth", "3"]).unwrap();
-    assert_eq!(cli.archive_max_depth, 3);
-    let effective = EffectiveSettings::from_cli(&cli, Path::new("/srv/site"));
-    let overrides = build_override_displays(
-        &explicit(&["archive_max_depth"]),
-        &StoredSettings::default(),
-        &effective,
-        false,
-        0,
-        (None, None),
-        Some("/srv/site"),
-    );
-    let entry = overrides
-        .iter()
-        .find(|entry| entry.field == "archive_max_depth")
-        .expect("archive depth override display");
-    assert_eq!(entry.baseline, "默认值：2");
 }

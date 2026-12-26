@@ -815,8 +815,8 @@ mod config;
 mod discovery;
 mod format;
 pub use config::{
-    PreparedPluginConfigUpdate, load_plugin_config, plugin_config_revision,
-    prepare_plugin_config_update, update_plugin_config,
+    PreparedPluginConfigUpdate, format_max_upload_limit, load_plugin_config,
+    plugin_config_revision, prepare_plugin_config_update, update_plugin_config,
 };
 pub use discovery::is_supported_system_tool;
 use discovery::*;

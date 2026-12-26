@@ -10,7 +10,7 @@
 
 ## 决定
 
-1. 内部请求必须带 `__mirador` 查询参数，值只能是 `search`、`nav`、`asset`：
+1. 内部请求必须带 `__mirador` 查询参数，值可为 `search`、`nav`、`asset`、`settings`、`format`、`archive`、`export`、`offline`：
    - 搜索页：`/search?__mirador=search&q=…`
    - 导航 JSON：`/_nav?__mirador=nav`
    - 内嵌资产：`/_assets/<name>?__mirador=asset&v=<version>`

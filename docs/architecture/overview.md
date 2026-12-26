@@ -16,12 +16,12 @@ mirador 把一个本地目录变成一个只读、可浏览的站点：目录浏
 渲染、源码/HTML/媒体/压缩包预览、导出静态内容都在浏览器里完成。它的特点是单文件
 可执行、运行时零外部请求、默认只监听本机，并用 Trust 与 CSP 约束不可信内容。
 
-明确不在范围内：浏览器内编辑或保存、认证与多用户权限、在线协作、运行时下载或热加载外部插件；格式化插件只支持编译进二进制的内置提供者、随 Release 打包的原生插件与本机 PATH 探测工具。
+明确不在范围内：浏览器内编辑或保存、认证与多用户权限、在线协作、运行时下载或热加载外部插件；格式化插件只支持编译进二进制的内置提供者、配置目录或可执行文件旁 `plugins/*.toml` 的 manifest 插件与本机 PATH 探测工具，release 不随包附带插件目录。
 
 ## 2. 运行形态
 
 ```bash
-mirador --root docs --host 127.0.0.1
+MIRADOR_CONFIG_DIR=/tmp/mirador-overview-config ./target/release/mirador run docs --root docs --host 127.0.0.1
 ```
 
 - 产物只有 `target/release/mirador`（macOS、Linux musl、Windows 静态 CRT）。
@@ -35,11 +35,11 @@ mirador --root docs --host 127.0.0.1
   设置页由按需进程在系统临时端口提供独立 origin，主 origin 没有 `/settings` 路由；
   `mirador settings-link <名字>` 生成运行单元设置页链接，`settings-link --global`
   生成独立全局设置页链接（10 分钟链接、进程内会话，保存并重启后失效）。运行单元
-  配置保存本单元的字段与 `[plugins]` 开关；`plugins.toml` 的提供者/格式化器路径、
+  配置保存本单元的字段与 `[plugins]` 开关；`plugins.toml` 的提供者/格式化器路径/上传上限、
   `trust.toml` 与 `tools/` 全局共享。详见
   [ADR 0055](adr/0055-run-unit-model.md)。
 - CLI 参数、Trust 配置与完整路由契约以 [`install.md`](../guides/install.md) 与
-  `src/cli.rs` 为准；内部页面与资产 URL 必须带 `?__mirador=search|nav|asset` 等
+  `src/cli.rs` 为准；内部页面与资产 URL 必须带 `?__mirador=search|nav|asset|settings|format|archive` 等
   查询标记，不带标记的同路径是普通文件路径。
 
 ## 3. 技术栈与模块
@@ -89,8 +89,9 @@ mirador --root docs --host 127.0.0.1
   origin 只读静态镜像；图片/PDF 内联，图片/音视频可在媒体预览岛查看；SVG 直开带
   sandbox CSP。
 - **压缩包**：ZIP 容器（`.jar`/`.epub`/`.cbz` 等）、tar 家族与 `.7z` 以虚拟目录
-  浏览；解压到进程私有缓存，按路径/mtime/size 复用，带 200 MB/1 GB/2 万条/单条
-  100 MB 上限与穿越/链接/加密拒绝。
+  浏览；解压到进程私有缓存，按路径/mtime/size/链接策略/密码指纹复用，带 200 MB/
+  1 GB/2 万条/单条 100 MB 上限；穿越/重复拒绝，链接条目按 Trust 策略处理（F-136），
+  加密包按密码预览（F-137）。
 - **编码**：只作用于 mirador 生成的预览/搜索；HTML 原文不转码；UTF-32 按二进制
   下载。
 - **临时格式化**：源码页按需加载独立 Worker；第一层内置 Prettier core 与 Java Worker
@@ -151,7 +152,7 @@ bash tests/run-all.sh
 ```
 
 全量验收包含 Rust 单测/渲染兼容/golden、fmt/clippy、文档链接检查、CSS/JS 基线、
-15 个模块 feature 套件、TTY Trust、性能预算与 artifact 冒烟；
+16 个模块 feature 套件、TTY Trust、性能预算与 artifact 冒烟；
 `format-probe.mjs` 与 `visual-walkthrough.mjs` 是独立探针，按需运行；各套件命令见
 [`tests/README.md`](../../tests/README.md)，最近结果见
 [`docs/testing/selftest.md`](../testing/selftest.md)。

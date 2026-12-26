@@ -22,8 +22,8 @@ mirador 是一个**单文件、离线、零外部请求**的只读目录/工作�
   一份独享的 `instances/<名字>/settings.toml`。设置页由按需进程在临时端口提供：
   `mirador settings-link <名字>` 生成运行单元设置页链接，`settings-link --global`
   生成全局设置页链接，均为 10 分钟链接并可重复打开。保存/保存并重启前二次确认；
-  插件开关存各运行单元自己的 `settings.toml`，全局 `plugins.toml` 只存
-  `[formatter_paths]`，各系统工具插件卡片可配置服务器绝对路径（优先于 PATH 探测）。
+  插件开关存各运行单元自己的 `settings.toml`；全局 `plugins.toml` 存格式化器路径与
+  格式化器上传上限，全局设置页可填写服务器绝对路径或上传工具文件，也可修改 Trust。
   `mirador instances` 可列出在线运行单元。
 - **全文搜索**：文件名覆盖所有文件，正文覆盖 Markdown 与文本；分批扫描、渐进追加。
 - **文件内查找与复制**：在文档/源码页内查找并上下切换匹配，一键复制原始全文。
@@ -77,10 +77,12 @@ origin 静态镜像还包含隐藏文件与 `.git` 路径）。其余参数（`-
 `~/Library/Application Support/mirador/`、Linux `$XDG_CONFIG_HOME/mirador/`
 （默认 `~/.config/mirador/`）或 Windows `%APPDATA%\mirador\config\`，可用
 `MIRADOR_CONFIG_DIR` 覆盖。运行单元在 `instances/<名字>/settings.toml`；基础目录
-下 `plugins.toml`（格式化器路径）、`trust.toml` 与 `tools/` 全局共享。设置页不再
+下 `plugins.toml`（格式化器路径与上传上限）、`trust.toml` 与 `tools/` 全局共享；
+Trust/安全级别只在全局设置页修改。设置页不再
 有顶栏入口：`mirador settings-link <名字>`（或 `--global`）按需启动独立设置进程并
-生成 10 分钟设置链接；`mirador instances` 查看在线运行单元。修改配置后点「保存并
-重启」才会落盘生效：设置页立即失效，主服务按同一运行单元名以已保存配置重新启动。
+生成 10 分钟设置链接；`mirador instances` 查看在线运行单元。运行单元页修改配置后
+可点「保存」落盘；要让改动生效，点「保存并重启」：设置页立即失效，主服务按同一
+运行单元名以已保存配置重新启动。
 
 交叉编译 Linux musl 目标时，先构建 Web 资产并复用：
 
