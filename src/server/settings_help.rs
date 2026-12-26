@@ -61,7 +61,7 @@ const FIELD_HELP: &[HelpEntry] = &[
         meaning: "mirador 对外提供的根目录。仅此目录内的文件可被浏览、搜索与导出。",
         default: "启动时所在目录",
         advice: "单独的只读资料目录",
-        note: "保存后写入 Profile；当前运行不改根目录。重启后，Trust 与安全级别按新根目录的配置生效。",
+        note: "保存后写入运行单元配置；当前运行不改根目录。重启后，Trust 与安全级别按新根目录的配置生效。",
     },
     HelpEntry {
         key: "safe",
@@ -523,20 +523,4 @@ pub(super) fn plugin_help(record: &crate::plugin::PluginRecord) -> (String, Stri
     let label = record.descriptor.name.as_str();
     let copy = plugin_copy(record);
     (trigger(&key, label), panel(&key, label, &copy))
-}
-
-/// Trigger and panel for a system formatter's path field.
-pub(super) fn plugin_path_help(command: &str) -> (String, String) {
-    let key = format!("plugin-path-{command}");
-    let label = format!("{command} 可执行文件路径");
-    let copy = HelpCopy {
-        meaning: format!(
-            "指定 {command} 可执行文件的服务器绝对路径。留空时从系统 PATH 自动查找；也可在右侧选择本机文件上传。"
-        ),
-        default: "留空，自动探测 PATH".to_string(),
-        advice: "已能自动找到时留空；否则填写绝对路径".to_string(),
-        note: "上传文件保存到全局 tools/ 目录并自动填入路径，优先于手动填写；找不到或无法使用时回退内置 Prettier。".to_string(),
-        scope: String::new(),
-    };
-    (trigger(&key, &label), panel(&key, &label, &copy))
 }

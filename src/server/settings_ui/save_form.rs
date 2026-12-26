@@ -89,20 +89,6 @@ pub(super) async fn read_save_form(
                 }
             };
             if filename.as_deref().is_some_and(|value| !value.is_empty()) && !bytes.is_empty() {
-                let upload_limit = state.limits.format.max_upload_bytes;
-                if bytes.len() as u64 > upload_limit {
-                    let message = format!(
-                        "可执行文件超过上传上限（{}）",
-                        crate::limits::size_label(upload_limit)
-                    );
-                    return Err(settings_save_early_error(
-                        state,
-                        wants_json,
-                        StatusCode::PAYLOAD_TOO_LARGE,
-                        &message,
-                    )
-                    .await);
-                }
                 formatter_uploads.insert(command.to_string(), bytes.to_vec());
             }
         } else {

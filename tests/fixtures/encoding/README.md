@@ -7,7 +7,7 @@
 
 ```bash
 cargo build --release
-./target/release/mirador --root tests/fixtures/encoding/root --trust --port 8003
+MIRADOR_CONFIG_DIR=/tmp/mirador-encoding-config ./target/release/mirador run encoding --root tests/fixtures/encoding/root --trust --port 8003
 ```
 
 - 自动测试：`node tests/run-feature.mjs encoding`

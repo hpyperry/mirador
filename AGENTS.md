@@ -35,8 +35,8 @@ bash tests/run-all.sh
 本机 `target/` 是本地副产物，不进交付物。体积基线、清理时机与命令见
 [`docs/guides/build-hygiene.md`](docs/guides/build-hygiene.md)。
 
-必须全绿：`cargo test`（含 32 golden 语料）、全部 15 个模块 feature 验收
-（HTTP + headless Chrome）、10 项 pty 信任测试、4 项源码页性能预算；具体计数
+必须全绿：`cargo test`（含 32 golden 语料）、全部 16 个模块 feature 验收
+（HTTP + headless Chrome）、11 项 pty 信任测试、4 项源码页性能预算；具体计数
 以 `docs/testing/selftest.md` 的最近一次全量记录为准，不在这里重复维护。
 
 ## 协作流程
@@ -182,7 +182,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
    顶栏最左是 home 首页图标与导航、居中文件名、全局搜索与主题；不使用自定义品牌标与 favicon；面包屑左对齐放在顶栏与主岛之间
    的缝隙，长路径换行时缝隙自然增高。文件信息右对齐、操作左对齐，固定在主岛顶部
    sticky 栏；窄屏先收「更多」再隐藏文件信息。目录页列表限宽 1100px 居中，文件
-   预览页铺满且首帧直接显示，不做整卡淡入。顶栏、主岛、TOC 岛间距统一 24px。
+   预览页铺满且首帧直接显示，不做整卡淡入。顶栏、主岛、TOC 岛间距统一 32px。
    TOC 岛与主岛同高，目录列表在岛内滚动；**≤900px** 保留移动布局但不再切回整页滚动。
    全站导航是默认收起的浮层（桌面浮岛 / 移动抽屉），不占用正文列。改布局后跑浏览器探针。
 6. **目录 `rel` 带尾斜杠**：`list_dir` 入口会 `trim_end_matches('/')`；新增目录页逻辑
@@ -290,7 +290,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     `.mdx` 是源码/MDX，不按 comrak 渲染。
 20. **目录始终列目录**：不自动寻找 `index.html`/`index.htm`；文件路径带尾斜杠
     （字面或 `%2f`）返回 404，目录缺尾斜杠仍是 301。
-21. **文件编码检测**：BOM → UTF-8 校验 → UTF-16 启发式 → chardetng；只作用于
+21. **文件编码检测**：BOM → 无 BOM UTF-16 启发式 → UTF-8 校验 → chardetng；只作用于
     mirador 生成的预览/搜索。HTML/XHTML 原文不转码、不强制 charset；非 HTML
     文本的 raw/下载 charset 用检测值，UTF-32 按二进制下载；不做手动编码覆盖。
     无 BOM 中文 UTF-16 可能识别失败，检测标签必须如实写“检测编码”。
@@ -319,8 +319,8 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
     [ADR 0045](docs/architecture/adr/0045-unified-material-3-language.md)。
 
 24. **资源加载与压缩**：highlight.js/highlight.css 只在源码页与含 `<pre>` 的文档
-    加载，无代码页面不加载；文本响应走 gzip/br（tower-http），二进制不压缩并保留
-    `Vary: accept-encoding`；vendor CSS 在构建时 minify 但保持独立文件；旧侧栏/
+    加载，无代码页面不加载；响应由 tower-http 默认谓词走 gzip/br（>32 字节且非图片/gRPC/SSE，
+    二进制不另排除）并保留 `Vary: accept-encoding`；vendor CSS 在构建时 minify 但保持独立文件；旧侧栏/
     三列外壳的 CSS 已删除，不要恢复。见 ADR 0038。
 
 25. **字体与图标**：Roboto（正体/斜体）与 Roboto Mono 拉丁子集在 `assets/fonts/`，
@@ -399,7 +399,7 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
 
 ## 容易踩的坑
 
-- **内部 URL**：内部请求必须带 `__mirador=search|nav|asset`；无标记的 `/search`、
+- **内部 URL**：内部请求必须带 `__mirador=search|nav|asset|settings|format|archive`；无标记的 `/search`、
   `/_nav`、`/_assets/*` 是普通文件路径，真实文件优先、缺失 404。GET 搜索表单用
   隐藏字段，不要把标记只放在 action 查询串里。
 - **Markdown 扩展名**：只有 `.md`/`.markdown` 渲染并进 Doc 搜索；`.mdx` 是源码/MDX，
@@ -440,7 +440,8 @@ Single-context: root `GLOSSARY.md` + `docs/architecture/adr/`. See
   `card.scrollTop`/`card.getBoundingClientRect()`，不要假设 `window.scrollY`。
   大源码的 `IntersectionObserver` 要用 `.content-card` 作 `root`。
 - **页面身份**：文档/源码页文件名在顶栏居中，面包屑在缝隙，文件信息与操作在主岛
-  顶部 sticky 栏；操作顺序是「搜索 复制 下载 其余」。搜索页仍用 `PageHead`，
+  顶部 sticky 栏；文档页操作顺序是「搜索 复制 下载 其余」，源码页的实际顺序是
+  「搜索 格式化（有提供者时） 复制 轻量模式下载 预览」。搜索页仍用 `PageHead`，
   错误/信任页用专用面板。不要恢复内容区页头岛、把面包屑塞回主岛，或把操作塞回
   顶栏；窄屏先收「更多」再隐藏信息。Markdown 正文的 H1 仍是文档标题。
 - **文件夹打包下载**：只在可信根且非 `--safe` 时显示；真实目录与压缩包虚拟目录共用同一

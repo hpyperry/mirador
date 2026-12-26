@@ -106,6 +106,9 @@ jobs:
         run: cargo test --locked
       - name: Build release binary
         run: cargo build --release --locked
+      - name: Artifact smoke
+        if: runner.os == 'Linux'
+        run: bash tests/smoke-artifact.sh target/release/mirador
       - name: Module feature suites
         if: runner.os != 'Windows'
         run: node tests/run-feature.mjs
@@ -119,6 +122,35 @@ jobs:
       - name: Source page performance
         if: runner.os == 'Linux'
         run: node tests/perf-source.mjs
+
+  msrv:
+    name: msrv (rust 1.93)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv-1.93
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+      - name: Build web assets
+        working-directory: web
+        run: npm run build:web
+      - name: Check minimum Rust version
+        env:
+          MIRADOR_WEB_PREBUILT: web/dist
+        run: cargo check --locked --all-targets
 
   baseline:
     name: baseline (chromium 111/109/105)
@@ -186,7 +218,7 @@ jobs:
 
   ci:
     name: ci
-    needs: [changes, docs, test, baseline, audit]
+    needs: [changes, docs, test, msrv, baseline, audit]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -196,6 +228,7 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           DOCS_RESULT: ${{ needs.docs.result }}
           TEST_RESULT: ${{ needs.test.result }}
+          MSRV_RESULT: ${{ needs.msrv.result }}
           BASELINE_RESULT: ${{ needs.baseline.result }}
           AUDIT_RESULT: ${{ needs.audit.result }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
@@ -212,7 +245,7 @@ jobs:
             echo "docs-only change; code jobs intentionally skipped"
             exit 0
           fi
-          for pair in "test:$TEST_RESULT" "baseline:$BASELINE_RESULT" "audit:$AUDIT_RESULT"; do
+          for pair in "test:$TEST_RESULT" "msrv:$MSRV_RESULT" "baseline:$BASELINE_RESULT" "audit:$AUDIT_RESULT"; do
             name="${pair%%:*}"
             result="${pair#*:}"
             if [ "$result" != "success" ]; then

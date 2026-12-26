@@ -67,6 +67,20 @@ export async function runGlobalSettingsScenario(check, binary) {
     check.eq('global save rejects a stale revision', stale.status, 409);
     check.includes('global stale save explains the conflict', await stale.text(), '已被其他实例修改');
     check.eq('stale global save leaves the formatter path unchanged', (await readFile(join(configDir, 'plugins.toml'), 'utf8')).includes('/tmp/mirador-global-stale'), false);
+    const missingPluginsRevisionForm = new FormData();
+    missingPluginsRevisionForm.append('csrf', csrf);
+    missingPluginsRevisionForm.append('trust_revision', trustRevision);
+    missingPluginsRevisionForm.append('formatter_path_biome', '/tmp/mirador-global-missing-plugins-revision');
+    const missingPluginsRevision = await fetch(clean, { method: 'POST', headers: { cookie: opened.cookie }, body: missingPluginsRevisionForm, redirect: 'manual' });
+    check.eq('global save rejects a missing plugins_revision', missingPluginsRevision.status, 400);
+    check.eq('missing plugins_revision leaves global settings unchanged', (await readFile(join(configDir, 'plugins.toml'), 'utf8')).includes('/tmp/mirador-global-missing-plugins-revision'), false);
+    const missingTrustRevisionForm = new FormData();
+    missingTrustRevisionForm.append('csrf', csrf);
+    missingTrustRevisionForm.append('plugins_revision', pluginsRevision);
+    missingTrustRevisionForm.append('formatter_path_biome', '/tmp/mirador-global-missing-trust-revision');
+    const missingTrustRevision = await fetch(clean, { method: 'POST', headers: { cookie: opened.cookie }, body: missingTrustRevisionForm, redirect: 'manual' });
+    check.eq('global save rejects a missing trust_revision', missingTrustRevision.status, 400);
+    check.eq('missing trust_revision leaves global settings unchanged', (await readFile(join(configDir, 'plugins.toml'), 'utf8')).includes('/tmp/mirador-global-missing-trust-revision'), false);
 
     const newRoot = join(dir, 'root-new');
     await mkdir(newRoot, { recursive: true });

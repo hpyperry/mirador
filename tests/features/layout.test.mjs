@@ -428,8 +428,27 @@ export default async function run(check) {
     await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     check.eq('keyboard enter on toc island link still navigates', await page.waitFor(`document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'long-section-10'`, 2000), true);
-    await page.goto(`${server.url}/no-toc.md`);
-    check.eq('no-toc stays single column', await page.evaluate(`document.body.dataset.hasToc !== '1'`), true);
+    for (const width of [1440, 1200]) {
+      await page.setViewport(width, 900);
+      await page.goto(`${server.url}/no-toc.md`);
+      check.eq(`no-toc stays single column at ${width}px`, await page.evaluate(`document.body.dataset.hasToc !== '1'`), true);
+      const noTocLayout = await page.evaluate(`(() => {
+        const shell = document.querySelector('.shell');
+        const main = document.querySelector('.main');
+        const card = document.querySelector('.content-card');
+        const rail = document.getElementById('toc-rail');
+        const shellHeight = shell.getBoundingClientRect().height;
+        const rows = getComputedStyle(shell).gridTemplateRows.split(' ').filter(Boolean);
+        return {
+          railDisplay: rail ? getComputedStyle(rail).display : null,
+          rows: rows.length,
+          mainFills: Math.abs(main.getBoundingClientRect().height - shellHeight) <= 1,
+          cardFills: Math.abs(card.getBoundingClientRect().height - shellHeight) <= 1,
+        };
+      })()`);
+      check.eq(`no-toc hidden rail takes no grid row at ${width}px`, noTocLayout.railDisplay === 'none' && noTocLayout.rows === 1, true, JSON.stringify(noTocLayout));
+      check.eq(`no-toc main island fills the available height at ${width}px`, noTocLayout.mainFills && noTocLayout.cardFills, true, JSON.stringify(noTocLayout));
+    }
 
     // F-72: keyboard/focus contracts for overlays and modifier keys.
     await page.setViewport(1200, 900);
@@ -501,6 +520,7 @@ export default async function run(check) {
       const a = document.createElement('a');
       a.id = 'probe-long';
       a.href = '/long.md';
+      a.dataset.loadingScene = 'preview';
       a.textContent = 'probe';
       document.body.appendChild(a);
     })()`);
@@ -579,6 +599,46 @@ export default async function run(check) {
       JSON.stringify(log.events),
     );
 
+    // Whitelist opt-in: an otherwise identical unmarked preview link must not
+    // arm the delayed overlay.
+    await page.goto(`${server.url}/doc.md`);
+    await installLoadingRecorder(page);
+    await setNetworkLatency(page, 900);
+    await page.evaluate(`(() => {
+      const a = document.createElement('a');
+      a.id = 'probe-unmarked';
+      a.href = '/long.md';
+      a.textContent = 'unmarked';
+      document.body.appendChild(a);
+      sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now())));
+      a.click();
+    })()`);
+    check.eq('unmarked preview link still navigates', await page.waitFor(`location.pathname === '/long.md' && document.readyState === 'complete'`, 9000), true);
+    await setNetworkLatency(page, 0);
+    log = await readLoadingEvents(page);
+    check.eq('unmarked same-origin link never schedules a loading overlay', showEvents(log).length === 0, true);
+
+    // The server marks previews, extraction entries and generic page links;
+    // a file that can only download has no scene and never arms the overlay.
+    await page.goto(`${server.url}/`);
+    const directDownload = await page.evaluate(`(() => {
+      const row = document.querySelector('.dir-row[data-file="unknown.junk"]');
+      const preview = document.querySelector('.dir-row[data-file="doc.md"] .nm');
+      const download = row?.querySelector('.dl[href*="download=1"]');
+      return {
+        exists: Boolean(row),
+        marker: row?.querySelector('.nm')?.getAttribute('data-loading-scene') ?? null,
+        preview: preview?.getAttribute('data-loading-scene') ?? null,
+        download: download ? download.hasAttribute('data-loading-scene') : null,
+      };
+    })()`);
+    check.eq('directory preview link carries the server-selected preview scene', directDownload.preview, 'preview', JSON.stringify(directDownload));
+    check.eq('direct-download file link carries no loading scene', directDownload.exists && directDownload.marker === null && directDownload.download === false, true, JSON.stringify(directDownload));
+    await installLoadingRecorder(page);
+    await page.evaluate(`document.querySelector('.dir-row[data-file="unknown.junk"] .nm')?.click()`);
+    await sleep(320);
+    check.eq('clicking a direct-download file never shows a loading overlay', await page.evaluate(`location.pathname === '/' && document.querySelector('.loading-overlay') === null`), true);
+
     // Exclusions: downloads, new tabs, modifier/middle clicks, hash jumps and
     // external origins never get the full-page loading overlay.
     await page.goto(`${server.url}/doc.md`);
@@ -590,11 +650,11 @@ export default async function run(check) {
         for (const [key, value] of Object.entries(attrs)) a.setAttribute(key, value);
         document.body.appendChild(a);
       };
-      add('probe-blank', { href: '/long.md', target: '_blank' });
-      add('probe-download-attr', { href: '/long.md', download: '' });
-      add('probe-download-query', { href: '/long.md?download=1' });
-      add('probe-hash', { href: '#section-b' });
-      add('probe-meta', { href: '/long.md' });
+      add('probe-blank', { href: '/long.md', target: '_blank', 'data-loading-scene': 'preview' });
+      add('probe-download-attr', { href: '/long.md', download: '', 'data-loading-scene': 'preview' });
+      add('probe-download-query', { href: '/long.md?download=1', 'data-loading-scene': 'preview' });
+      add('probe-hash', { href: '#section-b', 'data-loading-scene': 'preview' });
+      add('probe-meta', { href: '/long.md', 'data-loading-scene': 'preview' });
       const meta = document.getElementById('probe-meta');
       meta.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:9999;padding:8px 14px;background:#fff;color:#000';
     })()`);
@@ -638,7 +698,7 @@ export default async function run(check) {
     const externalUrl = `http://127.0.0.1:${slowExternal.address().port}/slow`;
     try {
       await installLoadingRecorder(page);
-      await page.evaluate(`(() => { const a = document.createElement('a'); a.id = 'probe-external'; a.href = '${externalUrl}'; a.textContent = 'external'; document.body.appendChild(a); a.click(); })()`);
+      await page.evaluate(`(() => { const a = document.createElement('a'); a.id = 'probe-external'; a.href = '${externalUrl}'; a.dataset.loadingScene = 'preview'; a.textContent = 'external'; document.body.appendChild(a); a.click(); })()`);
       check.eq('external link navigates normally', await page.waitFor(`location.origin !== '${server.url}' && document.readyState === 'complete'`, 6000), true);
       await page.goto(`${server.url}/doc.md`);
       log = await readLoadingEvents(page);
@@ -675,6 +735,7 @@ export default async function run(check) {
       const a = document.createElement('a');
       a.id = 'probe-dir';
       a.href = '/';
+      a.dataset.loadingScene = 'generic';
       a.textContent = 'dir';
       document.body.appendChild(a);
       sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now())));
@@ -719,7 +780,7 @@ export default async function run(check) {
     check.eq('reduced motion disables ripple', await motionPage.evaluate(`document.querySelector('.md-ripple') === null`), true);
     await installLoadingRecorder(motionPage);
     await setNetworkLatency(motionPage, 900);
-    await motionPage.evaluate(`(() => { const a = document.createElement("a"); a.href = "/long.md"; a.id = "motion-probe"; document.body.appendChild(a); a.click(); })()`);
+    await motionPage.evaluate(`(() => { const a = document.createElement("a"); a.href = "/long.md"; a.id = "motion-probe"; a.dataset.loadingScene = "preview"; document.body.appendChild(a); a.click(); })()`);
     check.eq("reduced motion navigation lands", await motionPage.waitFor(`location.pathname === "/long.md" && document.readyState === "complete"`, 9000), true);
     await setNetworkLatency(motionPage, 0);
     const motionLog = await readLoadingEvents(motionPage);

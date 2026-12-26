@@ -57,12 +57,13 @@ export default async function run(check) {
     check.eq('settings page has no site topbar', settingsHtml.includes('class="topbar"'), false);
     check.eq('settings page has no nav panel or search', settingsHtml.includes('id="nav-panel"') || settingsHtml.includes('id="search-pop"'), false);
     check.includes('settings page mounts only the settings island', settingsHtml, 'data-islands="settings"');
-    check.includes('settings page shows the run-unit name', settingsText(settingsHtml, 'settings-profile-name'), server.unitName);
+    check.includes('settings page shows the run-unit name', settingsText(settingsHtml, 'settings-unit-name'), server.unitName);
     check.eq('run-unit settings page has no profile dialog', settingsHtml.includes('id="settings-profile-dialog"'), false);
     check.eq('run-unit settings page has no profile name field', /name="profile_name"/.test(settingsHtml), false);
     check.eq('removed settings port is not rendered', settingsHtml.includes('name="settings_port"'), false);
     check.eq('removed port tries is not rendered', settingsHtml.includes('name="port_tries"'), false);
     check.includes('settings form renders max preview', settingsHtml, 'name="max_preview"');
+    check.eq('run-unit settings page omits the global formatter upload limit', settingsHtml.includes('format_max_upload_bytes'), false);
     check.includes('settings page has save-and-restart action', settingsHtml, '保存并重启');
     check.includes('settings page has plain save action', settingsHtml, 'value="save"');
     check.eq('settings page has no run-unit kind badge after the heading', /class="settings-config-kind/.test(settingsHtml), false);
@@ -97,6 +98,12 @@ export default async function run(check) {
     check.eq('stale settings_revision is rejected', stale.status, 409);
     check.includes('stale revision explains the conflict', await stale.text(), '已被其他实例修改');
     check.eq('stale save does not overwrite the file', (await readFile(server.settingsPath, 'utf8')).includes('max_preview = "3K"'), false);
+    const missingRevisionValues = { ...settingsFormValues(savedHtml), action: 'save', max_preview: '4K' };
+    delete missingRevisionValues.settings_revision;
+    const missingRevision = await postSettings(server, cookie, missingRevisionValues);
+    check.eq('settings save without settings_revision is rejected', missingRevision.status, 400);
+    check.includes('missing settings_revision explains the failure', await missingRevision.text(), '缺少配置版本');
+    check.eq('missing revision does not write settings', (await readFile(server.settingsPath, 'utf8')).includes('max_preview = "4K"'), false);
 
     const refreshed = await readSettingsPage(server, cookie);
     check.includes('refreshed settings page reads the disk value', refreshed, 'value="2"');
@@ -113,7 +120,7 @@ export default async function run(check) {
     check.eq('new link works after restart', reopened.status, 303);
     const afterPage = await readSettingsPage(server, reopened.cookie);
     check.includes('page shows the saved value after restart', afterPage, 'value="2"');
-    check.includes('page shows the run-unit name after restart', settingsText(afterPage, 'settings-profile-name'), server.unitName);
+    check.includes('page shows the run-unit name after restart', settingsText(afterPage, 'settings-unit-name'), server.unitName);
 
     await page.setViewport(1440, 900);
     await page.goto(newLink);
@@ -128,6 +135,18 @@ export default async function run(check) {
       true,
     );
     check.eq('instance settings has no island errors', await page.evaluate('window.__miradorIslands.errors.length'), 0);
+    check.eq(
+      'settings page exposes every field help trigger with a matching panel',
+      await page.evaluate(`(() => {
+        const triggers = [...document.querySelectorAll('#settings-page .field-help-trigger')];
+        const panels = [...document.querySelectorAll('#settings-page .field-help')];
+        const ids = new Set(triggers.map((trigger) => trigger.getAttribute('aria-controls')));
+        return triggers.length === 53 && panels.length === 53 && ids.size === 53 &&
+          triggers.every((trigger) => document.getElementById(trigger.getAttribute('aria-controls') || '')?.classList.contains('field-help')) &&
+          panels.every((panel) => ids.has(panel.id) && Boolean(panel.querySelector('.field-help__meaning')?.textContent?.trim()));
+      })()`),
+      true,
+    );
     const preInlineSave = JSON.parse(await page.evaluate(`JSON.stringify({
       settingsRevision: document.querySelector('[name="settings_revision"]').value,
       hasBadge: document.querySelector('#settings-config-banner .settings-config-kind') !== null,

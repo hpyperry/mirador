@@ -36,7 +36,6 @@ export default async function run(check) {
     check.includes('archive xhtml source preview points to archive path', xhtmlSource.text, 'href="/sample.epub/OEBPS/chapter1.xhtml"');
     const epubDir = await fetchText(`${server.url}/sample.epub/OEBPS/`);
     check.includes('archive dir xhtml source entry', epubDir.text, 'href="/sample.epub/OEBPS/chapter1.xhtml?raw=1"');
-
     // #217: `.xhtml` / `.xht` inside archives follow the same HTML rules and
     // `.mf` stays a source-only text file.
     const xhtmlZipRoot = await fetchText(`${server.url}/xhtml.zip/`);
@@ -78,7 +77,6 @@ export default async function run(check) {
     check.includes('encrypted prompt is no-store', encPrompt.headers.get('cache-control') || '', 'no-store');
     check.includes('encrypted prompt uses a password field', encPrompt.text, 'type="password"');
     check.includes('encrypted prompt keeps password out of autofill', encPrompt.text, 'autocomplete="off"');
-
     const wrongZip = await unlockArchive(server.url, 'encrypted.zip/', 'not-the-password');
     check.eq('wrong zip password is rejected', wrongZip.status, 401);
     check.eq('wrong zip password uses the error envelope', wrongZip.json?.status, 'error');
@@ -86,7 +84,6 @@ export default async function run(check) {
     check.eq('wrong password sets no session cookie', wrongZip.setCookie, '');
     check.excludes('wrong password response leaks no entry name', wrongZip.text, 'secret.txt');
     check.excludes('wrong password response leaks no content', wrongZip.text, 'secret payload');
-
     // ZipCrypto fixture: wrong -> 401, right -> ready + one-shot entry pass.
     const okZip = await unlockArchive(server.url, 'encrypted.zip/', 'secret');
     check.eq('zipcrypto password accepted', okZip.status, 200);
@@ -114,7 +111,6 @@ export default async function run(check) {
     });
     check.includes('revoked session prompt hides stale entry', zipStale.text, 'archive-unlock-dialog');
     check.excludes('revoked session does not leak entry content', zipStale.text, 'secret payload');
-
     // AES-256 ZIP: listing, markdown, image subresource and refresh.
     const aesOk = await unlockArchive(server.url, 'encrypted-aes.zip/', 'aes-pass');
     check.eq('aes zip password accepted', aesOk.status, 200);
@@ -165,7 +161,6 @@ export default async function run(check) {
     check.includes('refresh asks for the password again', aesRefresh.text, 'archive-unlock-dialog');
     check.excludes('refresh does not leak entries', aesRefresh.text, 'secret.md');
     check.includes('refresh clears the saved unlock cookie', aesRefresh.headers.get('set-cookie') || '', 'Max-Age=0');
-
     // 7z: header-encrypted and data-only (plain header) both prompt.
     const wrong7z = await unlockArchive(server.url, 'encrypted.7z/', 'wrong');
     check.eq('wrong 7z password rejected', wrong7z.status, 401);
@@ -187,7 +182,6 @@ export default async function run(check) {
     check.eq('data-only 7z password accepted', data7z.status, 200);
     const data7zLanding = await fetchText(`${server.url}/encrypted-data.7z/`, { headers: { cookie: data7z.cookie } });
     check.includes('data-only 7z lists entries', data7zLanding.text, 'secret.txt');
-
     // Partially encrypted ZIP: any encrypted entry gates the whole archive,
     // plain entries are not exposed before the password verifies, and one
     // password opens both encrypted and plain entries afterwards.
@@ -209,7 +203,6 @@ export default async function run(check) {
       headers: { cookie: partialOk.cookie, referer: `${server.url}/partial-encrypted.zip/` },
     });
     check.includes('partial zip encrypted entry readable after unlock', partialLocked.text, '部分加密机密文本');
-
     // A plain outer archive with an encrypted inner archive: the outer root
     // lists normally, only the inner layer asks, and cancel returns to the
     // outer root instead of the real parent directory.
@@ -227,7 +220,6 @@ export default async function run(check) {
       headers: { cookie: plainOuterOk.cookie },
     });
     check.includes('encrypted inner of a plain outer lists entries after unlock', plainOuterLanding.text, 'secret.md');
-
     // Nested encrypted layers ask separately: outer ZIP -> inner AES ZIP ->
     // inner header-encrypted 7z, each with its own password.
     const outerOk = await unlockArchive(server.url, 'double-encrypted.zip/', 'outer-pass');
@@ -563,6 +555,11 @@ export default async function run(check) {
     const cleanArchive = await fetchText(`${server.url}/sample.zip/`);
     check.excludes('clean archive has no skipped-entry notice', cleanArchive.text, 'archive-notice');
     check.excludes('clean archive renders no notice marker', cleanArchive.text, 'archive-notices');
+    check.eq(
+      'archive header shows the archive size and entry count',
+      cleanArchive.text.includes('1.1 KB') && cleanArchive.text.includes('5 个条目'),
+      true,
+    );
 
     // #202: virtual archive folders expose the same prepare/token folder zip
     // flow as real directories.
@@ -676,6 +673,12 @@ export default async function run(check) {
       if (!details || !trigger || !panel || !head || !list) return null;
       const t = trigger.getBoundingClientRect();
       const h = head.getBoundingClientRect();
+      const visibleControls = [...head.querySelectorAll('a, button, .island-meta-item')]
+        .filter((element) => !details.contains(element))
+        .filter((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== 'hidden';
+        });
       return {
         titles: Array.from(panel.querySelectorAll('.archive-notice-title')).map((el) => el.textContent),
         itemCount: panel.querySelectorAll('.archive-notice').length,
@@ -686,6 +689,11 @@ export default async function run(check) {
         panelHidden: getComputedStyle(panel).visibility === 'hidden',
         belowHead: list.getBoundingClientRect().top >= h.bottom - 1,
         noOverflow: document.documentElement.scrollWidth <= window.innerWidth + 1,
+        hasVisibleControls: visibleControls.length > 0,
+        noOverlap: visibleControls.every((element) => {
+          const r = element.getBoundingClientRect();
+          return r.right <= t.left || r.left >= t.right || r.bottom <= t.top || r.top >= t.bottom;
+        }),
       };
     })()`);
     check.eq('archive notices merge into one top-right marker', [noticeShape?.absolute, noticeShape?.inHead, noticeShape?.topRight, noticeShape?.noOverflow], [true, true, true, true]);
@@ -693,6 +701,7 @@ export default async function run(check) {
     check.eq('archive notice marker count matches the merged items', [noticeShape?.itemCount, noticeShape?.count], [2, '2']);
     check.eq('archive notice bubble starts closed', noticeShape?.panelHidden, true);
     check.eq('archive notice marker does not push the directory header', noticeShape?.belowHead, true);
+    check.eq('archive notice marker does not overlap visible header controls', [noticeShape?.hasVisibleControls, noticeShape?.noOverlap], [true, true]);
     const noticePoint = await page.evaluate(`(() => {
       const rect = document.querySelector('.archive-notices-trigger').getBoundingClientRect();
       return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
@@ -1230,22 +1239,26 @@ export default async function run(check) {
     check.includes('settings page exposes archive max depth field', settingsHtml, 'name="archive_max_depth"');
     check.eq('settings page default archive max depth', settingsField(settingsHtml, 'archive_max_depth'), '2');
     const invalidDepth = await postSettings(server, settingsSession.cookie, settingsFormValues(settingsHtml, {
-      archive_max_depth: '6', profile_name: 'nested-depth', action: 'save',
+      archive_max_depth: '6', action: 'save',
     }));
     check.eq('settings rejects out-of-range archive depth', invalidDepth.status, 400);
     const invalidDepthHtml = await invalidDepth.text();
     check.includes('settings archive depth range error', invalidDepthHtml, '压缩包最大嵌套深度必须是 1–5 的整数');
     const retryHtml = await readSettingsPage(server, settingsSession.cookie);
     const validDepth = await postSettings(server, settingsSession.cookie, settingsFormValues(retryHtml, {
-      archive_max_depth: '3', profile_name: 'nested-depth', action: 'save',
+      archive_max_depth: '3', action: 'save',
     }));
     check.eq('settings saves archive depth', validDepth.status, 303);
     const savedDepthHtml = await readSettingsPage(server, settingsSession.cookie);
     check.eq('settings page reflects saved archive depth', settingsField(savedDepthHtml, 'archive_max_depth'), '3');
 
     // #208: --archive-max-depth range and lazy layer entry.
-    const badDepth = spawnSync(server.binary, ['--root', join(FIXTURES, 'archives/root'), '--archive-max-depth', '6'], { encoding: 'utf8', timeout: 5000 });
+    const badDepth = spawnSync(server.binary, ['run', 'bad-depth', '--root', join(FIXTURES, 'archives/root'), '--archive-max-depth', '6'], {
+      env: { ...process.env, MIRADOR_CONFIG_DIR: server.configDir },
+      encoding: 'utf8', timeout: 5000,
+    });
     check.eq('archive max depth CLI rejects out of range', badDepth.status !== 0, true);
+    check.includes('archive max depth CLI explains the range error', `${badDepth.stderr}${badDepth.stdout}`, '--archive-max-depth');
     for (const depth of [1, 3, 5]) {
       const deeper = await startServer({
         root: join(FIXTURES, 'archives/root'),

@@ -7,7 +7,7 @@
 
 ```bash
 cargo build --release
-./target/release/mirador --root tests/fixtures/media/root --trust --port 8003
+MIRADOR_CONFIG_DIR=/tmp/mirador-media-config ./target/release/mirador run media --root tests/fixtures/media/root --trust --port 8003
 ```
 
 - 自动测试：`node tests/run-feature.mjs media`

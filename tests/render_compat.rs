@@ -1055,6 +1055,19 @@ fn badge_image_inside_link_is_not_wrapped() {
 }
 
 #[test]
+fn badge_image_inside_emphasized_link_is_not_wrapped() {
+    for src in ["[**![i](p.png)**](u.md)", "[*![i](p.png)*](u.md)"] {
+        let out = r(src);
+        assert!(!out.contains("class=\"zoom\""), "{src}: {out}");
+        assert_eq!(out.matches("<a ").count(), 1, "{src}: {out}");
+        assert!(
+            out.contains("<img src=\"/docs/p.png\" alt=\"i\" />"),
+            "{out}"
+        );
+    }
+}
+
+#[test]
 fn image_wrapped_in_every_block_context() {
     for src in [
         "## 图 ![x](p.png)",

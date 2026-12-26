@@ -79,7 +79,6 @@ pub(super) struct LimitFields {
     search_max_hits: usize,
     search_hits_per_file: usize,
     folder_zip_max_bytes: String,
-    format_max_upload_bytes: String,
     format_max_output_bytes: String,
     format_max_concurrency: usize,
 }
@@ -160,11 +159,6 @@ pub(super) fn resource_limits_from_form(
             "folder_zip_max_bytes",
             "--folder-zip-max-bytes",
             TEXT_FOLDER_ZIP_MAX_BYTES,
-        )?,
-        format_max_upload_bytes: size(
-            "format_max_upload_bytes",
-            "--format-max-upload-bytes",
-            TEXT_FORMAT_MAX_UPLOAD_BYTES,
         )?,
         format_max_output_bytes: size(
             "format_max_output_bytes",
@@ -257,7 +251,6 @@ pub(crate) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
         search_max_hits: Some(limits.search_max_hits),
         search_hits_per_file: Some(limits.search_hits_per_file),
         folder_zip_max_bytes: Some(limits.folder_zip_max_bytes),
-        format_max_upload_bytes: Some(limits.format_max_upload_bytes),
         format_max_output_bytes: Some(limits.format_max_output_bytes),
         format_max_concurrency: Some(limits.format_max_concurrency),
         archive_max_depth: Some(archive_max_depth),
@@ -288,20 +281,7 @@ pub(super) async fn validate_listen_preflight(
     Ok(())
 }
 
-pub(super) fn save_uploaded_tool(
-    base_dir: &Path,
-    command: &str,
-    bytes: &[u8],
-) -> Result<PathBuf, String> {
-    use std::io::Write;
-    let tools_dir = base_dir.join("tools");
-    std::fs::create_dir_all(&tools_dir)
-        .map_err(|error| format!("无法创建工具目录 {}：{error}", tools_dir.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tools_dir, std::fs::Permissions::from_mode(0o755));
-    }
+pub(super) fn uploaded_tool_path(base_dir: &Path, command: &str, bytes: &[u8]) -> PathBuf {
     let digest = {
         use sha2::{Digest, Sha256};
         let hash = Sha256::digest(bytes);
@@ -316,7 +296,24 @@ pub(super) fn save_uploaded_tool(
     } else {
         format!("{command}-{digest}")
     };
-    let target = tools_dir.join(file_name);
+    base_dir.join("tools").join(file_name)
+}
+
+pub(super) fn save_uploaded_tool(
+    base_dir: &Path,
+    command: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, String> {
+    use std::io::Write;
+    let tools_dir = base_dir.join("tools");
+    std::fs::create_dir_all(&tools_dir)
+        .map_err(|error| format!("无法创建工具目录 {}：{error}", tools_dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tools_dir, std::fs::Permissions::from_mode(0o755));
+    }
+    let target = uploaded_tool_path(base_dir, command, bytes);
     let temp = tools_dir.join(format!(".{command}.tmp"));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);

@@ -110,7 +110,6 @@ impl Default for FolderZipLimits {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FormatLimits {
-    pub max_upload_bytes: u64,
     pub max_output_bytes: u64,
     pub max_concurrency: usize,
 }
@@ -118,7 +117,6 @@ pub struct FormatLimits {
 impl Default for FormatLimits {
     fn default() -> Self {
         Self {
-            max_upload_bytes: DEFAULT_FORMAT_MAX_UPLOAD_BYTES,
             max_output_bytes: DEFAULT_FORMAT_MAX_OUTPUT_BYTES,
             max_concurrency: DEFAULT_FORMAT_MAX_CONCURRENCY,
         }
@@ -184,9 +182,6 @@ impl Limits {
             return Err("文件夹打包临时 zip 上限必须大于 0".to_string());
         }
         let format = &self.format;
-        if format.max_upload_bytes == 0 {
-            return Err("格式化器上传上限必须大于 0".to_string());
-        }
         if format.max_output_bytes == 0 {
             return Err("格式化输出上限必须大于 0".to_string());
         }
@@ -302,7 +297,6 @@ mod tests {
         assert_eq!(limits.search.max_hits, 200);
         assert_eq!(limits.search.hits_per_file, 5);
         assert_eq!(limits.folder_zip.max_bytes, 256 * 1024 * 1024);
-        assert_eq!(limits.format.max_upload_bytes, 256 * 1024 * 1024);
         assert_eq!(limits.format.max_output_bytes, 32 * 1024 * 1024);
         assert_eq!(limits.format.max_concurrency, 2);
         assert!(limits.validate().is_ok());
@@ -314,7 +308,7 @@ mod tests {
 
     #[test]
     fn zero_never_means_unlimited_and_bounds_are_enforced() {
-        let cases: [(&str, Limits); 12] = [
+        let cases: [(&str, Limits); 11] = [
             (
                 "压缩包最大体积",
                 Limits {
@@ -419,16 +413,6 @@ mod tests {
                 "文件夹打包临时 zip",
                 Limits {
                     folder_zip: FolderZipLimits { max_bytes: 0 },
-                    ..Default::default()
-                },
-            ),
-            (
-                "格式化器上传",
-                Limits {
-                    format: FormatLimits {
-                        max_upload_bytes: 0,
-                        ..Default::default()
-                    },
                     ..Default::default()
                 },
             ),

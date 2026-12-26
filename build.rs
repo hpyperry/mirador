@@ -33,6 +33,7 @@ fn main() {
     }
     emit_tree(Path::new("web/src"));
     for path in [
+        "theme.json",
         "web/build.mjs",
         "web/package.json",
         "web/package-lock.json",

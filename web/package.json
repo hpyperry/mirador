@@ -1,7 +1,7 @@
 {
   "name": "mirador-web",
   "private": true,
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "SEE LICENSE IN ../LICENSE",
   "version": "4.2.0",
   "type": "module",
   "scripts": {

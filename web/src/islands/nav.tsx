@@ -15,6 +15,7 @@ interface NavNode {
   type: "dir" | "file";
   href?: string;
   file_kind?: "doc" | "text" | "image" | "pdf" | "binary";
+  loading_scene?: "preview" | "extract" | "generic";
   children?: NavNode[];
 }
 
@@ -240,6 +241,7 @@ function TreeNode({
     <a
       class={`nav-row nav-file${active ? " is-active" : ""}`}
       href={node.href}
+      data-loading-scene={node.loading_scene}
       style={{ paddingLeft }}
       aria-current={active ? "page" : undefined}
       onClick={onNavigate}

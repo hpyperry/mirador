@@ -67,7 +67,7 @@ fn crumbs_html(rel: &str, kind: PageKind) -> String {
         } else {
             html.push_str("<a href=\"");
             html.push_str(&escape_html(&encode_path(&accumulated)));
-            html.push_str("/\">");
+            html.push_str("/\" data-loading-scene=\"generic\">");
             html.push_str(&escape_html(part));
             html.push_str("</a>");
         }
@@ -76,7 +76,10 @@ fn crumbs_html(rel: &str, kind: PageKind) -> String {
 }
 
 pub(super) fn page_crumbs(state: &AppState, rel: &str, kind: PageKind) -> String {
-    let root = format!("<a href=\"/\">{}</a>", escape_html(&root_name(state)));
+    let root = format!(
+        "<a href=\"/\" data-loading-scene=\"generic\">{}</a>",
+        escape_html(&root_name(state))
+    );
     let tail = crumbs_html(rel, kind);
     if tail.is_empty() {
         format!("{}{root}", icon("folder"))
@@ -185,6 +188,7 @@ pub(super) enum PageAction {
         icon: &'static str,
         primary: bool,
         aria: Option<&'static str>,
+        loading_scene: Option<&'static str>,
     },
     Button {
         id: &'static str,
@@ -204,6 +208,7 @@ impl PageAction {
             icon,
             primary: false,
             aria: None,
+            loading_scene: None,
         }
     }
 
@@ -241,6 +246,13 @@ impl PageAction {
         self
     }
 
+    pub(super) fn loading(mut self, scene: &'static str) -> Self {
+        if let Self::Link { loading_scene, .. } = &mut self {
+            *loading_scene = Some(scene);
+        }
+        self
+    }
+
     fn render(&self) -> String {
         match self {
             Self::Link {
@@ -249,8 +261,9 @@ impl PageAction {
                 icon: icon_name,
                 primary,
                 aria,
+                loading_scene,
             } => format!(
-                "<a class=\"action{primary}\" href=\"{href}\" data-tip=\"{label}\"{aria}>\
+                "<a class=\"action{primary}\" href=\"{href}\"{loading} data-tip=\"{label}\"{aria}>\
                  {icon}<span>{label}</span></a>",
                 primary = if *primary { " primary" } else { "" },
                 href = escape_html(href),
@@ -258,7 +271,10 @@ impl PageAction {
                     .map(|aria| format!(" aria-label=\"{}\"", escape_html(aria)))
                     .unwrap_or_else(|| format!(" aria-label=\"{}\"", escape_html(label))),
                 icon = icon(icon_name),
-                label = escape_html(label)
+                label = escape_html(label),
+                loading = loading_scene
+                    .map(|scene| format!(" data-loading-scene=\"{scene}\""))
+                    .unwrap_or_default()
             ),
             Self::Button {
                 id,
@@ -339,8 +355,13 @@ pub(super) fn island_head_html(
     } else {
         " data-has-meta=\"1\""
     };
+    let notice_attr = if notices.is_empty() {
+        ""
+    } else {
+        " data-has-notice=\"1\""
+    };
     Some(format!(
-        "<div class=\"island-head\"{meta_attr}><div class=\"island-actions\">{actions_html}</div>\
+        "<div class=\"island-head\"{meta_attr}{notice_attr}><div class=\"island-actions\">{actions_html}</div>\
          <div class=\"more-menu island-more\"><button class=\"icon-btn more-btn\" type=\"button\" \
          aria-label=\"更多\" data-tip=\"更多\" aria-expanded=\"false\">{more}\
          <span class=\"more-label\">更多</span></button>\
@@ -523,10 +544,12 @@ fn topbar_search(query: &str, dir: &str, content_search: bool) -> String {
     format!(
         "<div class=\"search-wrap\">\
          <a class=\"icon-btn search-open\" id=\"search-open\" href=\"/search?__mirador=search{dir_href}\" \
+         data-loading-scene=\"generic\" \
          aria-label=\"全局搜索\" data-tip=\"全局搜索\" \
          aria-expanded=\"false\">{search}</a>\
          <div class=\"search-pop\" id=\"search-pop\" hidden>\
-         <form class=\"search-form\" id=\"search-form\" action=\"/search\" method=\"get\" role=\"search\">\
+         <form class=\"search-form\" id=\"search-form\" action=\"/search\" method=\"get\" role=\"search\" \
+         data-loading-scene=\"search\">\
          <input type=\"hidden\" name=\"__mirador\" value=\"search\">{dir_input}\
          {search}<input id=\"search-input\" type=\"search\" name=\"q\" value=\"{query}\" \
          placeholder=\"{placeholder}\" aria-label=\"{placeholder}\" autocomplete=\"off\">\
@@ -606,66 +629,26 @@ fn page_islands(state: &AppState, page: &Page, is_doc: bool, source_lite: bool) 
     islands.join(" ")
 }
 
-/// Fill in the profile location from the runtime record when the instance was
-/// started without a profile argument but the record knows where it lives.
-fn adopt_runtime_profile_location(state: &AppState) {
-    if let Some(runtime) = state.runtime.as_ref()
-        && let Some(record) = instance::read_runtime_record_unchecked(
-            &runtime.instance.base_dir,
-            &runtime.instance.code,
-        )
-        && record.kind == instance::InstanceKind::Profile
-        && runtime.instance.profile_location().is_none()
-        && let Some(config_dir) = record.config_dir.as_ref()
-    {
-        runtime
-            .instance
-            .set_profile_location(instance::InstanceLocation {
-                config_id: record
-                    .config_id
-                    .clone()
-                    .or_else(|| record.profile.clone())
-                    .unwrap_or_else(|| "profile".to_string()),
-                config_dir: PathBuf::from(config_dir),
-                profile: record.profile.clone(),
-            });
-    }
-}
-
 fn instance_info_html(state: &AppState) -> String {
     state
         .runtime
         .as_ref()
         .map(|runtime| {
-            let code = escape_html(&runtime.instance.unit_name());
-            let (kind_key, kind_label, profile_value) = match runtime.instance.profile_location() {
-                Some(location) => ("profile", "运行单元", location.display_name()),
-                None => ("ephemeral", "运行单元", "无（仅内存配置）".to_string()),
-            };
-            let kind_class = if kind_key == "profile" { " is-profile" } else { "" };
+            let unit = escape_html(&runtime.instance.unit_name());
             let info_icon = icon("info");
             format!(
                 "<div class=\"instance-wrap\">\
                  <button class=\"icon-btn instance-toggle\" id=\"instance-toggle\" type=\"button\" \
                  aria-label=\"实例信息\" aria-expanded=\"false\" aria-controls=\"instance-pop\" data-tip=\"实例信息\">{info_icon}</button>\
-                 <div class=\"instance-pop\" id=\"instance-pop\" hidden role=\"dialog\" aria-label=\"实例信息\" \
-                 data-instance-code=\"{code}\" data-instance-kind=\"{kind_key}\">\
+                 <div class=\"instance-pop\" id=\"instance-pop\" hidden role=\"dialog\" aria-label=\"实例信息\">\
                  <div class=\"instance-head\"><span class=\"instance-head-icon\">{info_icon}</span>\
                  <div class=\"instance-heading\"><span class=\"instance-title\">实例信息</span></div></div>\
                  <div class=\"instance-rows\">\
-                 <div class=\"instance-row\"><span class=\"instance-key\">类型</span>\
-                 <span class=\"instance-value\"><span class=\"instance-pill{kind_class}\">{kind_label}</span></span></div>\
                  <div class=\"instance-row\"><span class=\"instance-key\">运行单元</span>\
-                 <span class=\"instance-value instance-profile\">{profile}</span></div>\
-                 <div class=\"instance-row\"><span class=\"instance-key\">标识</span>\
-                 <span class=\"instance-value\"><code class=\"instance-code\">{code}</code></span></div></div>\
+                 <span class=\"instance-value instance-profile\">{unit}</span></div></div>\
                  </div></div>",
                 info_icon = info_icon,
-                code = code,
-                kind_key = kind_key,
-                kind_label = kind_label,
-                kind_class = kind_class,
-                profile = escape_html(&profile_value),
+                unit = unit,
             )
         })
         .unwrap_or_default()
@@ -732,7 +715,7 @@ fn topbar_html(
 ) -> String {
     format!(
         "<header class=\"topbar\">\
-         <a class=\"icon-btn brand\" href=\"/\" aria-label=\"返回首页\">{home}</a>\
+         <a class=\"icon-btn brand\" href=\"/\" aria-label=\"返回首页\" data-loading-scene=\"generic\">{home}</a>\
          <button class=\"icon-btn nav-toggle\" id=\"nav-toggle\" type=\"button\" aria-label=\"打开全站导航\" \
          data-tip=\"全站导航\" aria-expanded=\"false\">{panel}</button>\
          {topbar_title}\
@@ -777,7 +760,6 @@ pub(super) async fn html_page(
         "app"
     };
     let islands = page_islands(state, &page, is_doc, source_lite);
-    adopt_runtime_profile_location(state);
     let instance_info = instance_info_html(state);
     let root = escape_html(&root_name(state));
     let current_path = match page.kind {
@@ -878,8 +860,8 @@ pub(super) async fn error_page_titled(
         "<div class=\"content-card\"><div class=\"empty-state\" data-error-page=\"1\">\
          <div class=\"trust-icon\">{error_icon}</div><h1>{title}</h1>\
          <p>{message}</p>{advice_html}<div class=\"page-actions\">\
-         <a class=\"action primary\" href=\"/\" data-history-back data-history-fallback=\"/\">{back_icon}<span>返回上一页</span></a>\
-         <a class=\"action\" href=\"/\">{home_icon}<span>返回首页</span></a></div></div></div>",
+         <a class=\"action primary\" href=\"/\" data-history-back data-history-fallback=\"/\" data-loading-scene=\"generic\">{back_icon}<span>返回上一页</span></a>\
+         <a class=\"action\" href=\"/\" data-loading-scene=\"generic\">{home_icon}<span>返回首页</span></a></div></div></div>",
         error_icon = icon("error"),
         back_icon = icon("arrow-left"),
         home_icon = icon("home"),

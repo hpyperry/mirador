@@ -234,7 +234,7 @@ CommonMark 支持 4 空格缩进的代码块，下面四行会渲染成 `<pre><c
 2. 第二步：
 
    ```bash
-   ./target/release/mirador --root docs
+   ./target/release/mirador run docs --root docs
    ```
 
 ### 5.4 相邻的多个代码块

@@ -16,14 +16,14 @@ fn global_runtime(base: &Path) -> Arc<RuntimeSettings> {
     let location = instance::InstanceLocation {
         config_id: "global".to_string(),
         config_dir: dir,
-        profile: Some("--global".to_string()),
+        name: "--global".to_string(),
     };
     let instance = Arc::new(RuntimeContext::new(
         base.to_path_buf(),
         base.to_path_buf(),
         GLOBAL_SETTINGS_CODE.to_string(),
         lock_path,
-        Some(location),
+        location,
     ));
     let cli = crate::cli::Cli::try_parse_from(["mirador"]).expect("内置默认参数必须可解析");
     let mut effective = EffectiveSettings::from_cli(&cli, base);
@@ -141,15 +141,14 @@ async fn global_settings_document(
         "{head}<body class=\"settings-standalone-body\" data-page=\"settings\" data-islands=\"settings\">\
          <main class=\"settings-standalone-main\">{body}</main></body></html>"
     );
-    let mut extra_headers = Vec::new();
-    if let Some(csp) = csp_header(state.trust.security_level, &nonce) {
-        extra_headers.push((
+    let extra_headers = vec![
+        (
             "Content-Security-Policy",
-            format!("{csp}; frame-ancestors 'none'"),
-        ));
-    }
-    extra_headers.push(("X-Frame-Options", "DENY".to_string()));
-    extra_headers.push(("Referrer-Policy", "same-origin".to_string()));
+            settings_csp_header(state.trust.security_level, &nonce),
+        ),
+        ("X-Frame-Options", "DENY".to_string()),
+        ("Referrer-Policy", "same-origin".to_string()),
+    ];
     html_response(status, html, is_head, &extra_headers)
 }
 
@@ -290,15 +289,19 @@ fn global_paths_section() -> String {
         .as_ref()
         .map(|dir| dir.join("tools").display().to_string())
         .unwrap_or_default();
-    let row = |label: &str, id: &str, value: &str| {
+    let copy_icon = icon("copy");
+    let row = |label: &str, id: &str, value: &str, copy_label: &str| {
         format!(
             "<div class=\"settings-config-row\"><dt>{label}</dt>\
              <dd class=\"settings-config-path-row\">\
              <code class=\"settings-config-path\" id=\"{id}\" title=\"{value}\">{value}</code>\
+             <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#{id}\" aria-label=\"{copy_label}\" title=\"{copy_label}\">{copy_icon}</button>\
              </dd></div>",
             label = escape_html(label),
             id = id,
             value = escape_html(value),
+            copy_icon = copy_icon,
+            copy_label = escape_html(copy_label),
         )
     };
     format!(
@@ -312,19 +315,32 @@ fn global_paths_section() -> String {
         plugins = row(
             "插件与格式化器",
             "settings-plugins-path",
-            &crate::settings::plugins_path_display()
+            &crate::settings::plugins_path_display(),
+            "复制插件与格式化器路径"
         ),
         trust = row(
             "Trust 与安全级别",
             "settings-trust-path",
-            &crate::trust::config_path_display()
+            &crate::trust::config_path_display(),
+            "复制 Trust 配置路径"
         ),
-        tools = row("工具目录", "settings-tools-path", &tools),
+        tools = row(
+            "工具目录",
+            "settings-tools-path",
+            &tools,
+            "复制工具目录路径"
+        ),
     )
 }
 
 fn global_formatters_section(form: Option<&HashMap<String, String>>) -> String {
     let (plugin_config, _) = crate::plugin::load_plugin_config();
+    let upload_limit_field = limit_size_field_html(
+        form,
+        "format_max_upload_bytes",
+        "格式化器上传上限",
+        &plugin_config.format_max_upload_bytes,
+    );
     let mut rows = String::new();
     for (command, label) in PluginHost::formatter_tool_commands() {
         let name = format!("formatter_path_{command}");
@@ -350,9 +366,10 @@ fn global_formatters_section(form: Option<&HashMap<String, String>>) -> String {
          <span class=\"settings-summary-desc\">路径留空时沿用 PATH 探测与内置回退</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span>\
          <span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
-         <div class=\"settings-disclosure-body\">{rows}</div></details>",
+         <div class=\"settings-disclosure-body\">{rows}{upload_limit_field}</div></details>",
         chevron = icon("chevron"),
         rows = rows,
+        upload_limit_field = upload_limit_field,
     )
 }
 
@@ -431,6 +448,7 @@ fn trust_seed_rows() -> Vec<TrustFormRow> {
 fn trust_row_html(index: &str, root: &str, trusted: bool, security_level: u8) -> String {
     format!(
         "<div class=\"settings-trust-row\" data-trust-row>\
+         <div class=\"settings-trust-main\">\
          <div class=\"settings-field settings-trust-path-field\">\
          <input class=\"settings-trust-path\" name=\"trust_root_{index}\" type=\"text\" value=\"{root}\" placeholder=\"输入目录路径\" autocomplete=\"off\" spellcheck=\"false\" data-label=\"Trust 目录\" aria-label=\"Trust 目录\"></div>\
          <label class=\"settings-check settings-trust-trusted\">\
@@ -438,6 +456,11 @@ fn trust_row_html(index: &str, root: &str, trusted: bool, security_level: u8) ->
          <div class=\"settings-field settings-trust-level-field\">\
          <select class=\"settings-trust-level\" name=\"trust_security_{index}\" data-label=\"安全级别\" aria-label=\"安全级别\">{options}</select></div>\
          <button class=\"action settings-trust-delete\" type=\"button\" data-trust-delete aria-label=\"删除此 Trust 目录\" title=\"删除此 Trust 目录\">删除</button>\
+         </div>\
+         <div class=\"settings-trust-error-slot\">\
+         <p class=\"settings-field-error settings-trust-error\" id=\"settings-error-trust_root_{index}\" role=\"alert\" hidden></p>\
+         <p class=\"settings-field-error settings-trust-error\" id=\"settings-error-trust_security_{index}\" role=\"alert\" hidden></p>\
+         </div>\
          </div>",
         root = escape_html(root),
         checked = checked(trusted),
@@ -446,6 +469,8 @@ fn trust_row_html(index: &str, root: &str, trusted: bool, security_level: u8) ->
 }
 
 fn global_trust_section(form: Option<&HashMap<String, String>>) -> String {
+    let (trust_help, trust_panel) = super::page_form::help_html("trusted");
+    let (level_help, level_panel) = super::page_form::help_html("security_level");
     let rows = match form {
         Some(values) => trust_rows_from_form(values),
         None => trust_seed_rows(),
@@ -471,9 +496,13 @@ fn global_trust_section(form: Option<&HashMap<String, String>>) -> String {
          <span class=\"settings-summary-desc\">按根目录保存；信任与安全级别对所有运行单元生效</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span>\
          <span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
-         <div class=\"settings-disclosure-body\"><div class=\"settings-trust-wrap\">\
+         <div class=\"settings-disclosure-body\"><div class=\"settings-field\">\
+         <span>信任与安全级别说明{trust_help}{level_help}</span>{trust_panel}{level_panel}</div>\
+         <div class=\"settings-trust-wrap\">\
+         <div class=\"settings-trust-viewport\">\
          <div class=\"settings-trust-list\" id=\"settings-trust-list\" role=\"group\" aria-label=\"Trust 目录\" tabindex=\"0\"{list_hidden}>{rows_html}</div>\
          <p class=\"settings-trust-empty\" id=\"settings-trust-empty\"{empty_hidden}>尚无 Trust 记录。</p>\
+         </div>\
          <div class=\"settings-trust-add-wrap\"><button class=\"action settings-trust-add\" type=\"button\" id=\"settings-trust-add\" aria-label=\"添加 Trust 目录\" title=\"添加 Trust 目录\">{add_icon}<span>添加</span></button></div>\
          <template id=\"settings-trust-row-template\">{template}</template>\
          </div></div></details>",
@@ -483,6 +512,10 @@ fn global_trust_section(form: Option<&HashMap<String, String>>) -> String {
         empty_hidden = empty_hidden,
         rows_html = rows_html,
         template = template,
+        trust_help = trust_help,
+        trust_panel = trust_panel,
+        level_help = level_help,
+        level_panel = level_panel,
     )
 }
 
@@ -559,6 +592,29 @@ fn render_global_settings_page(
     )
 }
 
+struct GlobalSaveFailure<'a> {
+    state: &'a AppState,
+    runtime: &'a Arc<RuntimeSettings>,
+    session_ms: u64,
+    form: &'a HashMap<String, String>,
+    wants_json: bool,
+}
+
+impl GlobalSaveFailure<'_> {
+    async fn response(&self, message: &str, status: StatusCode) -> Response {
+        global_error_response(
+            self.state,
+            self.runtime,
+            self.session_ms,
+            self.form,
+            message,
+            status,
+            self.wants_json,
+        )
+        .await
+    }
+}
+
 async fn global_settings_save(
     State(state): State<AppState>,
     method: Method,
@@ -592,59 +648,98 @@ async fn global_settings_save(
     {
         return response;
     }
-    let formatter_paths = match formatter_paths_from_form(&form) {
-        Ok(paths) => paths,
-        Err(message) => {
-            return global_error_response(
-                &state,
-                &runtime,
-                session_ms,
-                &form,
-                &message,
+    let failure = GlobalSaveFailure {
+        state: &state,
+        runtime: &runtime,
+        session_ms,
+        form: &form,
+        wants_json,
+    };
+    let Some(expected_plugins) = form
+        .get("plugins_revision")
+        .map(String::as_str)
+        .filter(|revision| !revision.is_empty())
+    else {
+        return failure
+            .response(
+                "全局设置页缺少配置版本，请刷新设置页后重试",
                 StatusCode::BAD_REQUEST,
-                wants_json,
             )
             .await;
+    };
+    let Some(expected_trust) = form
+        .get("trust_revision")
+        .map(String::as_str)
+        .filter(|revision| !revision.is_empty())
+    else {
+        return failure
+            .response(
+                "全局设置页缺少配置版本，请刷新设置页后重试",
+                StatusCode::BAD_REQUEST,
+            )
+            .await;
+    };
+    let (upload_limit, upload_limit_bytes) = match global_upload_limit_from_form(&form) {
+        Ok(limit) => limit,
+        Err(message) => {
+            return failure.response(&message, StatusCode::BAD_REQUEST).await;
         }
     };
-    let prepared =
-        match prepare_global_plugins(&runtime, &form, formatter_paths, &formatter_uploads) {
-            Ok(prepared) => prepared,
-            Err((message, status)) => {
-                return global_error_response(
-                    &state, &runtime, session_ms, &form, &message, status, wants_json,
-                )
-                .await;
-            }
-        };
+    let mut formatter_paths = match formatter_paths_from_form(&form) {
+        Ok(paths) => paths,
+        Err(message) => {
+            return failure.response(&message, StatusCode::BAD_REQUEST).await;
+        }
+    };
+    if let Err(message) = validate_formatter_upload_sizes(&formatter_uploads, upload_limit_bytes) {
+        return failure
+            .response(&message, StatusCode::PAYLOAD_TOO_LARGE)
+            .await;
+    }
+    let base_dir = runtime.instance.base_dir.clone();
+    for (command, bytes) in &formatter_uploads {
+        let path = uploaded_tool_path(&base_dir, command, bytes);
+        formatter_paths.insert(command.clone(), path.to_string_lossy().to_string());
+    }
     let updates = match trust_updates_from_form(&form) {
         Ok(entries) => entries,
         Err(message) => {
-            drop(prepared);
-            return global_error_response(
-                &state,
-                &runtime,
-                session_ms,
-                &form,
-                &message,
-                StatusCode::BAD_REQUEST,
-                wants_json,
-            )
-            .await;
+            return failure.response(&message, StatusCode::BAD_REQUEST).await;
         }
     };
-    let expected_trust = form.get("trust_revision").map(String::as_str).unwrap_or("");
-    if let Err(message) = crate::trust::save_entries_checked(&updates, expected_trust) {
+    let prepared = match prepare_global_plugins(expected_plugins, formatter_paths, upload_limit) {
+        Ok(prepared) => prepared,
+        Err((message, status)) => {
+            return failure.response(&message, status).await;
+        }
+    };
+    let prepared_trust = match crate::trust::prepare_entries_checked(&updates, expected_trust) {
+        Ok(prepared_trust) => prepared_trust,
+        Err(message) => {
+            drop(prepared);
+            let status = if message.contains("已被其他实例修改") {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            return failure.response(&message, status).await;
+        }
+    };
+    if let Err(message) = write_formatter_uploads(&base_dir, &formatter_uploads) {
+        drop(prepared_trust);
         drop(prepared);
-        let status = if message.contains("已被其他实例修改") {
-            StatusCode::CONFLICT
-        } else {
-            StatusCode::INTERNAL_SERVER_ERROR
-        };
-        return global_error_response(
-            &state, &runtime, session_ms, &form, &message, status, wants_json,
-        )
-        .await;
+        return failure
+            .response(
+                &format!("保存全局设置失败：{message}"),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            )
+            .await;
+    }
+    if let Err(message) = prepared_trust.commit() {
+        drop(prepared);
+        return failure
+            .response(&message, StatusCode::INTERNAL_SERVER_ERROR)
+            .await;
     }
     if let Err(error) = prepared.commit() {
         let status = if error.contains("已被其他实例修改") {
@@ -652,17 +747,18 @@ async fn global_settings_save(
         } else {
             StatusCode::INTERNAL_SERVER_ERROR
         };
-        return global_error_response(
-            &state,
-            &runtime,
-            session_ms,
-            &form,
-            &format!("保存全局设置失败：{error}"),
-            status,
-            wants_json,
-        )
-        .await;
+        return failure
+            .response(&format!("保存全局设置失败：{error}"), status)
+            .await;
     }
+    global_save_success(&runtime, &session_token, wants_json)
+}
+
+fn global_save_success(
+    runtime: &Arc<RuntimeSettings>,
+    session_token: &str,
+    wants_json: bool,
+) -> Response {
     if wants_json {
         return json_response(
             StatusCode::OK,
@@ -679,7 +775,7 @@ async fn global_settings_save(
         .settings_sessions
         .lock()
         .unwrap()
-        .get_mut(&session_token)
+        .get_mut(session_token)
     {
         session.flash = Some(SettingsFlash::Saved);
     }
@@ -687,25 +783,17 @@ async fn global_settings_save(
 }
 
 fn prepare_global_plugins(
-    runtime: &RuntimeSettings,
-    form: &HashMap<String, String>,
+    expected_revision: &str,
     formatter_paths: BTreeMap<String, String>,
-    uploads: &BTreeMap<String, Vec<u8>>,
+    upload_limit: Option<String>,
 ) -> Result<crate::plugin::PreparedPluginConfigUpdate, (String, StatusCode)> {
-    let base_dir = runtime.instance.base_dir.clone();
-    crate::plugin::prepare_plugin_config_update(
-        form.get("plugins_revision").map(String::as_str),
-        |config| {
-            config.formatter_paths = formatter_paths;
-            for (command, bytes) in uploads {
-                let path = save_uploaded_tool(&base_dir, command, bytes)?;
-                config
-                    .formatter_paths
-                    .insert(command.clone(), path.to_string_lossy().to_string());
-            }
-            Ok(())
-        },
-    )
+    crate::plugin::prepare_plugin_config_update(expected_revision, |config| {
+        config.formatter_paths = formatter_paths;
+        if let Some(limit) = upload_limit {
+            config.format_max_upload_bytes = limit;
+        }
+        Ok(())
+    })
     .map_err(|message| {
         let status = if message.contains("已被其他实例修改") {
             StatusCode::CONFLICT
@@ -714,6 +802,48 @@ fn prepare_global_plugins(
         };
         (format!("保存全局设置失败：{message}"), status)
     })
+}
+
+fn global_upload_limit_from_form(
+    form: &HashMap<String, String>,
+) -> Result<(Option<String>, u64), String> {
+    if !form.contains_key("format_max_upload_bytes")
+        && !form.contains_key("format_max_upload_bytes_value")
+    {
+        return Ok((None, crate::plugin::format_max_upload_limit()));
+    }
+    let raw = form_size_value(form, "format_max_upload_bytes", "格式化器上传上限", None)?;
+    let bytes =
+        crate::cli::parse_size_for(&raw, "格式化器上传上限").map_err(|error| error.to_string())?;
+    if bytes == 0 {
+        return Err("格式化器上传上限必须大于 0".to_string());
+    }
+    Ok((Some(raw), bytes))
+}
+
+fn validate_formatter_upload_sizes(
+    uploads: &BTreeMap<String, Vec<u8>>,
+    limit: u64,
+) -> Result<(), String> {
+    for bytes in uploads.values() {
+        if bytes.len() as u64 > limit {
+            return Err(format!(
+                "可执行文件超过上传上限（{}）",
+                crate::limits::size_label(limit)
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn write_formatter_uploads(
+    base_dir: &Path,
+    uploads: &BTreeMap<String, Vec<u8>>,
+) -> Result<(), String> {
+    for (command, bytes) in uploads {
+        save_uploaded_tool(base_dir, command, bytes)?;
+    }
+    Ok(())
 }
 
 fn trust_updates_from_form(

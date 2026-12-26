@@ -67,6 +67,40 @@ export class GlobalSettingsController extends SettingsController {
     );
   }
 
+  private trustRowChanged(row: HTMLElement): boolean {
+    for (const field of this.trustRowFields(row)) {
+      const initial = this.initialFields.get(field.name);
+      if (!initial) return true;
+      const now = this.fieldState(field);
+      if (
+        initial.value !== now.value ||
+        (initial.checked ?? false) !== (now.checked ?? false)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private trustRowSummary(row: HTMLElement): string {
+    const pathInput =
+      row.querySelector<HTMLInputElement>(".settings-trust-path");
+    const trustedInput = row.querySelector<HTMLInputElement>(
+      'input[name^="trust_trusted_"]',
+    );
+    const levelSelect = row.querySelector<HTMLSelectElement>(
+      ".settings-trust-level",
+    );
+    if (!pathInput || !trustedInput || !levelSelect) return "";
+    const path = pathInput.value.trim() || "（空）";
+    const trusted = this.fieldDisplay(
+      trustedInput,
+      this.fieldState(trustedInput),
+    );
+    const level = this.fieldDisplay(levelSelect, this.fieldState(levelSelect));
+    return `${path} · 信任：${trusted} · 安全级别：${level}`;
+  }
+
   private addTrustRow(): void {
     const template = document.getElementById(
       "settings-trust-row-template",
@@ -78,11 +112,16 @@ export class GlobalSettingsController extends SettingsController {
     const index = this.nextTrustIndex;
     this.nextTrustIndex += 1;
     const row = source.cloneNode(true) as HTMLElement;
-    for (const field of row.querySelectorAll<HTMLElement>("[name]")) {
-      field.setAttribute(
-        "name",
-        (field.getAttribute("name") || "").replace("__INDEX__", String(index)),
-      );
+    for (const field of row.querySelectorAll<HTMLElement>("[name], [id]")) {
+      for (const attribute of ["name", "id"] as const) {
+        const value = field.getAttribute(attribute);
+        if (value?.includes("__INDEX__")) {
+          field.setAttribute(
+            attribute,
+            value.replace("__INDEX__", String(index)),
+          );
+        }
+      }
     }
     for (const field of this.trustRowFields(row)) {
       this.initialFields.set(field.name, { value: "", checked: false });
@@ -92,8 +131,19 @@ export class GlobalSettingsController extends SettingsController {
     if (this.trustEmpty) this.trustEmpty.hidden = true;
     this.updateSummaryFlags();
     const path = row.querySelector<HTMLInputElement>(".settings-trust-path");
-    path?.focus();
-    row.scrollIntoView({ block: "nearest" });
+    path?.focus({ preventScroll: true });
+    this.scrollTrustRowIntoView(row);
+  }
+
+  private scrollTrustRowIntoView(row: HTMLElement): void {
+    if (!this.trustList) return;
+    const rowRect = row.getBoundingClientRect();
+    const listRect = this.trustList.getBoundingClientRect();
+    if (rowRect.bottom > listRect.bottom) {
+      this.trustList.scrollTop += rowRect.bottom - listRect.bottom + 8;
+    } else if (rowRect.top < listRect.top) {
+      this.trustList.scrollTop -= listRect.top - rowRect.top + 8;
+    }
   }
 
   private removeTrustRow(row: HTMLElement): void {
@@ -111,7 +161,7 @@ export class GlobalSettingsController extends SettingsController {
     row.remove();
     this.syncTrustEmptyState();
     this.updateSummaryFlags();
-    this.trustAdd?.focus();
+    this.trustAdd?.focus({ preventScroll: true });
   }
 
   private syncTrustEmptyState(): void {
@@ -120,8 +170,47 @@ export class GlobalSettingsController extends SettingsController {
     if (this.trustEmpty) this.trustEmpty.hidden = !empty;
   }
 
+  collectFieldEdits(): ReturnType<SettingsController["collectFieldEdits"]> {
+    const edits = super
+      .collectFieldEdits()
+      .filter((edit) => edit.element.closest("[data-trust-row]") === null);
+    for (const row of this.trustRows()) {
+      if (!this.trustRowChanged(row)) continue;
+      const element = row.querySelector<HTMLInputElement>(
+        ".settings-trust-path",
+      );
+      if (!element) continue;
+      edits.push({
+        element,
+        label: "Trust 目录",
+        before: "",
+        after: this.trustRowSummary(row),
+      });
+    }
+    return edits;
+  }
+
+  protected extraSummaryEdits(section: HTMLElement): number {
+    return this.deletedTrust.length > 0 && section.contains(this.trustList)
+      ? this.deletedTrust.length
+      : 0;
+  }
+
   collectFinalChanges(): FinalChange[] {
-    const changes = super.collectFinalChanges();
+    const changes = super
+      .collectFinalChanges()
+      .filter((change) => change.section !== TRUST_SECTION);
+    for (const row of this.trustRows()) {
+      if (!this.trustRowChanged(row)) continue;
+      const index = this.trustRowIndex(row);
+      changes.push({
+        label: this.persistedTrustIndices.has(index)
+          ? "Trust 目录"
+          : "Trust 目录（新增）",
+        value: this.trustRowSummary(row),
+        section: TRUST_SECTION,
+      });
+    }
     for (const root of this.deletedTrust) {
       changes.push({
         label: "删除 Trust 目录",
@@ -188,5 +277,6 @@ export class GlobalSettingsController extends SettingsController {
       if (index >= 0) this.persistedTrustIndices.add(index);
     }
     this.syncTrustEmptyState();
+    this.updateSummaryFlags();
   }
 }

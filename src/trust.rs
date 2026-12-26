@@ -46,6 +46,46 @@ struct RootTrust {
     security_level: Option<u8>,
 }
 
+impl TrustConfig {
+    /// Find the persisted entry for `root`, accepting an existing entry whose
+    /// spelling canonicalizes to the same directory.
+    fn root_entry(&self, root: &Path) -> Option<&RootTrust> {
+        self.roots
+            .get(&root.to_string_lossy().to_string())
+            .or_else(|| {
+                self.roots.iter().find_map(|(key, entry)| {
+                    (std::fs::canonicalize(key).is_ok_and(|path| path == root)).then_some(entry)
+                })
+            })
+    }
+
+    /// Merge equivalent stored root spellings into the canonical key so a
+    /// repeated `run --trust` can never add a duplicate entry.
+    fn root_entry_mut(&mut self, root: &Path) -> &mut RootTrust {
+        let key = root.to_string_lossy().to_string();
+        let mut duplicates = Vec::new();
+        let mut merged = RootTrust::default();
+        for (existing, entry) in &self.roots {
+            let same =
+                existing == &key || std::fs::canonicalize(existing).is_ok_and(|path| path == root);
+            if same {
+                if merged.trusted.is_none() {
+                    merged.trusted = entry.trusted;
+                }
+                if merged.security_level.is_none() {
+                    merged.security_level = entry.security_level;
+                }
+                duplicates.push(existing.clone());
+            }
+        }
+        for duplicate in duplicates {
+            self.roots.remove(&duplicate);
+        }
+        self.roots.insert(key.clone(), merged);
+        self.roots.get_mut(&key).expect("newly inserted root entry")
+    }
+}
+
 fn config_path() -> Option<PathBuf> {
     crate::settings::config_dir().map(|dir| dir.join("trust.toml"))
 }
@@ -125,9 +165,8 @@ pub fn stored_for_root(root: &Path) -> (Option<bool>, Option<u8>) {
 
 /// Persist explicit trust and security level values for the root (settings page).
 pub fn persist_values(root: &Path, trusted: bool, security_level: u8) -> Result<()> {
-    let key = root.to_string_lossy().to_string();
     update_config(|config| {
-        let entry = config.roots.entry(key.clone()).or_default();
+        let entry = config.root_entry_mut(root);
         entry.trusted = Some(trusted);
         entry.security_level = Some(security_level);
     })
@@ -162,9 +201,29 @@ pub fn trust_revision() -> String {
     crate::util::sha256_hex(&text)
 }
 
-/// Replace the trust entries after checking the revision under the trust file
-/// lock. The global settings page can add, edit, and remove entries.
-pub fn save_entries_checked(entries: &[TrustEntry], expected_revision: &str) -> Result<(), String> {
+/// A validated Trust update whose lock remains held until commit, so a global
+/// save can check both Trust and plugins revisions before writing any file.
+pub struct PreparedTrustUpdate {
+    lock: std::fs::File,
+    path: PathBuf,
+    config: TrustConfig,
+}
+
+impl PreparedTrustUpdate {
+    pub fn commit(self) -> Result<(), String> {
+        let result = save_config_to(&self.path, &self.config)
+            .map_err(|error| format!("保存 Trust 配置失败：{error}"));
+        let _ = self.lock.unlock();
+        result
+    }
+}
+
+/// Check the Trust revision under its file lock and stage the replacement
+/// entries without writing the config yet.
+pub fn prepare_entries_checked(
+    entries: &[TrustEntry],
+    expected_revision: &str,
+) -> Result<PreparedTrustUpdate, String> {
     let path = config_path().ok_or_else(|| "配置目录不可用".to_string())?;
     let dir = path.parent().expect("trust.toml has parent");
     let lock = lock_config_dir(dir).map_err(|error| format!("无法锁定 Trust 配置：{error}"))?;
@@ -182,10 +241,13 @@ pub fn save_entries_checked(entries: &[TrustEntry], expected_revision: &str) -> 
             },
         );
     }
-    let result =
-        save_config_to(&path, &config).map_err(|error| format!("保存 Trust 配置失败：{error}"));
-    let _ = lock.unlock();
-    result
+    Ok(PreparedTrustUpdate { lock, path, config })
+}
+
+/// Replace the trust entries after checking the revision under the trust file
+/// lock. The global settings page can add, edit, and remove entries.
+pub fn save_entries_checked(entries: &[TrustEntry], expected_revision: &str) -> Result<(), String> {
+    prepare_entries_checked(entries, expected_revision)?.commit()
 }
 
 pub const TRUST_PROMPT: &str = "信任该目录将允许其中 HTML 在主站点无 CSP、以同源脚本运行（可读全站数据）；不信任仍可只读浏览与下载。\n是否信任该目录？[y/N] ";
@@ -207,7 +269,8 @@ fn read_prompt_answer() -> Option<bool> {
 }
 
 /// Trust precedence: explicit flags, then the stored answer, then the
-/// interactive prompt. Only a prompted answer is persisted.
+/// interactive prompt. Explicit flags and prompted answers are persisted;
+/// `run` options always belong to the run unit's stored configuration.
 fn decide_trust(
     cli_trust: bool,
     cli_untrusted: bool,
@@ -215,9 +278,9 @@ fn decide_trust(
     prompt: impl FnOnce() -> Option<bool>,
 ) -> (bool, bool) {
     if cli_trust {
-        (true, false)
+        (true, true)
     } else if cli_untrusted {
-        (false, false)
+        (false, true)
     } else if let Some(value) = stored {
         (value, false)
     } else {
@@ -238,12 +301,11 @@ fn decide_level(cli_level: Option<u8>, stored: Option<u8>) -> (u8, bool) {
 
 /// Resolve trust and security level for `root`.
 ///
-/// `--trust` / `--untrusted` affect this run only; an interactive answer is
-/// persisted. `--security-level` is persisted as a setting for this root.
+/// `--trust` / `--untrusted`, `--security-level` and an interactive answer are
+/// all persisted as settings for this root.
 pub fn resolve(cli: &Cli, root: &Path) -> Result<TrustState> {
-    let key = root.to_string_lossy().to_string();
     let config = load_config();
-    let stored = config.roots.get(&key);
+    let stored = config.root_entry(root);
 
     let (trusted, persist_trust) = decide_trust(
         cli.trust,
@@ -260,7 +322,7 @@ pub fn resolve(cli: &Cli, root: &Path) -> Result<TrustState> {
         let merge_trust = persist_trust.then_some(trusted);
         let merge_level = persist_level.then_some(level);
         if let Err(err) = update_config(|config| {
-            let entry = config.roots.entry(key).or_default();
+            let entry = config.root_entry_mut(root);
             if let Some(value) = merge_trust {
                 entry.trusted = Some(value);
             }
@@ -280,14 +342,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn trust_flags_win_without_persisting() {
+    fn trust_flags_win_and_persist() {
         assert_eq!(
             decide_trust(true, false, Some(false), || Some(false)),
-            (true, false)
+            (true, true)
         );
         assert_eq!(
             decide_trust(false, true, Some(true), || Some(true)),
-            (false, false)
+            (false, true)
         );
     }
 
@@ -348,6 +410,36 @@ mod tests {
         let entry = loaded.roots.get("/tmp/docs").unwrap();
         assert_eq!(entry.trusted, Some(true));
         assert_eq!(entry.security_level, Some(3));
+    }
+
+    #[test]
+    fn merging_equivalent_root_spellings_leaves_one_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let canonical = root.to_string_lossy().to_string();
+        let trailing = format!("{canonical}/");
+        let mut config = TrustConfig::default();
+        config.roots.insert(
+            canonical.clone(),
+            RootTrust {
+                trusted: Some(false),
+                security_level: Some(1),
+            },
+        );
+        config.roots.insert(
+            trailing.clone(),
+            RootTrust {
+                trusted: Some(false),
+                security_level: None,
+            },
+        );
+        assert!(config.root_entry(&root).is_some());
+        config.root_entry_mut(&root).trusted = Some(true);
+        assert_eq!(config.roots.len(), 1);
+        assert_eq!(config.roots.keys().next().unwrap(), &canonical);
+        assert_eq!(config.roots[&canonical].trusted, Some(true));
+        config.root_entry_mut(&root).trusted = Some(true);
+        assert_eq!(config.roots.len(), 1);
     }
 
     #[test]

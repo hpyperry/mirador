@@ -14,7 +14,7 @@
 | `manual/` | 面向使用者的功能手册（操作步骤） | [README.md](manual/README.md) |
 | `reference/` | 功能矩阵与追踪编号 | [features.md](reference/features.md) |
 | `../tests/` | 模块级自动测试与按功能拆分的夹具 | [tests/README.md](../tests/README.md) · [fixtures/README.md](../tests/fixtures/README.md) |
-| `testing/` | 当前自测记录、测试方法、可选人工验收报告 | [selftest.md](testing/selftest.md) · [agent-guide.md](testing/agent-guide.md) · [reports/README.md](testing/reports/README.md) |
+| `testing/` | 当前自测记录、测试方法、自动视觉验收报告与记录 | [selftest.md](testing/selftest.md) · [agent-guide.md](testing/agent-guide.md) · [reports/README.md](testing/reports/README.md) |
 | `research/` | 历史研究笔记：comrak 差分、旧浏览器兼容审计、共享组件重复实现审计、界面文案审计 | [comrak-vs-markdown-it.md](research/comrak-vs-markdown-it.md) · [legacy-engine-compatibility.md](research/legacy-engine-compatibility.md) · [共享组件审计（2026-12-21）](research/shared-component-audit-2026-12-21/README.md) · [全站界面文案审计（2026-12-24）](research/copy-audit-2026-12-24.md) · [运行单元模型设计草案（2026-12-25）](research/run-unit-model-design.md) |
 | `archive/` | 历史 Python 台账、旧浏览器验收、已完成的重写计划与旧名时期记录 | [README.md](archive/README.md) |
 | `releases/` | 版本发布说明（旧版本保留更名前的 `mdview` 名称） | [4.2.0.md](releases/4.2.0.md) · [4.1.0.md](releases/4.1.0.md) · [4.0.0.md](releases/4.0.0.md) · [3.7.0.md](releases/3.7.0.md) · [3.6.1.md](releases/3.6.1.md) · [3.6.0.md](releases/3.6.0.md) · [3.5.0.md](releases/3.5.0.md) · [3.4.1.md](releases/3.4.1.md) · [3.4.0.md](releases/3.4.0.md) · [3.3.0.md](releases/3.3.0.md) · [3.2.0.md](releases/3.2.0.md) · [3.1.1.md](releases/3.1.1.md) · [3.1.0.md](releases/3.1.0.md) · [3.0.4.md](releases/3.0.4.md) · [3.0.3.md](releases/3.0.3.md) · [3.0.2.md](releases/3.0.2.md) · [3.0.1.md](releases/3.0.1.md) · [3.0.0.md](releases/3.0.0.md) · [2.6.0.md](releases/2.6.0.md) · [2.5.2.md](releases/2.5.2.md) · [2.5.1.md](releases/2.5.1.md) · [2.5.0.md](releases/2.5.0.md) · [2.4.0.md](releases/2.4.0.md) · [2.3.0.md](releases/2.3.0.md) · [2.2.3.md](releases/2.2.3.md) · [2.2.2.md](releases/2.2.2.md) · [2.2.1.md](releases/2.2.1.md) · [2.2.0.md](releases/2.2.0.md) · [2.1.0.md](releases/2.1.0.md) · [2.0.1.md](releases/2.0.1.md) |
@@ -25,7 +25,7 @@
 
 - **current**：描述当前实现，改代码时优先依据它。`README.md`、`AGENTS.md`、
   `GLOSSARY.md`、`architecture/overview.md`、`architecture/adr/`、`guides/`、
-  `manual/`、`reference/features.md`、`testing/`（`reports/` 只保留可选手工报告模板）。
+  `manual/`、`reference/features.md`、`testing/`（`reports/` 为功能/fix 全量后必须写的验收报告）。
 - **historical**：归档内容与旧发布说明，保留当时的命令、计数、旧名 `mdview` 与行为，
   不代表当前实现。`archive/`、`releases/`、`CHANGELOG.md`、`research/` 里的旧审计。
 - **fixture**：`docs/index.md`、`guides/` 与 `preview/` 同时作为 `--root docs` 的演示
@@ -46,9 +46,9 @@
    [`architecture/adr/`](architecture/adr/)，并更新相关指南；与当前实现偏离的旧 ADR
    直接删除/改写并同步索引，编号不复用。
 4. 自动验收结果写入 [`testing/selftest.md`](testing/selftest.md)，测试方法见
-   [`testing/agent-guide.md`](testing/agent-guide.md)。只有需要人工视觉/平台验收时
-   才写 `testing/reports/` 与 `testing/evidence/<YYYY-MM-DD>/`；不需要的旧日期报告
-   与截图直接删除。
+   [`testing/agent-guide.md`](testing/agent-guide.md)。每次功能/fix 全量测试通过后
+   都必须用真实浏览器/自动化脚本做截图对比，写 `testing/reports/` 与
+   `testing/evidence/<YYYY-MM-DD>/`；只有纯文档改动可以跳过报告。
 5. 文档内部链接由 `node tests/check-doc-links.mjs` 检查；移动文档后必须同时更新
    所有相对链接。
 6. 历史文档不重写行为；如需修正，只加“历史说明”并指向当前文档。

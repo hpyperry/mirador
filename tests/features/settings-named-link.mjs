@@ -29,7 +29,7 @@ export async function runNamedSettingsLinkScenario(check, server) {
     const namedClean = `${new URL(namedLink).origin}/settings?__mirador=settings`;
     const namedPage = await fetchText(namedClean, { headers: { cookie: namedOpen.cookie } });
     check.eq('named run-unit settings page loads', namedPage.status, 200);
-    check.includes('settings page shows the run-unit name', settingsText(namedPage.text, 'settings-profile-name'), 'named-unit');
+    check.includes('settings page shows the run-unit name', settingsText(namedPage.text, 'settings-unit-name'), 'named-unit');
     const namedClosed = await fetchText(namedClean);
     check.includes('expired settings page names the run unit', namedClosed.text, 'settings-link named-unit');
   } finally {

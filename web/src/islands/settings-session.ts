@@ -100,7 +100,7 @@ export type SaveSuccessOutcome = Extract<SaveOutcome, { ok: true }>;
 
 /** Shared state and helpers for the standalone settings page controller. */
 export abstract class SettingsSession {
-  abstract submitSettings(origin: "confirm" | "profile"): Promise<void>;
+  abstract submitSettings(): Promise<void>;
 
   private page = document.getElementById("settings-page") as HTMLElement;
   private lockUrl = "/settings/lock?__mirador=settings";
@@ -129,20 +129,6 @@ export abstract class SettingsSession {
     .navigation;
   protected form =
     this.page.querySelector<HTMLFormElement>("form.settings-form");
-  protected profileDialog = document.getElementById(
-    "settings-profile-dialog",
-  ) as HTMLDialogElement | null;
-  protected profileDialogForm = document.getElementById(
-    "settings-profile-form",
-  );
-  protected profileInput = document.getElementById(
-    "settings-profile-input",
-  ) as HTMLInputElement | null;
-  protected profileError = document.getElementById("settings-profile-error");
-  protected profileConfirm = document.getElementById(
-    "settings-profile-confirm",
-  ) as HTMLButtonElement | null;
-  protected profileCancel = document.getElementById("settings-profile-cancel");
   protected confirmDialog = document.getElementById(
     "settings-confirm-dialog",
   ) as HTMLDialogElement | null;
@@ -154,7 +140,7 @@ export abstract class SettingsSession {
   );
   private confirmDesc = document.getElementById("settings-confirm-desc");
   protected baselineInput = document.getElementById(
-    "settings-profile-baseline",
+    "settings-unit-baseline",
   ) as HTMLInputElement | null;
   protected baselineValues: Record<string, string> = {};
   protected confirmCancel = document.getElementById("settings-confirm-cancel");
@@ -168,24 +154,14 @@ export abstract class SettingsSession {
   protected confirmGoto = document.getElementById(
     "settings-confirm-goto",
   ) as HTMLButtonElement | null;
-  private profileErrorArea = document.getElementById(
-    "settings-profile-error-area",
-  );
-  protected profileGoto = document.getElementById(
-    "settings-profile-goto",
-  ) as HTMLButtonElement | null;
   protected pendingSubmitter: HTMLButtonElement | null = null;
-  protected profileConfirmed = false;
   protected saving = false;
   protected confirmFieldTarget: SettingsFieldElement | null = null;
-  protected profileFieldTarget: SettingsFieldElement | null = null;
   private ignoredFieldNames = new Set([
     "csrf",
     "action",
-    "profile_name",
     "plugins_revision",
     "plugins_form",
-    "format_paths_form",
     ...SIZE_FIELD_NAMES.map((name) => `${name}_value`),
     ...SIZE_FIELD_NAMES.map((name) => `${name}_unit`),
   ]);
@@ -281,7 +257,7 @@ export abstract class SettingsSession {
     if (span) {
       const clone = span.cloneNode(true) as HTMLElement;
       clone
-        .querySelectorAll(".settings-override-mark, .field-help-trigger")
+        .querySelectorAll(".field-help-trigger")
         .forEach((node) => node.remove());
       const text = clone.textContent?.trim();
       if (text) return text;
@@ -350,27 +326,23 @@ export abstract class SettingsSession {
       const slot = section.querySelector<HTMLElement>("[data-summary-flags]");
       if (!slot) continue;
       slot.replaceChildren();
-      const editCount = edits.filter(
-        (edit) =>
-          edit.element.closest<HTMLElement>("details.settings-group") ===
-          section,
-      ).length;
-      const overrideCount = section.querySelectorAll(
-        "[data-override-field]",
-      ).length;
+      const editCount =
+        edits.filter(
+          (edit) =>
+            edit.element.closest<HTMLElement>("details.settings-group") ===
+            section,
+        ).length + this.extraSummaryEdits(section);
       if (editCount > 0) {
         const flag = document.createElement("span");
         flag.className = "settings-summary-flag is-dirty";
         flag.textContent = `已修改 ${editCount} 项`;
         slot.appendChild(flag);
       }
-      if (overrideCount > 0) {
-        const flag = document.createElement("span");
-        flag.className = "settings-summary-flag is-override";
-        flag.textContent = `命令行覆盖 ${overrideCount} 项`;
-        slot.appendChild(flag);
-      }
     }
+  }
+
+  protected extraSummaryEdits(_section: HTMLElement): number {
+    return 0;
   }
 
   sizeFieldElements(name: string) {
@@ -690,7 +662,6 @@ export abstract class SettingsSession {
 
   fieldElementForName(name: string): SettingsFieldElement | null {
     if (!name) return null;
-    if (name === "profile_name") return this.profileInput;
     if (!this.form) return null;
     const base = name.endsWith("_value") ? name.slice(0, -"_value".length) : "";
     let fallback: SettingsFieldElement | null = null;
@@ -722,7 +693,7 @@ export abstract class SettingsSession {
     message: string,
   ): SettingsFieldElement | null {
     const field = this.fieldElementForName(fieldName);
-    if (!field || field === this.profileInput) return field;
+    if (!field) return field;
     this.setFieldError(field, message);
     this.revealFieldGroup(field);
     return field;
@@ -734,7 +705,7 @@ export abstract class SettingsSession {
     message: string,
   ): void {
     if (!button) return;
-    const usable = Boolean(message && target && target !== this.profileInput);
+    const usable = Boolean(message && target);
     button.hidden = !usable;
     if (!usable || !target) {
       button.textContent = "";
@@ -781,41 +752,8 @@ export abstract class SettingsSession {
     const message =
       (payload.error || "").trim() || "保存设置失败，请检查设置后重试";
     const field = this.applyServerFieldError(payload.field || "", message);
-    const fieldForDialog = field === this.profileInput ? null : field;
-    if (payload.dialog === "profile" && this.profileDialog) {
-      if (this.confirmDialog?.open) this.confirmDialog.close();
-      this.showConfirmError("");
-      this.profileConfirmed = false;
-      if (this.profileConfirm) {
-        this.profileConfirm.textContent =
-          this.pendingSubmitter?.value === "restart"
-            ? "创建并重启"
-            : "创建并保存";
-      }
-      this.showProfileError(message, fieldForDialog);
-      if (typeof this.profileDialog.showModal === "function") {
-        if (!this.profileDialog.open) this.profileDialog.showModal();
-      } else {
-        this.profileDialog.setAttribute("open", "");
-      }
-      window.setTimeout(() => {
-        this.profileInput?.focus();
-        if (field === this.profileInput) this.profileInput?.select();
-      }, 0);
-      return;
-    }
-    if (this.profileDialog?.open) {
-      this.showProfileError(message, fieldForDialog);
-      if (!field || field === this.profileInput) {
-        this.profileInput?.focus();
-        if (field === this.profileInput) this.profileInput?.select();
-      } else {
-        this.profileConfirm?.focus();
-      }
-      return;
-    }
     if (this.confirmDialog?.open) {
-      this.showConfirmError(message, fieldForDialog);
+      this.showConfirmError(message, field);
       this.confirmConfirm?.focus();
       return;
     }
@@ -888,8 +826,8 @@ export abstract class SettingsSession {
 
   protected confirmDescription(changes: FinalChange[]): string {
     return changes.length > 0
-      ? `共 ${changes.length} 项配置将写入 Profile，确认后立即保存。`
-      : "确认后立即写入 Profile。";
+      ? `共 ${changes.length} 项配置将写入运行单元配置，确认后立即保存。`
+      : "确认后立即写入运行单元配置。";
   }
 
   openConfirmDialog(
@@ -938,46 +876,6 @@ export abstract class SettingsSession {
       }
       return;
     }
-    void this.submitSettings("confirm");
-  }
-
-  profileNameError(raw: string): string {
-    const name = raw.trim();
-    if (!name) return "请填写 profile 名称";
-    if (name.length > 64) return "profile 名称不能超过 64 个字符";
-    if (name === "." || name === ".." || name.endsWith(".")) {
-      return "profile 名称不能是 '.' 或 '..'，也不能以 '.' 结尾";
-    }
-    if (!/^[A-Za-z0-9._-]+$/.test(name)) {
-      return "profile 名称只能包含字母、数字、'-'、'_'、'.'";
-    }
-    const upper = name.toUpperCase();
-    if (
-      ["CON", "PRN", "AUX", "NUL"].includes(upper) ||
-      /^(COM|LPT)[1-9]$/.test(upper)
-    ) {
-      return `profile 名称不能使用系统保留名：${name}`;
-    }
-    return "";
-  }
-
-  showProfileError(
-    message: string,
-    field: SettingsFieldElement | null = null,
-  ): void {
-    if (!this.profileError) return;
-    this.profileError.textContent = message;
-    this.profileError.hidden = !message;
-    this.profileFieldTarget = message ? field : null;
-    if (this.profileErrorArea) this.profileErrorArea.hidden = !message;
-    this.setGotoButton(this.profileGoto, this.profileFieldTarget, message);
-  }
-
-  closeProfileDialog(): void {
-    if (this.saving) return;
-    this.pendingSubmitter = null;
-    this.profileConfirmed = false;
-    this.showProfileError("");
-    if (this.profileDialog?.open) this.profileDialog.close();
+    void this.submitSettings();
   }
 }

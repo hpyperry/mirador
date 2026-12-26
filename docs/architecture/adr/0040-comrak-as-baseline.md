@@ -24,7 +24,7 @@
    `shortcodes` 需要 comrak 的 `shortcodes` feature（引入 `emojis` 依赖）。
 3. **标题 id**：`header_id_prefix = Some("")`，标题输出 `id` 与一个空锚点
    `<a class="anchor">`，`[跳到某节](#标题)` 可用。锚点只在悬停/聚焦时显示 `#`，
-   不改变排版。TOC 岛直接复用标题自己的 id，不再给无 id 标题分配 `toc-N`。
+   不改变排版。TOC 岛优先复用标题自己的 id；对没有 id 的标题（例如裸 HTML 标题）继续生成 `toc-N` 临时 id 供点击定位。
 4. **数学只输出标记**：`math_dollars` / `math_latex` 产出
    `<span data-math-style="inline|display">`，由 CSS 以等宽样式呈现；不引入 KaTeX
    或任何数学引擎，二进制体积不变。公式排版留给后续独立决定。
@@ -49,8 +49,8 @@
 
 ## 后果
 
-- 标题现在有 `id`，服务端 HTML 会多出锚点元素；搜索行定位与 TOC 都要以标题 id
-  为准，`toc-N` 形式的临时 id 不再生成。
+- 标题现在有 `id`，服务端 HTML 会多出锚点元素；搜索行定位与 TOC 优先使用标题 id，
+  无 id 标题仍使用 `toc-N` 临时 id。
 - `render_compat` 的 5 个“标题无 id / Setext 对齐”用例改写为行为用例；golden
   从 27 例扩到 32 例，新增脚注、提示块、定义列表、行内扩展、数学。
 - 升级 comrak 会改变 golden，这是预期行为，不是回归。

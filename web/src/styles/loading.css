@@ -312,9 +312,7 @@ body.settings-standalone-body { min-height: 100vh; background: var(--md-sys-colo
 .fmt-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .fmt-card-title .plugin-name { font: 500 14px/20px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Roboto", sans-serif; color: var(--md-sys-color-on-surface); }
 .fmt-card-heading .plugin-kind { justify-self: start; }
-.fmt-card-side { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 4px; }
-.fmt-card-side .plugin-toggle { padding-top: 0; }
-.fmt-card-side .plugin-toggle-label { font: var(--md-sys-typescale-body-small); }
+.fmt-card-side { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 2px; }
 .fmt-card-divider { height: 1px; margin: 0 16px; background: var(--md-sys-color-outline-variant); }
 .fmt-card-body { display: grid; gap: 8px; padding: 10px 16px 0; }
 .fmt-card-alert { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--md-sys-color-error-container); }
@@ -330,7 +328,6 @@ body.settings-standalone-body { min-height: 100vh; background: var(--md-sys-colo
 .fmt-path-copy { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; }
 .plugin-card.fmt-card .plugin-config-label { color: var(--md-sys-color-on-surface); font: 500 14px/20px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Roboto", sans-serif; }
 .plugin-card.fmt-card .plugin-config-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--md-sys-typescale-label-small); }
-.plugin-card.fmt-card .plugin-config-state.is-inactive { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }
 .plugin-card.fmt-card .plugin-config-chevron { margin-left: 0; }
 .plugin-card.fmt-card .plugin-config-chevron .icon { font-size: 18px; }
 .plugin-card.fmt-card .plugin-config-body { padding: 10px 10px 12px; border-top: 1px solid var(--md-sys-color-outline-variant); }

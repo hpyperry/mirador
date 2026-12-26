@@ -2,9 +2,12 @@
 
 mirador 的源码是自有代码；交付二进制嵌入了以下第三方资产/库。
 
+发布包（`mirador-<版本>-<target>.tar.gz` / `.zip`）附带的许可全文位于包内的
+`licenses/` 目录，保持仓库中的相对路径（例如 `licenses/assets/fonts/LICENSE-roboto.txt`）。
+
 ## 前端资产
 
-- **highlight.js 11.11.1** — BSD-3-Clause
+- **highlight.js 11.12.0** — BSD-3-Clause
   - 文件：`assets/highlight.min.js`（完整语言集，经 esbuild 打包压缩）
   - 上游：https://github.com/highlightjs/highlight.js
 - **Prettier 3.10.3（standalone + babel/estree/typescript/postcss/html/markdown/yaml/graphql 插件）** — MIT

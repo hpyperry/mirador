@@ -20,7 +20,7 @@
 
 ## 3. 夹具规则
 
-- 夹具按**功能/模块**拆分，目录名固定为 `markdown`、`directory`、`search`、`source`、`encoding`、`layout`、`navigation`、`html`、`archives`、`media`、`export`、`security`、`baseline`。不要按日期、版本号、Issue 或某个旧版页面命名夹具。
+- 夹具按**功能/模块**拆分，目录名固定为 `markdown`、`directory`、`search`、`source`、`encoding`、`layout`、`navigation`、`html`、`archives`、`media`、`export`、`security`、`baseline`、`settings`、`limits`、`plugins`（共 16 个模块）。不要按日期、版本号、Issue 或某个旧版页面命名夹具。
 - 每个模块固定 `README.md` + `root/`。`root/` 可直接作为 `--root` 启动；README 写清对应 `F-xx`、启动命令、自动测试命令与人工复测步骤。
 - 大文件、批量搜索语料、临时证书等不放进仓库，由 feature 测试在临时副本里生成；二进制样例只保留必要的压缩包/媒体/图片/PDF。
 - 新增或修改功能时更新对应模块的 `root/`、`README.md` 和 `tests/features/<module>.test.mjs`；如果确实出现新模块，同时更新 `tests/fixtures/README.md`、`tests/run-feature.mjs` 自动发现即可（它按 `tests/features/*.test.mjs` 发现模块）。

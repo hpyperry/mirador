@@ -1,17 +1,15 @@
 use super::*;
 
-/// Which dialog a failed settings save belongs to when rendered as HTML.
+/// The confirmation dialog a failed settings save belongs to.
 #[derive(Clone, Copy)]
 pub(super) enum SaveErrorDialog {
     Confirm,
-    Profile,
 }
 
 impl SaveErrorDialog {
     fn name(self) -> &'static str {
         match self {
             SaveErrorDialog::Confirm => "confirm",
-            SaveErrorDialog::Profile => "profile",
         }
     }
 }
@@ -37,36 +35,18 @@ impl SaveFailure<'_> {
         if self.json {
             return save_json_error(message, dialog, status);
         }
-        match dialog {
-            SaveErrorDialog::Confirm => {
-                render_settings_page(
-                    self.state,
-                    self.runtime,
-                    self.session_ms,
-                    None,
-                    Some(self.form),
-                    None,
-                    None,
-                    Some(message),
-                    status,
-                )
-                .await
-            }
-            SaveErrorDialog::Profile => {
-                render_settings_page(
-                    self.state,
-                    self.runtime,
-                    self.session_ms,
-                    None,
-                    Some(self.form),
-                    None,
-                    Some(message),
-                    None,
-                    status,
-                )
-                .await
-            }
-        }
+        let _ = dialog;
+        render_settings_page(
+            self.state,
+            self.runtime,
+            self.session_ms,
+            None,
+            Some(self.form),
+            None,
+            Some(message),
+            status,
+        )
+        .await
     }
 }
 
@@ -118,7 +98,7 @@ pub(super) async fn settings_save_early_error(
 /// Map a server-side settings error back to the form field that caused it, so
 /// the page can mark, reveal and focus that field from inside the open dialog.
 /// The form owns validation for most values; these mappings cover the checks
-/// that only the server can perform (ports, root, TLS, profile, plugin
+/// that only the server can perform (ports, root, TLS, plugin
 /// revision) and the server-side echoes of client checks.
 pub(super) fn settings_error_field(message: &str) -> Option<&'static str> {
     const FIELDS: &[(&str, &str)] = &[
@@ -130,9 +110,6 @@ pub(super) fn settings_error_field(message: &str) -> Option<&'static str> {
         ("无法创建 TLS", "tls_cert_path"),
         ("无法保存 TLS 证书", "tls_cert_path"),
         ("无法保存 TLS 私钥", "tls_key_path"),
-        ("请填写 profile 名称", "profile_name"),
-        ("profile 名称无效", "profile_name"),
-        ("profile 已存在", "profile_name"),
         ("安全级别", "security_level"),
         ("监听地址", "host"),
         ("HTML 第二 origin 端口", "html_port"),
@@ -149,8 +126,8 @@ pub(super) fn settings_error_field(message: &str) -> Option<&'static str> {
         ("--archive-max-entry-bytes", "archive_max_entry_bytes_value"),
         ("--archive-cache-bytes", "archive_cache_bytes_value"),
         ("--folder-zip-max-bytes", "folder_zip_max_bytes_value"),
-        ("--format-max-upload-bytes", "format_max_upload_bytes_value"),
         ("--format-max-output-bytes", "format_max_output_bytes_value"),
+        ("格式化器上传上限", "format_max_upload_bytes_value"),
         ("压缩包最多条目数", "archive_max_entries"),
         ("搜索单批最多扫描文件数", "search_scan_files"),
         ("搜索单批扫描时间上限", "search_scan_time_ms"),
@@ -175,31 +152,20 @@ fn normalize_display_path(path: &Path) -> String {
         .to_string()
 }
 
-/// "实例信息" card, laid out like the "运行状态" card below it. It owns the
-/// run-unit code row with its copy button plus the always-visible details.
-pub(super) fn settings_config_banner(
-    profile_location: Option<&instance::InstanceLocation>,
-    instance_ctx: &RuntimeContext,
-) -> String {
+/// "实例信息" card, laid out like the "运行状态" card below it.
+pub(super) fn settings_config_banner(location: &instance::InstanceLocation) -> String {
     let copy_icon = icon("copy");
-    let (profile_row, config_row) = match profile_location {
-        Some(location) => {
-            let profile_name = escape_html(&location.display_name());
-            let config_dir = escape_html(&normalize_display_path(&location.config_dir));
-            (
-                format!(
-                    "<div class=\"settings-config-row\"><dt>运行单元</dt><dd><code class=\"settings-config-inline\" id=\"settings-profile-name\">{profile_name}</code>\
-                     <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-profile-name\" aria-label=\"复制运行单元名称\" title=\"复制运行单元名称\">{copy_icon}</button></dd></div>"
-                ),
-                format!(
-                    "<div class=\"settings-config-row\"><dt>配置目录</dt><dd class=\"settings-config-path-row\">\
-                     <code class=\"settings-config-path\" id=\"settings-config-path\" title=\"{config_dir}\">{config_dir}</code>\
-                     <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-config-path\" aria-label=\"复制实例配置目录\" title=\"复制实例配置目录\">{copy_icon}</button></dd></div>"
-                ),
-            )
-        }
-        None => (String::new(), String::new()),
-    };
+    let unit_name = escape_html(&location.display_name());
+    let config_dir = escape_html(&normalize_display_path(&location.config_dir));
+    let unit_row = format!(
+        "<div class=\"settings-config-row\"><dt>运行单元</dt><dd><code class=\"settings-config-inline\" id=\"settings-unit-name\">{unit_name}</code>\
+         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-unit-name\" aria-label=\"复制运行单元名称\" title=\"复制运行单元名称\">{copy_icon}</button></dd></div>"
+    );
+    let config_row = format!(
+        "<div class=\"settings-config-row\"><dt>配置目录</dt><dd class=\"settings-config-path-row\">\
+         <code class=\"settings-config-path\" id=\"settings-config-path\" title=\"{config_dir}\">{config_dir}</code>\
+         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-config-path\" aria-label=\"复制运行单元配置目录\" title=\"复制运行单元配置目录\">{copy_icon}</button></dd></div>"
+    );
     format!(
         "<section class=\"settings-config-banner\" id=\"settings-config-banner\">\
          <div class=\"settings-config-head\"><span class=\"settings-config-icon\">{head_icon}</span>\
@@ -207,9 +173,7 @@ pub(super) fn settings_config_banner(
          </div>\
          <div class=\"settings-config-grid is-single\"><section class=\"settings-config-section\">\
          <dl class=\"settings-config-rows\">\
-         <div class=\"settings-config-row\"><dt>标识</dt><dd><code class=\"settings-config-inline\" id=\"settings-instance-code\">{code}</code>\
-         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-instance-code\" aria-label=\"复制标识\" title=\"复制标识\">{copy_icon}</button></dd></div>\
-         {profile_row}{config_row}</dl>\
+         {unit_row}{config_row}</dl>\
          <h3 class=\"settings-instance-subhead\">共享配置</h3>\
          <dl class=\"settings-config-rows\">\
          <div class=\"settings-config-row\"><dt>插件与格式化器</dt><dd class=\"settings-config-path-row\">\
@@ -219,8 +183,7 @@ pub(super) fn settings_config_banner(
          <code class=\"settings-config-path\" id=\"settings-trust-path\" title=\"{trust_path}\">{trust_path}</code>\
          <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-trust-path\" aria-label=\"复制 Trust 配置路径\" title=\"复制 Trust 配置路径\">{copy_icon}</button></dd></div>\
          </dl></section></div></section>",
-        code = escape_html(&instance_ctx.code),
-        profile_row = profile_row,
+        unit_row = unit_row,
         config_row = config_row,
         plugins = escape_html(&settings::plugins_path_display()),
         trust_path = escape_html(&trust::config_path_display()),
@@ -229,14 +192,11 @@ pub(super) fn settings_config_banner(
     )
 }
 
-/// Confirmation and (for ephemeral instances) profile-name dialogs.
+/// Confirmation dialog shown before a settings save.
 pub(super) fn settings_dialogs_html(
     form: Option<&HashMap<String, String>>,
     confirm_error: Option<&str>,
-    dialog_error: Option<&str>,
-    profile_name_value: &str,
-    ephemeral: bool,
-) -> (String, String) {
+) -> String {
     let confirm_action = match form.and_then(|form| form.get("action")).map(String::as_str) {
         Some("restart") => "restart",
         _ => "save",
@@ -258,7 +218,7 @@ pub(super) fn settings_dialogs_html(
         " hidden"
     };
     let confirm_error_text = escape_html(confirm_error.unwrap_or(""));
-    let confirm_dialog = format!(
+    format!(
         "<dialog class=\"settings-profile-dialog settings-confirm-dialog\" id=\"settings-confirm-dialog\" aria-modal=\"true\" aria-labelledby=\"settings-confirm-title\"{confirm_open_attr}>\
          <form class=\"settings-profile-form\" id=\"settings-confirm-form\" method=\"dialog\">\
          <div class=\"settings-profile-head\"><span class=\"settings-profile-icon\">{icon}</span>\
@@ -275,58 +235,7 @@ pub(super) fn settings_dialogs_html(
         icon = icon("description"),
         confirm_error_hidden = confirm_error_hidden,
         confirm_error_text = confirm_error_text,
-    );
-    let profile_dialog = if ephemeral {
-        let dialog_error_text = dialog_error.unwrap_or("");
-        let dialog_error_hidden = if dialog_error.is_some() {
-            ""
-        } else {
-            " hidden"
-        };
-        let pending_action = match form.and_then(|form| form.get("action")).map(String::as_str) {
-            Some("restart") => "restart",
-            _ => "save",
-        };
-        let dialog_field_attr = dialog_error
-            .and_then(settings_error_field)
-            .map(|field| format!(" data-dialog-field=\"{field}\""))
-            .unwrap_or_default();
-        let dialog_open_attr = if dialog_error.is_some() {
-            format!(" data-open=\"1\" data-pending-action=\"{pending_action}\"{dialog_field_attr}")
-        } else {
-            String::new()
-        };
-        let confirm_label = if pending_action == "restart" {
-            "创建并重启"
-        } else {
-            "创建并保存"
-        };
-        format!(
-            "<dialog class=\"settings-profile-dialog\" id=\"settings-profile-dialog\" aria-modal=\"true\" aria-labelledby=\"settings-profile-title\"{dialog_open_attr}>\
-             <form class=\"settings-profile-form\" id=\"settings-profile-form\" method=\"dialog\">\
-             <div class=\"settings-profile-head\"><span class=\"settings-profile-icon\">{icon}</span>\
-             <div class=\"settings-profile-heading\"><h2 class=\"settings-profile-title\" id=\"settings-profile-title\">保存为持久 Profile</h2>\
-             <p class=\"settings-profile-desc\">临时实例的配置只在内存中；填写名称后创建共享 Profile。</p></div></div>\
-             <label class=\"settings-field settings-profile-field\"><span>profile 名称</span>\
-             <input id=\"settings-profile-input\" value=\"{value}\" maxlength=\"64\" placeholder=\"例如 team-a\" autocomplete=\"off\" spellcheck=\"false\"></label>\
-             <div class=\"settings-dialog-error-area\" id=\"settings-profile-error-area\"{dialog_error_hidden}>\
-             <p class=\"settings-profile-error\" id=\"settings-profile-error\" role=\"alert\"{dialog_error_hidden}>{dialog_error_text}</p>\
-             <button class=\"action settings-dialog-goto\" type=\"button\" id=\"settings-profile-goto\" hidden>定位到问题字段</button></div>\
-             <p class=\"settings-profile-hint\">最长 64 字符；可用字母、数字、-、_、.，不得重名、以 . 结尾或使用系统保留名。</p>\
-             <div class=\"settings-profile-actions\"><button class=\"action\" type=\"button\" id=\"settings-profile-cancel\">取消</button>\
-             <button class=\"action primary\" type=\"button\" id=\"settings-profile-confirm\">{confirm_label}</button></div>\
-             </form></dialog>",
-            dialog_open_attr = dialog_open_attr,
-            icon = icon("description"),
-            value = escape_html(profile_name_value),
-            dialog_error_hidden = dialog_error_hidden,
-            dialog_error_text = escape_html(dialog_error_text),
-            confirm_label = confirm_label,
-        )
-    } else {
-        String::new()
-    };
-    (confirm_dialog, profile_dialog)
+    )
 }
 
 /// TLS editor values for the settings form.
@@ -398,7 +307,6 @@ pub(super) struct SettingsFormInput<'a> {
     pub(super) csrf: &'a str,
     pub(super) open_attr: &'a str,
     pub(super) chevron: &'a str,
-    pub(super) override_displays: &'a [OverrideDisplay],
     pub(super) resource_limits_fields: &'a str,
     pub(super) values: EditorValues,
     pub(super) tls: &'a TlsEditor,
@@ -413,31 +321,19 @@ pub(super) fn selected(flag: bool) -> &'static str {
     if flag { " selected" } else { "" }
 }
 
-/// `mark` + `panel` pair for one field: the `?` trigger with its CLI-override
-/// mark, and the explanation panel rendered right after the control.
-pub(super) fn help_html(key: &str, displays: &[OverrideDisplay]) -> (String, String) {
-    let mark = displays
-        .iter()
-        .find(|entry| entry.field == key)
-        .map(|entry| {
-            format!(
-                "<span class=\"settings-override-mark\" data-override-field=\"{}\">命令行覆盖 · {}</span>",
-                entry.field,
-                escape_html(&entry.baseline)
-            )
-        })
-        .unwrap_or_default();
+/// The `?` trigger and explanation panel rendered around one field.
+pub(super) fn help_html(key: &str) -> (String, String) {
     (
-        format!("{}{}", settings_help::field_trigger(key), mark),
+        settings_help::field_trigger(key),
         settings_help::field_panel(key),
     )
 }
 
 pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String {
-    let (mark_host, panel_host) = help_html("host", input.override_displays);
-    let (mark_port, panel_port) = help_html("port", input.override_displays);
-    let (mark_html_port, panel_html_port) = help_html("html_port", input.override_displays);
-    let (mark_root, panel_root) = help_html("root", input.override_displays);
+    let (mark_host, panel_host) = help_html("host");
+    let (mark_port, panel_port) = help_html("port");
+    let (mark_html_port, panel_html_port) = help_html("html_port");
+    let (mark_root, panel_root) = help_html("root");
     let host_local = selected(input.values.host == "127.0.0.1");
     let host_all = selected(input.values.host == "0.0.0.0");
     let host_custom_option = if input.values.host != "127.0.0.1" && input.values.host != "0.0.0.0" {
@@ -476,20 +372,15 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
 }
 
 pub(super) fn settings_content_section(input: &SettingsFormInput<'_>) -> String {
-    let (mark_safe, panel_safe) = help_html("safe", input.override_displays);
-    let (mark_max_preview, panel_max_preview) = help_html("max_preview", input.override_displays);
-    let (mark_archive_max_depth, panel_archive_max_depth) =
-        help_html("archive_max_depth", input.override_displays);
-    let (mark_no_search, panel_no_search) = help_html("no_search", input.override_displays);
-    let (mark_trusted, panel_trusted) = help_html("trusted", input.override_displays);
-    let (mark_security_level, panel_security_level) =
-        help_html("security_level", input.override_displays);
+    let (mark_safe, panel_safe) = help_html("safe");
+    let (mark_max_preview, panel_max_preview) = help_html("max_preview");
+    let (mark_archive_max_depth, panel_archive_max_depth) = help_html("archive_max_depth");
+    let (mark_no_search, panel_no_search) = help_html("no_search");
     let unit = input.values.max_preview_unit.as_str();
-    let level = input.values.security_level;
     format!(
         "<details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">内容与预览</span>\
-         <span class=\"settings-summary-desc\">安全模式、预览上限、搜索、Trust 与安全级别</span></span>\
+         <span class=\"settings-summary-desc\">安全模式、预览上限、压缩包嵌套深度与搜索</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
          <label class=\"settings-check\"><input type=\"checkbox\" name=\"safe\"{safe}><span>安全模式（只预览 Markdown、图片与 HTML 源码）{mark_safe}</span></label>{panel_safe}\
@@ -499,16 +390,11 @@ pub(super) fn settings_content_section(input: &SettingsFormInput<'_>) -> String 
          <select name=\"max_preview_unit\" aria-label=\"预览上限单位\"><option value=\"B\"{max_unit_b}>字节</option><option value=\"K\"{max_unit_k}>KB</option><option value=\"M\"{max_unit_m}>MB</option><option value=\"G\"{max_unit_g}>GB</option></select></div></label>{panel_max_preview}\
          <label class=\"settings-field\"><span>压缩包最大嵌套深度（1–5）{mark_archive_max_depth}</span><input name=\"archive_max_depth\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{archive_max_depth}\" required></label>{panel_archive_max_depth}\
          <label class=\"settings-check\"><input type=\"checkbox\" name=\"no_search\"{no_search}><span>关闭搜索{mark_no_search}</span></label>{panel_no_search}\
-         <label class=\"settings-check\"><input type=\"checkbox\" name=\"trusted\"{trusted}><span>信任当前根目录{mark_trusted}</span></label>{panel_trusted}
-         <label class=\"settings-field\"><span>安全级别（0–3）{mark_security_level}</span><select name=\"security_level\">\
-         <option value=\"0\"{sel0}>0 · Strict</option><option value=\"1\"{sel1}>1 · HTTP</option>\
-         <option value=\"2\"{sel2}>2 · Disable</option><option value=\"3\"{sel3}>3 · localhost HTTP</option></select></label>{panel_security_level}\
          </div></details>",
         open_attr = input.open_attr,
         chevron = input.chevron,
         safe = checked(input.values.safe),
         no_search = checked(input.values.no_search),
-        trusted = checked(input.values.trusted),
         max_preview = escape_html(&input.values.max_preview),
         max_preview_value = escape_html(&input.values.max_preview_value),
         max_unit_b = selected(unit == "B"),
@@ -516,20 +402,13 @@ pub(super) fn settings_content_section(input: &SettingsFormInput<'_>) -> String 
         max_unit_m = selected(unit == "M"),
         max_unit_g = selected(unit == "G"),
         archive_max_depth = escape_html(&input.values.archive_max_depth),
-        sel0 = selected(level == 0),
-        sel1 = selected(level == 1),
-        sel2 = selected(level == 2),
-        sel3 = selected(level == 3),
     )
 }
 
 pub(super) fn settings_export_section(input: &SettingsFormInput<'_>) -> String {
-    let (mark_export_max_bytes, panel_export_max_bytes) =
-        help_html("export_max_bytes", input.override_displays);
-    let (mark_export_max_pages, panel_export_max_pages) =
-        help_html("export_max_pages", input.override_displays);
-    let (mark_export_max_depth, panel_export_max_depth) =
-        help_html("export_max_depth", input.override_displays);
+    let (mark_export_max_bytes, panel_export_max_bytes) = help_html("export_max_bytes");
+    let (mark_export_max_pages, panel_export_max_pages) = help_html("export_max_pages");
+    let (mark_export_max_depth, panel_export_max_depth) = help_html("export_max_depth");
     let unit = input.values.export_max_bytes_unit.as_str();
     format!(
         "<details class=\"settings-group settings-disclosure\"{open_attr}>\
@@ -558,9 +437,9 @@ pub(super) fn settings_export_section(input: &SettingsFormInput<'_>) -> String {
 }
 
 pub(super) fn settings_tls_section(input: &SettingsFormInput<'_>) -> String {
-    let (mark_tls_cert, panel_tls_cert) = help_html("tls_cert_path", input.override_displays);
-    let (mark_tls_key, panel_tls_key) = help_html("tls_key_path", input.override_displays);
-    let (mark_verbose, panel_verbose) = help_html("verbose", input.override_displays);
+    let (mark_tls_cert, panel_tls_cert) = help_html("tls_cert_path");
+    let (mark_tls_key, panel_tls_key) = help_html("tls_key_path");
+    let (mark_verbose, panel_verbose) = help_html("verbose");
     format!(
         "<details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">TLS 与诊断</span>\
@@ -604,7 +483,6 @@ pub(super) fn settings_form_html(input: &SettingsFormInput<'_>) -> String {
          <div class=\"settings-disclosure-body\">{resource_limits_fields}</div></details>\
          {tls}\
          {plugin_section}\
-         <p class=\"settings-save-hint\" id=\"settings-save-hint\">所有设置的修改，保存后需重启 mirador 生效。</p>\
          <div class=\"settings-actions\">\
          <button class=\"action\" type=\"submit\" name=\"action\" value=\"save\">保存</button>\
          <button class=\"action primary\" type=\"submit\" name=\"action\" value=\"restart\">保存并重启</button></div></form>",

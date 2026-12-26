@@ -479,6 +479,7 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
 .empty-state:not([data-empty-kind]) > .icon.material-symbols-rounded { width: 40px; height: 40px; font-size: 40px; margin-bottom: 14px; color: var(--md-sys-color-outline); opacity: 1; }
 /* #233: one top-right reminder marker in the island head; the bubble merges
    every archive notice instead of stacking full-width banners above the list. */
+.island-head[data-has-notice="1"] { padding-right: 96px; }
 .archive-notices { position: absolute; top: 50%; right: 18px; transform: translateY(-50%); z-index: 3; }
 .archive-notices-trigger {
   display: inline-flex; align-items: center; gap: 4px;

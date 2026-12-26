@@ -152,13 +152,10 @@ export function refreshServerRecord(server) {
   const record = latestRuntimeRecordSync(server);
   if (!record) return null;
   server.runtimeCode = record.code;
-  server.instanceKind = record.kind || 'ephemeral';
   server.instanceDir = record.config_dir || null;
   server.instanceConfigId = record.config_id || null;
   server.settingsPath = record.settings_path || null;
-  server.linkPath = server.instanceKind === 'profile'
-    ? join(record.config_dir, 'settings-link.toml')
-    : join(server.configDir, 'run', `${record.code}.link.toml`);
+  server.linkPath = join(record.config_dir, 'settings-link.toml');
   return record;
 }
 
@@ -206,7 +203,7 @@ export async function startServer({ root, mode = 'trusted', extraArgs = [], env 
     if (runtimeRecord) {
       let settingsChildStarted = false;
       if (!noSettings) {
-        const linkRun = spawnSync(binary, ['settings-link', runtimeRecord.code], {
+        const linkRun = spawnSync(binary, ['settings-link', unitName], {
           env: { ...process.env, MIRADOR_CONFIG_DIR: configDir, ...env },
           encoding: 'utf8',
           timeout: 10000,
@@ -241,6 +238,11 @@ export async function startServer({ root, mode = 'trusted', extraArgs = [], env 
       const stop = async () => {
         const stopPath = join(configDir, 'run', `${runtimeRecord.code}.settings.stop`);
         try { await writeFile(stopPath, ''); } catch { /* ignore */ }
+        // `settings-link --global` starts its own settings process. Stop it too
+        // instead of leaving it alive until the 10-minute link TTL expires.
+        try {
+          await writeFile(join(configDir, 'run', 'global-settings.settings.stop'), '');
+        } catch { /* ignore */ }
         if (!exited) {
           try { child.kill(); } catch { /* already stopped */ }
           await new Promise((resolve) => {
@@ -258,15 +260,12 @@ export async function startServer({ root, mode = 'trusted', extraArgs = [], env 
         root,
         binary,
         configDir,
-        instanceKind: runtimeRecord.kind || 'ephemeral',
         instanceDir: runtimeRecord.config_dir || null,
         instanceConfigId: runtimeRecord.config_id || null,
         runtimeCode: runtimeRecord.code,
         unitName,
         settingsPath: runtimeRecord.settings_path || null,
-        linkPath: (runtimeRecord.kind || 'ephemeral') === 'profile'
-          ? join(runtimeRecord.config_dir, 'settings-link.toml')
-          : join(configDir, 'run', `${runtimeRecord.code}.link.toml`),
+        linkPath: join(runtimeRecord.config_dir, 'settings-link.toml'),
         settingsUrl: runtimeRecord.settings_origin,
         env,
         stop,
@@ -625,6 +624,30 @@ export function newSettingsLink(server) {
   const match = /设置页链接：(\S+)/.exec(result.stdout);
   if (!match) throw new Error(`mirador settings-link output missing link: ${result.stdout}`);
   server.settingsUrl = new URL(match[1]).origin;
+  return match[1];
+}
+
+export function newGlobalSettingsLink(server) {
+  const result = spawnSync(server.binary, ['settings-link', '--global'], {
+    env: {
+      ...process.env,
+      ...(server.env || {}),
+      MIRADOR_CONFIG_DIR: server.configDir,
+    },
+    encoding: 'utf8',
+    timeout: 10000,
+  });
+  if (result.status !== 0) {
+    throw new Error(
+      `mirador settings-link --global failed: ${result.stderr || result.stdout}`,
+    );
+  }
+  const match = /设置页链接：(\S+)/.exec(result.stdout);
+  if (!match) {
+    throw new Error(
+      `mirador settings-link --global output missing link: ${result.stdout}`,
+    );
+  }
   return match[1];
 }
 

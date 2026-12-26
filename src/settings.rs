@@ -1,9 +1,8 @@
 //! Persisted user settings.
 //!
-//! Command-line flags stay available for one-run overrides and tests; values
-//! saved from the settings page live in `settings.toml` in the mirador config
-//! directory. A restart re-launches the binary without arguments so the saved
-//! file becomes the source of truth.
+//! `run` options, the settings page and tests all read and write the run
+//! unit's `settings.toml`. A restart relaunches the same run unit and reads
+//! that saved file as the source of truth.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -93,8 +92,6 @@ pub struct StoredSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_zip_max_bytes: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub format_max_upload_bytes: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format_max_output_bytes: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format_max_concurrency: Option<usize>,
@@ -145,8 +142,6 @@ pub struct EffectiveSettings {
     pub search_hits_per_file: usize,
     #[serde(default = "crate::limits::text_folder_zip_max_bytes")]
     pub folder_zip_max_bytes: String,
-    #[serde(default = "crate::limits::text_format_max_upload_bytes")]
-    pub format_max_upload_bytes: String,
     #[serde(default = "crate::limits::text_format_max_output_bytes")]
     pub format_max_output_bytes: String,
     #[serde(default = "crate::limits::default_format_max_concurrency")]
@@ -189,7 +184,6 @@ impl EffectiveSettings {
             search_max_hits: cli.search_max_hits,
             search_hits_per_file: cli.search_hits_per_file,
             folder_zip_max_bytes: cli.folder_zip_max_bytes.clone(),
-            format_max_upload_bytes: cli.format_max_upload_bytes.clone(),
             format_max_output_bytes: cli.format_max_output_bytes.clone(),
             format_max_concurrency: cli.format_max_concurrency,
             archive_max_depth: cli.archive_max_depth,
@@ -223,7 +217,6 @@ impl EffectiveSettings {
             search_max_hits: Some(self.search_max_hits),
             search_hits_per_file: Some(self.search_hits_per_file),
             folder_zip_max_bytes: Some(self.folder_zip_max_bytes.clone()),
-            format_max_upload_bytes: Some(self.format_max_upload_bytes.clone()),
             format_max_output_bytes: Some(self.format_max_output_bytes.clone()),
             format_max_concurrency: Some(self.format_max_concurrency),
             archive_max_depth: Some(self.archive_max_depth),
@@ -333,11 +326,6 @@ impl StoredSettings {
                 )?,
             },
             format: FormatLimits {
-                max_upload_bytes: size(
-                    &self.format_max_upload_bytes,
-                    "--format-max-upload-bytes",
-                    defaults.format.max_upload_bytes,
-                )?,
                 max_output_bytes: size(
                     &self.format_max_output_bytes,
                     "--format-max-output-bytes",
@@ -390,6 +378,57 @@ pub fn save_stored_to(path: &Path, settings: &StoredSettings) -> Result<()> {
     save_stored_to_if_revision(path, settings, None)
 }
 
+/// A settings file lock held across a revision check and the writes belonging
+/// to one save. The caller can validate the revision, create side files (for
+/// example TLS uploads), and then write the settings without releasing the
+/// lock in between.
+pub struct SettingsWriteLock {
+    _file: std::fs::File,
+}
+
+impl SettingsWriteLock {
+    pub fn acquire(path: &Path) -> Result<Self> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("无法创建实例配置目录: {}", parent.display()))?;
+        }
+        let lock_path = path.with_extension("toml.lock");
+        let lock = fsutil::open_lock(&lock_path)
+            .with_context(|| format!("无法打开配置写锁: {}", lock_path.display()))?;
+        match fsutil::acquire_lock(&lock, LockMode::Retry) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                anyhow::bail!("等待设置文件写锁超时: {}", path.display());
+            }
+            Err(error) => {
+                return Err(anyhow::anyhow!(
+                    "无法锁定设置文件 {}: {error}",
+                    path.display()
+                ));
+            }
+        }
+        Ok(Self { _file: lock })
+    }
+
+    pub fn check_revision(&self, path: &Path, expected: &str) -> Result<()> {
+        if expected != settings_revision(path) {
+            anyhow::bail!("配置已被其他实例修改，请刷新设置页后重试");
+        }
+        Ok(())
+    }
+
+    pub fn write(&self, path: &Path, settings: &StoredSettings) -> Result<()> {
+        let text = toml::to_string_pretty(settings).context("无法序列化设置")?;
+        fsutil::write_atomic(
+            path,
+            text.as_bytes(),
+            WriteMode::Default,
+            AtomicFallback::ReadTempOrEmpty,
+        )?;
+        Ok(())
+    }
+}
+
 /// Save settings under the file lock, optionally requiring that the file still
 /// has `expected_revision` (the hash rendered into the settings form).
 pub fn save_stored_to_if_revision(
@@ -397,38 +436,11 @@ pub fn save_stored_to_if_revision(
     settings: &StoredSettings,
     expected_revision: Option<&str>,
 ) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("无法创建实例配置目录: {}", parent.display()))?;
+    let lock = SettingsWriteLock::acquire(path)?;
+    if let Some(expected) = expected_revision {
+        lock.check_revision(path, expected)?;
     }
-    let lock_path = path.with_extension("toml.lock");
-    let lock = fsutil::open_lock(&lock_path)
-        .with_context(|| format!("无法打开配置写锁: {}", lock_path.display()))?;
-    match fsutil::acquire_lock(&lock, LockMode::Retry) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-            anyhow::bail!("等待设置文件写锁超时: {}", path.display());
-        }
-        Err(error) => {
-            return Err(anyhow::anyhow!(
-                "无法锁定设置文件 {}: {error}",
-                path.display()
-            ));
-        }
-    }
-    if let Some(expected) = expected_revision
-        && expected != settings_revision(path)
-    {
-        anyhow::bail!("配置已被其他实例修改，请刷新设置页后重试");
-    }
-    let text = toml::to_string_pretty(settings).context("无法序列化设置")?;
-    fsutil::write_atomic(
-        path,
-        text.as_bytes(),
-        WriteMode::Default,
-        AtomicFallback::ReadTempOrEmpty,
-    )?;
-    Ok(())
+    lock.write(path, settings)
 }
 
 /// Command-line flag names present in the invocation (canonical clap field ids).
@@ -457,7 +469,6 @@ pub fn explicit_flags(args: &[String]) -> HashSet<&'static str> {
             "--search-max-hits" => "search_max_hits",
             "--search-hits-per-file" => "search_hits_per_file",
             "--folder-zip-max-bytes" => "folder_zip_max_bytes",
-            "--format-max-upload-bytes" => "format_max_upload_bytes",
             "--format-max-output-bytes" => "format_max_output_bytes",
             "--format-max-concurrency" => "format_max_concurrency",
             "--archive-max-depth" => "archive_max_depth",
@@ -582,11 +593,6 @@ fn apply_stored_limits(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSe
     {
         cli.folder_zip_max_bytes = value.clone();
     }
-    if !explicit.contains("format_max_upload_bytes")
-        && let Some(value) = &stored.format_max_upload_bytes
-    {
-        cli.format_max_upload_bytes = value.clone();
-    }
     if !explicit.contains("format_max_output_bytes")
         && let Some(value) = &stored.format_max_output_bytes
     {
@@ -684,7 +690,6 @@ mod tests {
             search_max_hits: Some(150),
             search_hits_per_file: Some(4),
             folder_zip_max_bytes: Some("128M".to_string()),
-            format_max_upload_bytes: Some("100M".to_string()),
             format_max_output_bytes: Some("16M".to_string()),
             format_max_concurrency: Some(3),
             ..Default::default()
@@ -704,7 +709,6 @@ mod tests {
         assert_eq!(limits.search.max_hits, 150);
         assert_eq!(limits.search.hits_per_file, 4);
         assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
-        assert_eq!(limits.format.max_upload_bytes, 100 * 1024 * 1024);
         assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
         assert_eq!(limits.format.max_concurrency, 3);
     }

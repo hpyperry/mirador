@@ -289,10 +289,16 @@ create_formatter!(MvFormatter<RenderCtx>, {
             };
         }
         let url = rewrite_target(&nl.url, &context.user.doc_rel);
-        let wrapped = node
-            .parent()
-            .map(|parent| !matches!(&parent.data().value, NodeValue::Link(_)))
-            .unwrap_or(true);
+        let mut ancestor = node.parent();
+        let mut inside_link = false;
+        while let Some(parent) = ancestor {
+            if matches!(&parent.data().value, NodeValue::Link(_)) {
+                inside_link = true;
+                break;
+            }
+            ancestor = parent.parent();
+        }
+        let wrapped = !inside_link;
         if entering {
             if wrapped {
                 context.write_str("<a class=\"zoom\" href=\"")?;

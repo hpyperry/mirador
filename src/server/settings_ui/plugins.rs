@@ -1,31 +1,11 @@
 use super::*;
 
-/// Status chip for a plugin card; system tools get their own active/disabled
-/// wording.
+/// Status chip for a non-formatter plugin card.
 pub(super) fn plugin_status_chip(
     record: &crate::plugin::PluginRecord,
-    system_command: Option<&str>,
     status_class: &str,
 ) -> String {
-    if system_command.is_some() {
-        match record.status {
-            crate::plugin::PluginStatus::Active => {
-                "<span class=\"plugin-chip plugin-status is-active\">已生效</span>".to_string()
-            }
-            crate::plugin::PluginStatus::Disabled => format!(
-                "<span class=\"plugin-chip plugin-status is-muted\">{}</span>",
-                record.status.label()
-            ),
-            crate::plugin::PluginStatus::Unavailable => {
-                "<span class=\"plugin-chip plugin-status is-warn\">未生效</span>".to_string()
-            }
-            _ => format!(
-                "<span class=\"plugin-chip plugin-status {}\">{}</span>",
-                status_class,
-                escape_html(record.status.label())
-            ),
-        }
-    } else if record.status == crate::plugin::PluginStatus::Active {
+    if record.status == crate::plugin::PluginStatus::Active {
         String::new()
     } else {
         format!(
@@ -115,7 +95,6 @@ pub(super) fn plugin_control_html(
     descriptor: &crate::plugin::PluginDescriptor,
     core: bool,
     checked: bool,
-    formatter_style: bool,
 ) -> String {
     if core {
         return format!(
@@ -123,29 +102,21 @@ pub(super) fn plugin_control_html(
             icon("lock")
         );
     }
-    let control_label = if formatter_style {
-        if checked { "已启用" } else { "已停用" }
-    } else {
-        "启用"
-    };
     format!(
         "<label class=\"plugin-toggle\"><input type=\"checkbox\" name=\"plugin:{id}\"{checked} \
-         aria-label=\"启用插件 {name}\"><span class=\"plugin-switch\" aria-hidden=\"true\"></span>\
-         <span class=\"plugin-toggle-label\">{control_label}</span></label>",
+         aria-label=\"启用插件 {name}\"><span class=\"plugin-switch\" aria-hidden=\"true\"></span></label>",
         id = escape_html(&descriptor.id),
         checked = if checked { " checked" } else { "" },
-        name = escape_html(&descriptor.name),
-        control_label = control_label
+        name = escape_html(&descriptor.name)
     )
 }
 
-/// Formatter-style card (compact head, alert body, path config).
+/// Formatter-style card (compact head and status).
 pub(super) struct FormatterCard<'a> {
     record: &'a crate::plugin::PluginRecord,
     system_command: Option<&'a str>,
     core: bool,
     control: String,
-    path_config: String,
     help_trigger: String,
     help_panel: String,
 }
@@ -201,44 +172,28 @@ impl FormatterCard<'_> {
             "code"
         };
         let alert = self.alert_html();
-        let (state_class, state_label) = if record.status == crate::plugin::PluginStatus::Disabled {
-            ("is-muted", "已禁用")
-        } else if record.active {
-            ("is-active", "已生效")
-        } else {
-            ("is-inactive", "未生效")
-        };
         let alert_body = if alert.is_empty() {
             String::new()
         } else {
             format!("<div class=\"fmt-card-body\">{alert}</div>")
         };
         format!(
-            "<div class=\"plugin-card fmt-card{core_class}{expandable_class}\" data-plugin-id=\"{id}\"><div class=\"fmt-card-head\">\
+            "<div class=\"plugin-card fmt-card{core_class}\" data-plugin-id=\"{id}\"><div class=\"fmt-card-head\">\
              <div class=\"fmt-card-head-main\"><span class=\"fmt-card-icon\">{icon}</span>\
              <div class=\"fmt-card-heading\"><div class=\"fmt-card-title\"><span class=\"plugin-name\">{title}</span>\
              {help_trigger}\
-             <span class=\"plugin-config-state {state_class}\">{state_label}</span>\
              </div>\
              <span class=\"plugin-chip plugin-kind\">{subtitle}</span></div></div>\
              <div class=\"fmt-card-side\">{control}</div></div>\
-             <div class=\"fmt-card-divider\"></div>{alert_body}{path_config}\
+             <div class=\"fmt-card-divider\"></div>{alert_body}\
              <code class=\"plugin-id\">{id}</code>{help_panel}</div>",
             core_class = if self.core { " is-core" } else { "" },
-            expandable_class = if self.path_config.is_empty() {
-                ""
-            } else {
-                " plugin-card-expandable"
-            },
             id = escape_html(&descriptor.id),
             icon = icon(icon_name),
             title = escape_html(title),
             subtitle = escape_html(&subtitle),
-            state_class = state_class,
-            state_label = state_label,
             control = self.control,
             alert_body = alert_body,
-            path_config = self.path_config,
             help_trigger = self.help_trigger,
             help_panel = self.help_panel
         )
@@ -250,7 +205,6 @@ pub(super) fn plugin_card_html(
     form: Option<&HashMap<String, String>>,
     overrides: &std::collections::BTreeMap<String, bool>,
     providers: &std::collections::BTreeMap<String, Vec<&crate::plugin::PluginRecord>>,
-    formatter_paths: &BTreeMap<String, String>,
     formatter_style: bool,
 ) -> String {
     let descriptor = &record.descriptor;
@@ -274,7 +228,7 @@ pub(super) fn plugin_card_html(
         }
         crate::plugin::PluginStatus::Failed => "is-error",
     };
-    let status_chip = plugin_status_chip(record, system_command, status_class);
+    let status_chip = plugin_status_chip(record, status_class);
     let reason = record
         .reason
         .as_ref()
@@ -286,118 +240,33 @@ pub(super) fn plugin_card_html(
         })
         .unwrap_or_default();
     let deps = plugin_deps_html(descriptor, providers);
-    let control = plugin_control_html(descriptor, core, checked, formatter_style);
-    let path_config = system_command
-        .map(|command| plugin_path_config_html(command, record, form, formatter_paths))
-        .unwrap_or_default();
+    let control = plugin_control_html(descriptor, core, checked);
     let (help_trigger, help_panel) = settings_help::plugin_help(record);
-    let expandable_class = if path_config.is_empty() {
-        ""
-    } else {
-        " plugin-card-expandable"
-    };
     if formatter_style {
         return FormatterCard {
             record,
             system_command,
             core,
             control,
-            path_config,
             help_trigger,
             help_panel,
         }
         .render();
     }
     format!(
-        "<div class=\"plugin-card{core_class}{expandable_class}\"><div class=\"plugin-card-row\">\
+        "<div class=\"plugin-card{core_class}\"><div class=\"plugin-card-row\">\
          <div class=\"plugin-card-main\">\
          <div class=\"plugin-card-title\"><span class=\"plugin-name\">{name}</span>\
          {help_trigger}\
          <span class=\"plugin-chip plugin-kind\">{kind}</span>{status_chip}</div>\
          <p class=\"plugin-desc\">{description}</p>{reason}{deps}\
-         <code class=\"plugin-id\">{id}</code></div>{control}</div>{path_config}{help_panel}</div>",
+        <code class=\"plugin-id\">{id}</code></div>{control}</div>{help_panel}</div>",
         core_class = if core { " is-core" } else { "" },
-        expandable_class = expandable_class,
         deps = deps,
         name = escape_html(&descriptor.name),
         kind = escape_html(descriptor.kind.label()),
         description = escape_html(&descriptor.description),
         id = escape_html(&descriptor.id),
-        path_config = path_config,
-        help_trigger = help_trigger,
-        help_panel = help_panel
-    )
-}
-
-pub(super) fn plugin_path_config_html(
-    command: &str,
-    record: &crate::plugin::PluginRecord,
-    form: Option<&HashMap<String, String>>,
-    saved: &BTreeMap<String, String>,
-) -> String {
-    let saved_path = saved.get(command).map(String::as_str).unwrap_or("");
-    let value = match form {
-        Some(form) => form
-            .get(&format!("formatter_path_{command}"))
-            .map(|value| value.trim())
-            .unwrap_or(saved_path),
-        None => saved_path,
-    };
-    let effective = record
-        .effective_path
-        .as_ref()
-        .map(|path| path.to_string_lossy().to_string());
-    let source = effective.as_deref().map(|path| {
-        if saved_path.trim() == path.trim() {
-            "设置路径"
-        } else {
-            "PATH 探测"
-        }
-    });
-    let placeholder = format!("/usr/local/bin/{command}");
-    let open_attr = "";
-    let (help_trigger, help_panel) = settings_help::plugin_path_help(command);
-    let summary_text = if record.active {
-        if let Some(path) = effective.as_deref() {
-            let source = source.unwrap_or("PATH 探测");
-            format!("{path}（{source}）")
-        } else {
-            "尚未配置有效的执行路径".to_string()
-        }
-    } else if record.status == crate::plugin::PluginStatus::Disabled {
-        if value.is_empty() {
-            "尚未配置有效的执行路径".to_string()
-        } else {
-            value.to_string()
-        }
-    } else if let Some(path) = effective.as_deref() {
-        format!("{path}（不可用）")
-    } else if value.is_empty() {
-        "尚未配置有效的执行路径".to_string()
-    } else {
-        format!("{value}（不可用）")
-    };
-    format!(
-        "<details class=\"plugin-config\"{open_attr}><summary class=\"plugin-config-summary\">\
-         <span class=\"fmt-path-icon\">{folder_icon}</span>\
-         <span class=\"fmt-path-copy\"><span class=\"plugin-config-label\">可执行文件路径</span>\
-         <span class=\"plugin-config-value\" title=\"{summary}\">{summary}</span></span>\
-         <span class=\"plugin-config-chevron\">{chevron}</span></summary>\
-         <div class=\"plugin-config-body\">\
-         <div class=\"settings-field\"><span>服务器上的工具路径{help_trigger}</span>\
-         <div class=\"path-picker\">\
-         <input class=\"path-picker-input\" name=\"formatter_path_{command}\" value=\"{value}\" placeholder=\"{placeholder}\" autocomplete=\"off\" spellcheck=\"false\">\
-         <label class=\"path-picker-button\" title=\"选择本机可执行文件上传\"><span class=\"path-picker-label\">选择文件</span>\
-         <input class=\"path-picker-file\" type=\"file\" name=\"formatter_file_{command}\" aria-label=\"上传 {command} 可执行文件\"></label>\
-         </div></div>{help_panel}\
-         </div></details>",
-        open_attr = open_attr,
-        summary = escape_html(&summary_text),
-        folder_icon = icon("folder"),
-        chevron = icon("chevron"),
-        command = escape_html(command),
-        value = escape_html(value),
-        placeholder = escape_html(&placeholder),
         help_trigger = help_trigger,
         help_panel = help_panel
     )
@@ -411,25 +280,14 @@ pub(super) fn plugin_group_html(
     form: Option<&HashMap<String, String>>,
     overrides: &std::collections::BTreeMap<String, bool>,
     providers: &std::collections::BTreeMap<String, Vec<&crate::plugin::PluginRecord>>,
-    formatter_paths: &BTreeMap<String, String>,
-    extra: &str,
     formatter_style: bool,
 ) -> String {
-    if records.is_empty() && extra.is_empty() {
+    if records.is_empty() {
         return String::new();
     }
     let cards = records
         .iter()
-        .map(|record| {
-            plugin_card_html(
-                record,
-                form,
-                overrides,
-                providers,
-                formatter_paths,
-                formatter_style,
-            )
-        })
+        .map(|record| plugin_card_html(record, form, overrides, providers, formatter_style))
         .collect::<String>();
     let open_attr = "";
     format!(
@@ -438,7 +296,7 @@ pub(super) fn plugin_group_html(
          <span class=\"plugin-group-meta\"><span class=\"plugin-group-count\">{count} 项</span>\
          <span class=\"plugin-group-chevron\">{chevron}</span></span></summary>\
          <div class=\"plugin-group-body\"><p class=\"plugin-group-desc\">{description}</p>\
-         <div class=\"plugin-cards\">{cards}</div>{extra}</div></details>",
+         <div class=\"plugin-cards\">{cards}</div></div></details>",
         count = records.len(),
         description = escape_html(description),
         chevron = icon("chevron"),
@@ -491,8 +349,6 @@ pub(super) fn plugin_summary_html(
     overrides: &std::collections::BTreeMap<String, bool>,
 ) -> String {
     let host = &state.plugins;
-    let (plugin_config, _) = crate::plugin::load_plugin_config();
-    let formatter_paths = plugin_config.formatter_paths;
     let core: Vec<_> = host
         .records
         .iter()
@@ -550,8 +406,6 @@ pub(super) fn plugin_summary_html(
         form,
         overrides,
         &providers,
-        &formatter_paths,
-        "",
         false,
     );
     let content_html = plugin_group_html(
@@ -561,18 +415,7 @@ pub(super) fn plugin_summary_html(
         form,
         overrides,
         &providers,
-        &formatter_paths,
-        "",
         false,
-    );
-    let format_extra = format!(
-        "<input type=\"hidden\" name=\"format_paths_form\" value=\"1\">\
-         <input type=\"hidden\" name=\"plugins_revision\" value=\"{}\">",
-        escape_html(
-            &form
-                .and_then(|values| values.get("plugins_revision").cloned())
-                .unwrap_or_else(crate::plugin::plugin_config_revision)
-        )
     );
     let format_html = plugin_group_html(
         "格式化器",
@@ -581,8 +424,6 @@ pub(super) fn plugin_summary_html(
         form,
         overrides,
         &providers,
-        &formatter_paths,
-        &format_extra,
         true,
     );
     let open_attr = "";

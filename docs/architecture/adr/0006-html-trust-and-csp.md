@@ -24,7 +24,7 @@ VS Code 的做法是两层：**工作区信任**决定打开预览前是否提�
   `ProjectDirs::from("", "", "mirador")` 决定；Linux 通常为 `~/.config/mirador/trust.toml`）。
 - 记录按根目录路径保存 `trusted` 与 `security_level`。
 - 非 TTY 且没有记录：默认**未信任**，打印提示；`--trust` / `--untrusted`
-  覆盖本次运行。
+  写入该根目录的 `trust.toml` 并用于本次运行。
 - 信任状态只决定“渲染 Markdown 时是否先拦”，不改变文件可读范围、目录索引、
   搜索或下载。
 
@@ -76,14 +76,15 @@ object-src 'none'
 
 ### 5. 修改安全级别
 
-没有 Web UI（VS Code 有预览工具栏的安全选择器）。用：
+主站没有入口，远程普通网页不能改安全设置；本机仅在按需设置页的临时链接会话中可改
+Trust/安全级别（ADR 0047、0055）。CLI 用：
 
 ```bash
-mirador --security-level 0|3|1|2 --root docs
+mirador run docs --security-level 0|3|1|2 --root docs
 ```
 
 或编辑 `trust.toml`。命令行给出的级别会写入该根目录的配置。
-这是有意的收敛：服务器可能被局域网访问，不能给远程用户一个改安全设置的入口。
+这是有意的收敛：普通主站与局域网用户没有改安全设置的入口，只有本机临时设置链接会话可以改。
 
 ### 6. 资产与 nonce
 

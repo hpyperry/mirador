@@ -151,7 +151,7 @@ pub(super) fn guess_binary_mime(ext: &str) -> String {
 
 pub(super) fn content_type_with_charset(info: &FileInfo, charset: Option<&str>) -> String {
     // HTML/XHTML files keep their own BOM/meta/XML declaration encoding
-    // (ADR 0015); never force a charset on trusted raw documents or their
+    // (ADR 0019); never force a charset on trusted raw documents or their
     // downloads/subresources.
     if is_html_mime(&info.mime) {
         return info.mime.clone();

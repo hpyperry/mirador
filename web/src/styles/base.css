@@ -1,3 +1,6 @@
+/* HTML hidden 是语义上的不可见；组件自己的 display 声明不能重新显示它。 */
+[hidden] { display: none !important; }
+
 /* top bar */
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center;

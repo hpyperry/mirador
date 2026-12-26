@@ -238,11 +238,7 @@ fn doc_page_head(
             "下载",
             "download",
         ))
-        .action(PageAction::link(
-            format!("/{encoded}?raw=1"),
-            "源码",
-            "code",
-        ))
+        .action(PageAction::link(format!("/{encoded}?raw=1"), "源码", "code").loading("preview"))
         .action(
             PageAction::button("export-png", "导出图片", "image")
                 .class("export-action")
@@ -533,8 +529,8 @@ pub(super) async fn interstitial_page(state: &AppState, rel: &str, is_head: bool
         "<div class=\"content-card\"><div class=\"trust-panel\"><div class=\"trust-icon\">{lock}</div>\
          <h1>此目录尚未受信任</h1><p>仍要打开吗？</p>\
          <p class=\"trust-path\">{rel}</p><div class=\"trust-actions\">\
-         <a class=\"action\" href=\"{cancel}\">取消</a>\
-         <a class=\"action primary\" href=\"/{encoded}?open={token}\">仍要打开</a></div></div></div>",
+         <a class=\"action\" href=\"{cancel}\" data-loading-scene=\"generic\">取消</a>\
+         <a class=\"action primary\" href=\"/{encoded}?open={token}\" data-loading-scene=\"preview\">仍要打开</a></div></div></div>",
         lock = icon("lock"),
         rel = escape_html(rel)
     );

@@ -17,28 +17,30 @@
    不提供根目录文件、搜索、导航或主站外壳。响应带 `frame-ancestors 'none'`、
    `X-Frame-Options: DENY`、同源 `Referrer-Policy` 与 per-response CSP。
 2. 有两种设置页与两种链接（细节见 [ADR 0055](0055-run-unit-model.md)）：
-   `mirador settings-link <名字>` 编辑该运行单元的 `settings.toml`（含插件开关与
-   该 root 的 Trust/安全级别）；`mirador settings-link --global` 是独立全局页面，
-   只改 formatter 路径/工具与 Trust。两个进程/链接互不影响，全局页不需要主服务。
+   `mirador settings-link <名字>` 编辑该运行单元的 `settings.toml`（含插件开关）；`mirador settings-link --global` 是独立全局页面，
+   只改 formatter 路径/工具、格式化器上传上限与 Trust；全局页只提供「保存」，不提供运行单元页的「保存并重启」。两个进程/链接互不影响，全局页不需要主服务。
 3. 设置页显示当前运行值、已保存待重启值与可编辑字段。端口配置只有主端口与
    HTML 第二 origin 端口；设置页端口不进入配置/页面。保存前校验根目录、TLS、
    监听地址解析与主端口占用；HTML 端口只在未信任且非 safe 的真实启动/重启检查。
 4. 链接与会话：随机令牌文件只存 SHA-256 哈希与 10 分钟过期（0600）；10 分钟内可
    重复打开并 303 到干净的 `/settings?__mirador=settings`。Cookie HttpOnly、
    SameSite=Strict，绑定链接哈希与过期时间；重新生成链接、离开设置页或重启后失效。
-   表单要求每进程 CSRF 令牌与同源 Origin；过期页面显示重新生成链接的明确提示，
+   表单要求每进程 CSRF 令牌，并在请求带 Origin 时要求同源 Origin；过期页面显示重新生成链接的明确提示，
    不跳 404 空白页。
 5. 设置页打开时从磁盘 `settings.toml` 重建可编辑初始值（加默认值），不使用可能
    过期的运行快照；运行快照只用于「当前运行」/「已保存待重启」的展示。保存时在
-   文件锁内比对 `settings_revision`（全局页则比对 `plugins_revision` 与
-   `trust_revision`），不一致返回 409 并提示刷新，不写文件。
-6. 提供「保存」与「保存并重启」：保存只原子落盘并更新展示快照，不改正在运行的
+   文件锁内比对必需的 `settings_revision`（全局页则比对 `plugins_revision` 与
+   `trust_revision`）：缺字段返回 400，不一致返回 409 并提示刷新；校验通过前不写
+   TLS 或上传工具文件。
+6. 运行单元设置页提供「保存」与「保存并重启」：保存只原子落盘并更新展示快照，不改正在运行的
    根目录/端口，不结束会话；保存并重启写重启请求并让主进程以同一运行单元名重新
    启动（不重放旧的临时命令行选项，读取已持久化配置）。重启会关闭旧设置链接与
    会话，旧页面显示失效提示。运行中的主进程不改当前监听，只由重启生效。
-7. 运行单元设置页的保存同时合并该 root 的 Trust 条目；插件开关写入该运行单元的
-   `[plugins]`。全局设置页使用带版本校验的 `plugins.toml` 与 `trust.toml` 保存；
-   formatter 路径可手动填写服务器绝对路径，或上传文件到全局 `tools/`。
+   全局设置页只有「保存」，不触发重启。
+7. 插件开关写入该运行单元的 `[plugins]`。Trust/安全级别只在全局设置页编辑；
+   全局设置页使用带版本校验的 `plugins.toml` 与 `trust.toml` 保存；
+   formatter 路径可手动填写服务器绝对路径，或上传文件到全局 `tools/`；
+   `format_max_upload_bytes` 由全局页的「格式化器上传上限」保存，运行单元页不提供该字段。
 
 ## 后果
 

@@ -51,33 +51,30 @@ pub(super) async fn prepare_settings_run(
     let trusted = record.trusted.unwrap_or(false);
     let security_level = record.security_level.unwrap_or(0);
     let root = PathBuf::from(&record.root);
-    let profile_location = match record.kind {
-        instance::InstanceKind::Profile => {
-            let config_dir = record
-                .config_dir
-                .as_ref()
-                .map(PathBuf::from)
-                .ok_or_else(|| anyhow::anyhow!("运行记录缺少 profile 配置目录"))?;
-            Some(instance::InstanceLocation {
-                config_id: record
-                    .config_id
-                    .clone()
-                    .or_else(|| record.profile.clone())
-                    .unwrap_or_else(|| "profile".to_string()),
-                config_dir,
-                profile: record.profile.clone(),
-            })
-        }
-        instance::InstanceKind::Ephemeral => None,
+    let config_dir = record
+        .config_dir
+        .as_ref()
+        .map(PathBuf::from)
+        .ok_or_else(|| anyhow::anyhow!("运行记录缺少配置目录"))?;
+    let location = instance::InstanceLocation {
+        config_id: record
+            .config_id
+            .clone()
+            .or_else(|| record.profile.clone())
+            .unwrap_or_else(|| "profile".to_string()),
+        config_dir,
+        name: record
+            .profile
+            .clone()
+            .unwrap_or_else(|| record.code.clone()),
     };
     let runtime_ctx = Arc::new(RuntimeContext::new(
         base_dir.to_path_buf(),
         root.clone(),
         record.code.clone(),
         PathBuf::from(&record.lock_path),
-        profile_location,
+        location,
     ));
-    runtime_ctx.set_cli_overrides(record.cli_overrides.clone());
     let host = effective.host.clone();
     let (listener, settings_port) = bind_settings()
         .await

@@ -38,29 +38,18 @@ fn baseline_port(baseline: &StoredSettings, field: PortField) -> Option<u16> {
     }
 }
 
-fn port_flag(field: PortField) -> &'static str {
-    match field {
-        PortField::Main => "port",
-        PortField::Html => "html_port",
-    }
-}
-
-/// Requested value that the form edits: the saved profile value (when a
-/// profile exists and no CLI flag overrides this field this run), otherwise
-/// the launch configuration. Keeping the profile value as the source means a
-/// pending save-only value stays visible and editable even if the on-demand
-/// settings process is restarted before the main process.
+/// Requested value that the form edits: the saved profile value when one
+/// exists, otherwise the launch configuration. Keeping the profile value as
+/// the source means a pending save-only value stays visible and editable even
+/// if the on-demand settings process is restarted before the main process.
 fn editor_port(
     snapshot: &RuntimeSnapshot,
     field: PortField,
     baseline: &StoredSettings,
-    explicit_overrides: &HashSet<String>,
     has_profile: bool,
 ) -> Option<u16> {
-    let startup = startup_port(snapshot, field);
     let stored = baseline_port(baseline, field);
-    let overridden = explicit_overrides.contains(port_flag(field)) && stored != startup;
-    if has_profile && !overridden {
+    if has_profile {
         stored
     } else {
         effective_port(snapshot, field)
@@ -75,10 +64,9 @@ pub(super) fn displayed_port(
     snapshot: &RuntimeSnapshot,
     field: PortField,
     baseline: &StoredSettings,
-    explicit_overrides: &HashSet<String>,
     has_profile: bool,
 ) -> Option<u16> {
-    let editor = editor_port(snapshot, field, baseline, explicit_overrides, has_profile);
+    let editor = editor_port(snapshot, field, baseline, has_profile);
     if editor == startup_port(snapshot, field) {
         actual_port(snapshot, field).or(editor)
     } else {
@@ -90,10 +78,9 @@ pub(super) fn displayed_port_string(
     snapshot: &RuntimeSnapshot,
     field: PortField,
     baseline: &StoredSettings,
-    explicit_overrides: &HashSet<String>,
     has_profile: bool,
 ) -> String {
-    displayed_port(snapshot, field, baseline, explicit_overrides, has_profile)
+    displayed_port(snapshot, field, baseline, has_profile)
         .map(|port| port.to_string())
         .unwrap_or_default()
 }
@@ -106,85 +93,13 @@ pub(super) fn preserve_auto_ports(
     stored: &mut StoredSettings,
     snapshot: &RuntimeSnapshot,
     baseline: &StoredSettings,
-    explicit_overrides: &HashSet<String>,
     has_profile: bool,
 ) {
-    let auto = editor_port(
-        snapshot,
-        PortField::Html,
-        baseline,
-        explicit_overrides,
-        has_profile,
-    )
-    .is_none();
-    let shown = displayed_port(
-        snapshot,
-        PortField::Html,
-        baseline,
-        explicit_overrides,
-        has_profile,
-    );
+    let auto = editor_port(snapshot, PortField::Html, baseline, has_profile).is_none();
+    let shown = displayed_port(snapshot, PortField::Html, baseline, has_profile);
     if auto && stored.html_port == shown {
         stored.html_port = None;
     }
-}
-
-/// Trust/security values to persist for the root being saved. With a root
-/// change the checkbox values on screen belong to the root currently running:
-/// untouched fields keep the new root's existing trust.toml entry (or the
-/// built-in defaults), while fields the user changed are persisted as entered.
-pub(super) fn saved_trust_values(
-    trusted: bool,
-    security_level: u8,
-    snapshot: &RuntimeSnapshot,
-    new_root: &Path,
-) -> (bool, u8) {
-    if new_root == snapshot.running.root {
-        return (trusted, security_level);
-    }
-    let (stored_trusted, stored_level) = trust::stored_for_root(new_root);
-    let trusted = if trusted != snapshot.trusted {
-        trusted
-    } else {
-        stored_trusted.unwrap_or(false)
-    };
-    let security_level = if security_level != snapshot.security_level {
-        security_level
-    } else {
-        stored_level.unwrap_or(0)
-    };
-    (trusted, security_level)
-}
-
-/// Initial trust/security values for the root shown in the form. They follow
-/// the running instance while the form still points at the running root (an
-/// explicit trust flag wins), and the target root's own trust.toml entry once
-/// the root is being changed or was already saved for the next start.
-pub(super) fn editor_trust_values(
-    snapshot: &RuntimeSnapshot,
-    editor_root: &Path,
-    explicit_overrides: &std::collections::HashSet<String>,
-    trust_baseline: (Option<bool>, Option<u8>),
-) -> (bool, u8) {
-    if editor_root != snapshot.running.root {
-        return (
-            trust_baseline.0.unwrap_or(false),
-            trust_baseline.1.unwrap_or(0),
-        );
-    }
-    let trust_flag =
-        explicit_overrides.contains("trust") || explicit_overrides.contains("untrusted");
-    let trusted = if trust_flag && trust_baseline.0 != Some(snapshot.trusted) {
-        snapshot.trusted
-    } else {
-        trust_baseline.0.unwrap_or(snapshot.trusted)
-    };
-    let security_level = if explicit_overrides.contains("security_level") {
-        snapshot.security_level
-    } else {
-        trust_baseline.1.unwrap_or(snapshot.security_level)
-    };
-    (trusted, security_level)
 }
 
 fn status_row(id: &str, label: &str, value: &str, hint: &str) -> String {
@@ -370,13 +285,12 @@ mod tests {
             html_port: Some(8002),
             ..StoredSettings::default()
         };
-        let explicit = HashSet::new();
         assert_eq!(
-            displayed_port(&snapshot, PortField::Main, &baseline, &explicit, true),
+            displayed_port(&snapshot, PortField::Main, &baseline, true),
             Some(8001)
         );
         assert_eq!(
-            displayed_port(&snapshot, PortField::Html, &baseline, &explicit, true),
+            displayed_port(&snapshot, PortField::Html, &baseline, true),
             Some(8003)
         );
         // A save-only edit remains the editable value after a settings-process
@@ -384,19 +298,12 @@ mod tests {
         let mut saved = baseline.clone();
         saved.port = Some(9000);
         assert_eq!(
-            displayed_port(&snapshot, PortField::Main, &saved, &explicit, true),
+            displayed_port(&snapshot, PortField::Main, &saved, true),
             Some(9000)
-        );
-        // An explicit CLI flag overrides the saved profile for this run.
-        let mut explicit = HashSet::new();
-        explicit.insert("port".to_string());
-        assert_eq!(
-            displayed_port(&snapshot, PortField::Main, &saved, &explicit, true),
-            Some(8001)
         );
         // Ephemeral instances have no saved profile baseline.
         assert_eq!(
-            displayed_port(&snapshot, PortField::Main, &saved, &HashSet::new(), false),
+            displayed_port(&snapshot, PortField::Main, &saved, false),
             Some(8001)
         );
     }
@@ -409,13 +316,12 @@ mod tests {
             port: Some(8000),
             ..StoredSettings::default()
         };
-        let explicit = HashSet::new();
         let mut stored = StoredSettings {
             port: Some(8001),
             html_port: Some(8002),
             ..StoredSettings::default()
         };
-        preserve_auto_ports(&mut stored, &snapshot, &baseline, &explicit, true);
+        preserve_auto_ports(&mut stored, &snapshot, &baseline, true);
         assert_eq!(stored.port, Some(8001));
         assert_eq!(stored.html_port, None);
         let mut edited = StoredSettings {
@@ -423,7 +329,7 @@ mod tests {
             html_port: Some(9002),
             ..StoredSettings::default()
         };
-        preserve_auto_ports(&mut edited, &snapshot, &baseline, &explicit, true);
+        preserve_auto_ports(&mut edited, &snapshot, &baseline, true);
         assert_eq!(edited.html_port, Some(9002));
     }
 }

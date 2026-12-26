@@ -1,0 +1,17 @@
+{
+  "frameTimes": [
+    0,
+    60,
+    130,
+    220,
+    360,
+    560
+  ],
+  "loadingEvents": [],
+  "stateAfterClick": {
+    "path": "/",
+    "overlay": false,
+    "linkScene": null,
+    "previewScene": "preview"
+  }
+}

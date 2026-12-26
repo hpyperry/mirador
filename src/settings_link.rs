@@ -1,6 +1,6 @@
 //! Ten-minute settings page links.
 //!
-//! `mirador settings-link <运行码>` writes a random link token hash (plus a
+//! `mirador settings-link <运行单元名>` writes a random link token hash (plus a
 //! ten-minute expiry) into the selected instance's `settings-link.toml` and
 //! prints the URL. The link can be opened repeatedly within its lifetime;
 //! generating a new link replaces it, and "save and restart" revokes it.
@@ -134,33 +134,6 @@ pub fn revoke(path: &Path) -> Result<()> {
     }
 }
 
-/// Move an active link record to a new location after an ephemeral instance
-/// is promoted to a profile, keeping the same token valid until its expiry.
-pub fn move_link(from: &Path, to: &Path) -> Result<bool> {
-    if from == to {
-        return Ok(from.exists());
-    }
-    let text = match std::fs::read_to_string(from) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => {
-            return Err(error).with_context(|| format!("无法读取设置链接 {}", from.display()));
-        }
-    };
-    if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("无法创建配置目录: {}", parent.display()))?;
-    }
-    fsutil::write_atomic(
-        to,
-        text.as_bytes(),
-        WriteMode::Private,
-        AtomicFallback::Memory,
-    )?;
-    let _ = std::fs::remove_file(from);
-    Ok(true)
-}
-
 struct SettingsLock {
     _file: std::fs::File,
 }
@@ -292,19 +265,6 @@ mod tests {
         assert!(load_active(&path).is_none());
         assert!(validate_active(&path, &generated.token).is_none());
         assert!(!path.exists());
-    }
-
-    #[test]
-    fn moving_link_keeps_token_valid() {
-        let dir = tempfile::tempdir().unwrap();
-        let from_dir = dir.path().join("from");
-        let to_dir = dir.path().join("to");
-        let generated = generate_in_dir(&from_dir).unwrap();
-        let from = link_path_in(&from_dir);
-        let to = link_path_in(&to_dir);
-        assert!(move_link(&from, &to).unwrap());
-        assert!(!from.exists());
-        assert!(validate_active(&to, &generated.token).is_some());
     }
 
     #[test]

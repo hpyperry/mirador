@@ -7,59 +7,65 @@ use mirador::{cli, instance, instances_cli, server, settings, trust};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let mut cli = cli::Cli::parse();
-    let mut run_entry: Option<(String, Option<String>)> = None;
-    if let Some(command) = cli.command.clone() {
-        match &command {
-            cli::Commands::Run { name, from } => {
-                run_entry = Some((name.clone(), from.clone()));
-                cli.command = None;
-            }
-            cli::Commands::SettingsLink { name, global } => {
-                settings_link_cli(name, *global)?;
-                return Ok(());
-            }
-            cli::Commands::SettingsServeGlobal { ready_file } => {
-                settings_serve_global_cli(ready_file.clone()).await?;
-                return Ok(());
-            }
-            cli::Commands::SettingsServe { code, ready_file } => {
-                let base = settings::prepare_config_dir()
-                    .ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
-                let result = match instance::read_runtime_record(&base, code) {
-                    Some(record) => {
-                        server::run_settings_process(base, record, ready_file.clone()).await
-                    }
-                    None => Err(anyhow::anyhow!("找不到运行中的实例 {code}")),
-                };
-                if let Err(error) = result {
-                    let _ = std::fs::write(ready_file, format!("ERROR:{error}"));
-                    return Err(error);
-                }
-                return Ok(());
-            }
-            cli::Commands::Instances { json } => {
-                print_instances_cli(*json)?;
-                return Ok(());
-            }
+    let root = cli::RootCli::parse();
+    let (run_name, run_from, mut cli) = match root.command {
+        Some(cli::Commands::Run {
+            name,
+            from,
+            options,
+        }) => (name, from, *options),
+        Some(cli::Commands::SettingsLink { name, global }) => {
+            settings_link_cli(&name, global)?;
+            return Ok(());
         }
-    }
-    let Some((run_name, run_from)) = run_entry else {
-        anyhow::bail!("请使用 mirador run <名字> 启动运行单元");
+        Some(cli::Commands::SettingsServeGlobal { ready_file }) => {
+            settings_serve_global_cli(ready_file).await?;
+            return Ok(());
+        }
+        Some(cli::Commands::SettingsServe { code, ready_file }) => {
+            let base =
+                settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
+            let result = match instance::read_runtime_record(&base, &code) {
+                Some(record) => {
+                    server::run_settings_process(base, record, ready_file.clone()).await
+                }
+                None => Err(anyhow::anyhow!("找不到运行中的实例 {code}")),
+            };
+            if let Err(error) = result {
+                let _ = std::fs::write(ready_file, format!("ERROR:{error}"));
+                return Err(error);
+            }
+            return Ok(());
+        }
+        Some(cli::Commands::Instances { json }) => {
+            print_instances_cli(json)?;
+            return Ok(());
+        }
+        None => anyhow::bail!("请使用 mirador run <名字> 启动运行单元"),
     };
     let raw_args: Vec<String> = std::env::args().collect();
     let explicit = settings::explicit_flags(&raw_args);
     let base_dir =
         settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
-    let location = instance::location_for_profile(&base_dir, &run_name)?;
-    if let Some(from) = run_from.as_deref() {
-        if location.config_dir.exists() {
-            anyhow::bail!(
-                "运行单元已存在：{}，不能从其他运行单元创建新的同名运行单元",
-                location.display_name()
-            );
+    let location = instance::location_for_run_unit(&base_dir, &run_name)?;
+    let from = run_from.as_deref();
+    if from.is_some() && location.config_dir.exists() {
+        anyhow::bail!(
+            "运行单元已存在：{}，不能从其他运行单元创建新的同名运行单元",
+            location.display_name()
+        );
+    }
+    let _unit_lock = match instance::RunUnitLock::acquire(&location) {
+        Ok(lock) => lock,
+        Err(error) => {
+            if report_running_run_unit(&base_dir, &location, &run_name) {
+                return Ok(());
+            }
+            return Err(error);
         }
-        let source = instance::location_for_profile(&base_dir, from)?;
+    };
+    if let Some(from) = from {
+        let source = instance::location_for_run_unit(&base_dir, from)?;
         let source_settings = source.settings_path();
         if !source_settings.is_file() {
             anyhow::bail!("找不到运行单元：{from}");
@@ -102,7 +108,7 @@ async fn main() -> anyhow::Result<()> {
         root.clone(),
         code,
         instance_lock.path().to_path_buf(),
-        Some(location),
+        location,
     ));
 
     let outcome = server::run(
@@ -120,7 +126,7 @@ async fn main() -> anyhow::Result<()> {
     drop(instance_lock);
     if let server::RunOutcome::Restart { profile } = outcome {
         let target = profile
-            .or_else(|| runtime_context.profile_name())
+            .or_else(|| Some(runtime_context.unit_name()))
             .ok_or_else(|| anyhow::anyhow!("重启缺少目标运行单元"))?;
         restart_process(&target)?;
     }
@@ -137,10 +143,7 @@ fn report_running_run_unit(
         .into_iter()
         .find(|record| record.config_dir.as_deref() == Some(config_dir.as_str()))
     {
-        println!(
-            "运行单元 {name} 已在运行：运行码 {}，主地址 {}",
-            existing.code, existing.main_origin
-        );
+        println!("运行单元 {name} 已在运行：主地址 {}", existing.main_origin);
         return true;
     }
     false
@@ -188,11 +191,9 @@ fn copy_tls_for_run_unit(
 
 fn settings_link_command(target: &str) -> anyhow::Result<()> {
     let base = settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
-    let record = instance::find_live_run_unit(&base, target)
-        .or_else(|| instance::read_runtime_record(&base, target))
-        .ok_or_else(|| {
-            anyhow::anyhow!("找不到运行单元 {target} 的运行中实例；可用 mirador instances 查看")
-        })?;
+    let record = instance::find_live_run_unit(&base, target).ok_or_else(|| {
+        anyhow::anyhow!("找不到运行单元 {target} 的运行中实例；可用 mirador instances 查看")
+    })?;
     let code = record.code.clone();
     drop(record);
     stop_existing_settings_process(&base, &code)?;

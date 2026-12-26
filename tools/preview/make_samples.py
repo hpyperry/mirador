@@ -73,10 +73,18 @@ def write_bmp(path, size=120, rgb=(9, 105, 218)):
 
 
 def _gif_lzw(indices, min_code=2):
-    """极简 LZW：只发 clear + 逐像素 + end，不做字典压缩（演示足够）。"""
+    """极简 LZW：每两个像素前重置字典，码宽始终为 3 位（演示足够）。
+
+    clear、像素、像素 之后下一码（clear）仍按 3 位读取；这对解码器是完整的
+    码流，不需要实现会增长的字典。
+    """
     clear = 1 << min_code
     end = clear + 1
-    codes = [clear] + list(indices) + [end]
+    codes = []
+    for i in range(0, len(indices), 2):
+        codes.append(clear)
+        codes.extend(indices[i:i + 2])
+    codes.append(end)
     out = bytearray()
     cur = n = 0
     code_size = min_code + 1
@@ -104,7 +112,11 @@ def write_gif(path, size=120, frames=((9, 105, 218), (218, 96, 9))):
         out += b"\x21\xf9\x04\x00\x0a\x00\x00\x00"           # 10/100 秒延时
         out += b"\x2c" + struct.pack("<HHHH", 0, 0, w, h) + b"\x00"
         data = _gif_lzw(bytes([idx]) * (w * h))
-        out += b"\x02" + bytes([len(data) & 0xFF]) + data + b"\x00"
+        out += b"\x02"
+        for i in range(0, len(data), 255):
+            block = data[i:i + 255]
+            out += bytes([len(block)]) + block
+        out += b"\x00"
     out += b"\x3b"
     with open(path, "wb") as fh:
         fh.write(bytes(out))
@@ -380,11 +392,10 @@ build:
 	$(CARGO) build --release --locked
 
 run:
-	./target/release/mirador --root docs --port $(PORT)
+	./target/release/mirador run docs --root docs --port $(PORT)
 
 test:
-	$(CARGO) test && $(CARGO) clippy --all-targets -- -D warnings
-	bash tests/selftest-rust.sh
+	bash tests/run-all.sh
 '''),
     "Dockerfile": ("dockerfile", '''# 中文注释：Dockerfile
 FROM rust:1.96-slim AS builder
@@ -396,7 +407,7 @@ RUN cargo build --release --locked
 FROM debian:bookworm-slim
 COPY --from=builder /app/target/release/mirador /usr/local/bin/mirador
 EXPOSE 8000
-CMD ["mirador", "--root", "/docs", "--host", "0.0.0.0"]
+CMD ["mirador", "run", "docs", "--root", "/docs", "--host", "0.0.0.0"]
 '''),
     ".gitignore": ("gitignore", '''# 中文注释：.gitignore（点文件，按文件名判定为文本）
 __pycache__/

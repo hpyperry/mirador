@@ -21,7 +21,10 @@ async fn archive_virtual_paths_and_formats() {
     let html = String::from_utf8(body).unwrap();
     assert!(html.contains("a.md"), "{html}");
     assert!(html.contains("page.html"), "{html}");
-    assert!(html.contains("<a href=\"/\">"), "{html}");
+    assert!(
+        html.contains("<a href=\"/\" data-loading-scene=\"generic\">"),
+        "{html}"
+    );
 
     let (status, _, body) = call(app.clone(), Method::GET, "/sample.zip/docs/a.md").await;
     assert_eq!(status, StatusCode::OK);

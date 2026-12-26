@@ -6,7 +6,7 @@
  * bar and cancel action). Dedicated scenes cover archive extraction, source
  * formatting, search, preview navigation and export; everything else uses the
  * restrained generic fallback. The same component covers:
- * - full-page same-origin navigation (delayed so fast loads never flash);
+ * - marked full-page same-origin navigation (delayed so fast loads never flash);
  * - source formatting (delayed, non-cancellable);
  * - folder zip preparation (cancellable, timeout owned by dirzip);
  * - export progress (docked bottom card, determinate/indeterminate).
@@ -27,14 +27,6 @@ import {
 
 const NAVIGATION_DELAY = 180;
 const NAVIGATION_TIMEOUT = 15000;
-
-/** Kept in sync with `ArchiveKind::detect` / `ZIP_CONTAINER_EXT` in src/archive.rs. */
-const ZIP_CONTAINER_EXT = [
-  'zip', 'jar', 'war', 'ear', 'apk', 'aar', 'whl', 'nupkg', 'vsix', 'xpi', 'ipa', 'aab', 'epub',
-  'cbz', 'kmz',
-];
-const TAR_SUFFIXES = ['.tar.gz', '.tgz', '.tar.bz2', '.tbz2', '.tbz', '.tar.xz', '.txz', '.tar'];
-const ARCHIVE_SUFFIXES = ['.7z', ...TAR_SUFFIXES, ...ZIP_CONTAINER_EXT.map((ext) => `.${ext}`)];
 
 export interface LoadingProgress {
   /** 0..1; omit for an indeterminate bar. */
@@ -319,54 +311,20 @@ export function showLoading(options: LoadingOptions): LoadingHandle {
   return controller;
 }
 
-function safeDecode(segment: string): string {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return segment;
+/** Default status copy for the scene the server chose for this navigation. */
+function navigationMessage(scene: LoadingScene): string {
+  switch (scene) {
+    case 'extract':
+      return '正在解压…';
+    case 'search':
+      return '正在搜索…';
+    case 'format':
+      return '正在格式化…';
+    case 'export':
+      return '正在导出…';
+    default:
+      return '正在加载…';
   }
-}
-
-function isArchiveName(name: string): boolean {
-  const lower = name.toLowerCase();
-  return ARCHIVE_SUFFIXES.some((suffix) => lower.endsWith(suffix));
-}
-
-/**
- * Archive paths are virtual: the first path segment that names an archive
- * container is the extraction boundary, and everything below it is served from
- * the extracted tree. Any navigation into such a path therefore reads
- * "正在解压…" (this mirrors the server's first-archive-segment rule).
- */
-export function isArchivePath(pathname: string): boolean {
-  return pathname
-    .split('/')
-    .filter(Boolean)
-    .map(safeDecode)
-    .some(isArchiveName);
-}
-
-function navigationMessage(url: URL): string {
-  if (isArchivePath(url.pathname)) return '正在解压…';
-  return '正在加载…';
-}
-
-/**
- * A file-ish target (document, source, media, `?raw=1`) opens a preview, so it
- * gets the page-stack scene. Directories and other targets fall back to the
- * restrained generic state; there is no dedicated directory-navigation scene.
- */
-function isPreviewNavigation(url: URL): boolean {
-  if (url.searchParams.has('raw')) return true;
-  if (url.pathname.endsWith('/')) return false;
-  const last = url.pathname.split('/').filter(Boolean).pop() ?? '';
-  return last.includes('.');
-}
-
-function navigationScene(url: URL): LoadingScene {
-  if (isArchivePath(url.pathname)) return 'extract';
-  if (isPreviewNavigation(url)) return 'preview';
-  return 'generic';
 }
 
 let navigationDelay = 0;
@@ -406,8 +364,15 @@ function onClickCapture(event: MouseEvent): void {
   // ZIP preparation owns its own cancellable overlay; incremental search stays
   // inline. Everything else is a normal navigation once its handlers agree.
   if (anchor.matches('a[data-zip], a.search-more')) return;
-  const explicit = anchor.getAttribute('data-loading');
-  if (explicit === 'off' || explicit === 'none') return;
+  const explicitRaw = anchor.getAttribute('data-loading');
+  if (explicitRaw === 'off' || explicitRaw === 'none') return;
+  // Whitelist: only links the server deliberately marked (or links with an
+  // explicit status copy) take part. Unmarked previews and direct downloads
+  // never get a loading overlay; never guess a scene from the URL.
+  const requestedScene = anchor.getAttribute('data-loading-scene');
+  const scene = isLoadingScene(requestedScene) ? requestedScene : null;
+  const explicit = explicitRaw?.trim() ?? '';
+  if (!scene && !explicit) return;
   const targetAttr = anchor.getAttribute('target');
   if (targetAttr && targetAttr !== '_self' && targetAttr !== '_top' && targetAttr !== '_parent') return;
   let url: URL;
@@ -420,9 +385,8 @@ function onClickCapture(event: MouseEvent): void {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
   if (samePageTarget(url)) return;
   if (url.searchParams.has('download')) return;
-  const requestedScene = anchor.getAttribute('data-loading-scene');
-  const scene = isLoadingScene(requestedScene) ? requestedScene : navigationScene(url);
-  scheduleNavigation(event, explicit?.trim() || navigationMessage(url), scene);
+  const resolvedScene: LoadingScene = scene ?? 'generic';
+  scheduleNavigation(event, explicit || navigationMessage(resolvedScene), resolvedScene);
 }
 
 function onSubmitCapture(event: SubmitEvent): void {
@@ -431,6 +395,14 @@ function onSubmitCapture(event: SubmitEvent): void {
   if (!(form instanceof HTMLFormElement)) return;
   const submitter = event.submitter instanceof HTMLElement ? event.submitter : null;
   if (form.hasAttribute('data-no-loading') || submitter?.hasAttribute('data-no-loading')) return;
+  const explicitRaw =
+    submitter?.getAttribute('data-loading') ?? form.getAttribute('data-loading');
+  if (explicitRaw === 'off' || explicitRaw === 'none') return;
+  const requestedScene =
+    submitter?.getAttribute('data-loading-scene') ?? form.getAttribute('data-loading-scene');
+  const scene = isLoadingScene(requestedScene) ? requestedScene : null;
+  const explicit = explicitRaw?.trim() ?? '';
+  if (!scene && !explicit) return;
   const targetAttr =
     submitter?.getAttribute('formtarget') || form.getAttribute('target') || '';
   if (targetAttr && targetAttr !== '_self' && targetAttr !== '_top' && targetAttr !== '_parent') return;
@@ -448,22 +420,15 @@ function onSubmitCapture(event: SubmitEvent): void {
     return;
   }
   if (url.origin !== window.location.origin) return;
-  const marker = form.querySelector<HTMLInputElement>('input[name="__mirador"]');
-  const searching =
-    marker?.value === 'search' ||
-    form.id === 'search-form' ||
-    form.classList.contains('search-page-form');
-  scheduleNavigation(
-    event,
-    searching ? '正在搜索…' : '正在加载…',
-    searching ? 'search' : 'generic',
-  );
+  const resolvedScene: LoadingScene = scene ?? 'generic';
+  scheduleNavigation(event, explicit || navigationMessage(resolvedScene), resolvedScene);
 }
 
 /**
- * Intercept same-origin full-page navigation (click + submit) with a delayed
- * loading overlay. Downloads, new tabs, modifier/middle clicks, external
- * links, hash-only jumps and JS-owned controls are left untouched.
+ * Intercept same-origin full-page navigation (click + submit) that opted in
+ * with `data-loading-scene` or `data-loading`, with a delayed loading overlay.
+ * Unmarked links (including direct downloads), new tabs, modifier/middle
+ * clicks, external links, hash-only jumps and JS-owned controls are untouched.
  */
 export function installNavigationLoading(): void {
   if (navigationInstalled) return;

@@ -102,7 +102,10 @@ async fn directory_listing_and_redirect() {
     let (_, _, body) = call(app.clone(), Method::GET, "/sub/").await;
     let html = String::from_utf8(body).unwrap();
     assert!(html.contains("aria-label=\"面包屑\""), "{html}");
-    assert!(html.contains("<a href=\"/\">"), "{html}");
+    assert!(
+        html.contains("<a href=\"/\" data-loading-scene=\"generic\">"),
+        "{html}"
+    );
     assert!(!html.contains("上级目录"), "{html}");
     assert!(!html.contains("<h2>目录</h2>"), "{html}");
     assert!(!html.contains("<h2>文件</h2>"), "{html}");

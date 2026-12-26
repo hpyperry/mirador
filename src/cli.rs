@@ -8,20 +8,15 @@ use clap::{Parser, Subcommand};
 use crate::limits::{
     ArchiveLimits, FolderZipLimits, FormatLimits, Limits, SearchLimits, TEXT_ARCHIVE_CACHE_BYTES,
     TEXT_ARCHIVE_MAX_BYTES, TEXT_ARCHIVE_MAX_ENTRY_BYTES, TEXT_ARCHIVE_MAX_EXTRACTED_BYTES,
-    TEXT_FOLDER_ZIP_MAX_BYTES, TEXT_FORMAT_MAX_OUTPUT_BYTES, TEXT_FORMAT_MAX_UPLOAD_BYTES,
+    TEXT_FOLDER_ZIP_MAX_BYTES, TEXT_FORMAT_MAX_OUTPUT_BYTES,
 };
 
 /// Default maximum archive nesting layers: outermost archive = layer 1, so 2
 /// allows one nested archive to be entered. Configurable to 1..=5.
 pub const DEFAULT_ARCHIVE_MAX_DEPTH: u32 = 2;
 
-/// Single-binary offline read-only directory and workspace browser.
-#[derive(Debug, Clone, Parser)]
-#[command(
-    name = "mirador",
-    version,
-    about = "单文件离线只读目录与工作区浏览服务器"
-)]
+/// Server options accepted by the `run` subcommand.
+#[derive(Debug, Clone, PartialEq, Eq, Parser)]
 pub struct Cli {
     /// 监听地址；默认只监听本机，局域网访问设为 0.0.0.0（无认证，整个 root 可读）
     #[arg(global = true, long, default_value = "127.0.0.1")]
@@ -111,10 +106,6 @@ pub struct Cli {
     #[arg(global = true, long = "folder-zip-max-bytes", default_value = TEXT_FOLDER_ZIP_MAX_BYTES)]
     pub folder_zip_max_bytes: String,
 
-    /// 设置页上传格式化器可执行文件的大小上限；支持 K/M/G；必须大于 0
-    #[arg(global = true, long = "format-max-upload-bytes", default_value = TEXT_FORMAT_MAX_UPLOAD_BYTES)]
-    pub format_max_upload_bytes: String,
-
     /// 系统格式化器的输出上限；支持 K/M/G；必须大于 0
     #[arg(global = true, long = "format-max-output-bytes", default_value = TEXT_FORMAT_MAX_OUTPUT_BYTES)]
     pub format_max_output_bytes: String,
@@ -150,7 +141,16 @@ pub struct Cli {
     /// 把每个请求与耗时打到 stderr，用于诊断样式/导航等客户端问题
     #[arg(global = true, long)]
     pub verbose: bool,
+}
 
+/// Single-binary offline read-only directory and workspace browser.
+#[derive(Debug, Clone, Parser)]
+#[command(
+    name = "mirador",
+    version,
+    about = "单文件离线只读目录与工作区浏览服务器"
+)]
+pub struct RootCli {
     #[command(subcommand)]
     pub command: Option<Commands>,
 }
@@ -164,6 +164,8 @@ pub enum Commands {
         /// 从已有运行单元复制配置到本次新建的运行单元
         #[arg(long)]
         from: Option<String>,
+        #[command(flatten)]
+        options: Box<Cli>,
     },
     /// 生成设置页访问链接（10 分钟内有效，可重复打开；保存并重启后失效）
     SettingsLink {
@@ -247,10 +249,6 @@ impl Cli {
                 max_bytes: parse_size_for(&self.folder_zip_max_bytes, "--folder-zip-max-bytes")?,
             },
             format: FormatLimits {
-                max_upload_bytes: parse_size_for(
-                    &self.format_max_upload_bytes,
-                    "--format-max-upload-bytes",
-                )?,
                 max_output_bytes: parse_size_for(
                     &self.format_max_output_bytes,
                     "--format-max-output-bytes",
@@ -402,7 +400,6 @@ mod tests {
         assert_eq!(cli.search_max_hits, 200);
         assert_eq!(cli.search_hits_per_file, 5);
         assert_eq!(cli.folder_zip_max_bytes, "256M");
-        assert_eq!(cli.format_max_upload_bytes, "256M");
         assert_eq!(cli.format_max_output_bytes, "32M");
         assert_eq!(cli.format_max_concurrency, 2);
         let limits = cli.limits().unwrap();
@@ -418,8 +415,7 @@ mod tests {
         assert!(cli.tls_key.is_none());
         assert!(cli.html_port.is_none());
         assert!(!cli.verbose);
-        assert!(cli.command.is_none());
-        let link = Cli::try_parse_from(["mirador", "settings-link", "abcd2345"]).unwrap();
+        let link = RootCli::try_parse_from(["mirador", "settings-link", "abcd2345"]).unwrap();
         assert_eq!(
             link.command,
             Some(Commands::SettingsLink {
@@ -427,9 +423,9 @@ mod tests {
                 global: false,
             })
         );
-        let instances = Cli::try_parse_from(["mirador", "instances"]).unwrap();
+        let instances = RootCli::try_parse_from(["mirador", "instances"]).unwrap();
         assert_eq!(instances.command, Some(Commands::Instances { json: false }));
-        let instances_json = Cli::try_parse_from(["mirador", "instances", "--json"]).unwrap();
+        let instances_json = RootCli::try_parse_from(["mirador", "instances", "--json"]).unwrap();
         assert_eq!(
             instances_json.command,
             Some(Commands::Instances { json: true })
@@ -462,8 +458,6 @@ mod tests {
             "4",
             "--folder-zip-max-bytes",
             "128M",
-            "--format-max-upload-bytes",
-            "100M",
             "--format-max-output-bytes",
             "16M",
             "--format-max-concurrency",
@@ -482,7 +476,6 @@ mod tests {
         assert_eq!(limits.search.max_hits, 150);
         assert_eq!(limits.search.hits_per_file, 4);
         assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
-        assert_eq!(limits.format.max_upload_bytes, 100 * 1024 * 1024);
         assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
         assert_eq!(limits.format.max_concurrency, 3);
     }
@@ -504,7 +497,6 @@ mod tests {
             (vec!["--search-max-hits", "0"], "搜索结果最多条数"),
             (vec!["--search-hits-per-file", "0"], "搜索单文件最多条数"),
             (vec!["--folder-zip-max-bytes", "0"], "文件夹打包临时 zip"),
-            (vec!["--format-max-upload-bytes", "0"], "格式化器上传"),
             (vec!["--format-max-output-bytes", "0"], "格式化输出"),
             (vec!["--format-max-concurrency", "0"], "格式化并发数"),
             (vec!["--format-max-concurrency", "17"], "格式化并发数"),
@@ -523,8 +515,8 @@ mod tests {
     }
 
     #[test]
-    fn run_subcommand_accepts_global_options_and_from() {
-        let cli = Cli::try_parse_from([
+    fn run_subcommand_accepts_server_options_and_from() {
+        let cli = RootCli::try_parse_from([
             "mirador",
             "run",
             "docs",
@@ -537,15 +529,56 @@ mod tests {
             "--trust",
         ])
         .unwrap();
-        assert_eq!(
-            cli.command,
-            Some(Commands::Run {
-                name: "docs".to_string(),
-                from: Some("base".to_string()),
-            })
+        let Some(Commands::Run {
+            name,
+            from,
+            options,
+        }) = cli.command
+        else {
+            panic!("expected run command")
+        };
+        assert_eq!(name, "docs");
+        assert_eq!(from.as_deref(), Some("base"));
+        assert_eq!(options.port, 9123);
+        assert_eq!(options.root, Some(PathBuf::from("/tmp/docs")));
+        assert!(options.trust);
+    }
+
+    #[test]
+    fn subcommands_only_accept_their_own_options() {
+        use clap::CommandFactory;
+
+        assert!(RootCli::try_parse_from(["mirador", "instances", "--json"]).is_ok());
+        assert!(RootCli::try_parse_from(["mirador", "instances", "--port", "9123"]).is_err());
+        assert!(RootCli::try_parse_from(["mirador", "instances", "--root", "/tmp"]).is_err());
+        assert!(
+            RootCli::try_parse_from(["mirador", "settings-link", "docs", "--port", "9123"])
+                .is_err()
         );
-        assert_eq!(cli.port, 9123);
-        assert_eq!(cli.root, Some(PathBuf::from("/tmp/docs")));
-        assert!(cli.trust);
+        assert!(
+            RootCli::try_parse_from(["mirador", "settings-link", "--global", "--json"]).is_err()
+        );
+
+        let mut command = RootCli::command();
+        let instances = command
+            .find_subcommand_mut("instances")
+            .unwrap()
+            .render_long_help()
+            .to_string();
+        assert!(instances.contains("--json"));
+        assert!(!instances.contains("--port"));
+        let settings_link = command
+            .find_subcommand_mut("settings-link")
+            .unwrap()
+            .render_long_help()
+            .to_string();
+        assert!(settings_link.contains("--global"));
+        assert!(!settings_link.contains("--port"));
+        let run = command
+            .find_subcommand_mut("run")
+            .unwrap()
+            .render_long_help()
+            .to_string();
+        assert!(run.contains("--port"));
     }
 }

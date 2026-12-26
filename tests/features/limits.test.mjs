@@ -9,6 +9,7 @@ import {
   waitHttp,
   sleep,
   newSettingsLink,
+  newGlobalSettingsLink,
   openSettingsLink,
 } from './harness.mjs';
 import { join } from 'node:path';
@@ -37,7 +38,6 @@ const DEFAULT_LIMITS = {
   search_max_hits: '200',
   search_hits_per_file: '5',
   folder_zip_max_bytes: '256M',
-  format_max_upload_bytes: '256M',
   format_max_output_bytes: '32M',
   format_max_concurrency: '2',
 };
@@ -54,7 +54,6 @@ const SAVED_LIMITS = {
   search_max_hits: '5',
   search_hits_per_file: '2',
   folder_zip_max_bytes: '1',
-  format_max_upload_bytes: '16',
   format_max_output_bytes: '8',
   format_max_concurrency: '1',
 };
@@ -82,7 +81,6 @@ export default async function run(check) {
       [['--search-max-hits', '0'], '搜索结果最多条数必须大于 0'],
       [['--search-hits-per-file', '0'], '搜索单文件最多条数必须大于 0'],
       [['--folder-zip-max-bytes', '0'], '文件夹打包临时 zip 上限必须大于 0'],
-      [['--format-max-upload-bytes', '0'], '格式化器上传上限必须大于 0'],
       [['--format-max-output-bytes', '0'], '格式化输出上限必须大于 0'],
       [['--format-max-concurrency', '0'], '格式化并发数必须大于 0'],
       [['--format-max-concurrency', '17'], '格式化并发数不能超过 16'],
@@ -160,7 +158,7 @@ export default async function run(check) {
             time: time.includes('800–2000 毫秒') && time.includes('1200 毫秒'),
           };
         })()`),
-        { count: 14, keysMatch: true, bad: 0, emptyNote: 0, leaks: [], archive: true, time: true },
+        { count: 13, keysMatch: true, bad: 0, emptyNote: 0, leaks: [], archive: true, time: true },
       );
       check.eq(
         'client validates zero resource limit inline',
@@ -280,7 +278,6 @@ export default async function run(check) {
           'search_max_hits = 5',
           'search_hits_per_file = 2',
           'folder_zip_max_bytes = "1"',
-          'format_max_upload_bytes = "16"',
           'format_max_output_bytes = "8"',
           'format_max_concurrency = 1',
         ].every((line) => savedToml.includes(line)),
@@ -350,7 +347,7 @@ export default async function run(check) {
       await settingsServer.stop();
     }
 
-    // 3) CLI overrides on a profile: override marks, runtime behavior, upload cap.
+    // 3) Run options persist into the run unit: shown values, runtime behavior, upload cap.
     const overrideServer = await startServer({
       root: ROOT,
       mode: 'trusted',
@@ -361,7 +358,6 @@ export default async function run(check) {
         '--archive-max-bytes', '100',
         '--folder-zip-max-bytes', '1',
         '--format-max-output-bytes', '8',
-        '--format-max-upload-bytes', '16',
         '--format-max-concurrency', '1',
       ],
       env,
@@ -415,30 +411,60 @@ export default async function run(check) {
         true,
       );
 
-      const revision = (/name="plugins_revision" value="([^"]*)"/.exec(html) || [])[1] || '';
-      const uploadValues = settingsFormValues(html, {
-        action: 'save',
-        format_paths_form: '1',
-        plugins_revision: revision,
+      const globalLink = newGlobalSettingsLink(overrideServer);
+      const globalOpened = await openSettingsLink(globalLink);
+      check.eq('global settings session opens for formatter upload', globalOpened.status, 303);
+      const globalOrigin = new URL(globalLink).origin;
+      const globalUrl = `${globalOrigin}/settings?__mirador=settings`;
+      let globalPage = await fetchText(globalUrl, {
+        headers: { cookie: globalOpened.cookie },
+      });
+      check.eq(
+        'global settings page exposes the formatter upload limit',
+        settingsField(globalPage.text, 'format_max_upload_bytes_value') === '256'
+          && settingsSelected(globalPage.text, 'format_max_upload_bytes_unit') === 'M',
+        true,
+      );
+      const limitForm = new FormData();
+      for (const name of ['csrf', 'plugins_revision', 'trust_revision']) {
+        limitForm.append(name, settingsField(globalPage.text, name));
+      }
+      limitForm.append('format_max_upload_bytes_value', '16');
+      limitForm.append('format_max_upload_bytes_unit', 'B');
+      limitForm.append('action', 'save');
+      const limitSaved = await fetch(globalUrl, {
+        method: 'POST',
+        headers: { cookie: globalOpened.cookie },
+        body: limitForm,
+        redirect: 'manual',
+      });
+      check.eq('global settings saves the formatter upload limit', limitSaved.status, 303);
+      check.includes(
+        'global upload limit persists in plugins.toml',
+        await readFile(join(overrideServer.configDir, 'plugins.toml'), 'utf8'),
+        'format_max_upload_bytes = "16"',
+      );
+
+      globalPage = await fetchText(globalUrl, {
+        headers: { cookie: globalOpened.cookie },
+      });
+      const uploadBytes = new Blob([`#!/bin/sh\n${'#'.repeat(64)}\n`], {
+        type: 'application/octet-stream',
       });
       const uploadForm = new FormData();
-      for (const [key, value] of Object.entries(uploadValues)) {
-        if (value !== undefined) uploadForm.append(key, value);
+      for (const name of ['csrf', 'plugins_revision', 'trust_revision']) {
+        uploadForm.append(name, settingsField(globalPage.text, name));
       }
-      uploadForm.append(
-        'formatter_file_biome',
-        new Blob([`#!/bin/sh\n${'#'.repeat(64)}\n`], { type: 'application/octet-stream' }),
-        'biome',
-      );
-      const upload = await fetch(`${overrideServer.settingsUrl}/settings?__mirador=settings`, {
+      uploadForm.append('formatter_file_biome', uploadBytes, 'biome');
+      const upload = await fetch(globalUrl, {
         method: 'POST',
-        headers: { cookie: opened.cookie },
+        headers: { cookie: globalOpened.cookie },
         body: uploadForm,
         redirect: 'manual',
       });
       const uploadBody = await upload.text();
       check.eq(
-        'CLI formatter upload limit rejects oversized executable uploads',
+        'global formatter upload limit rejects oversized executable uploads',
         upload.status === 413 && uploadBody.includes('可执行文件超过上传上限（16 字节）'),
         true,
       );
@@ -446,6 +472,34 @@ export default async function run(check) {
         'rejected formatter upload writes no tool file',
         existsSync(join(overrideServer.configDir, 'tools')),
         false,
+      );
+      const raisedForm = new FormData();
+      for (const name of ['csrf', 'plugins_revision', 'trust_revision']) {
+        raisedForm.append(name, settingsField(globalPage.text, name));
+      }
+      raisedForm.append('format_max_upload_bytes_value', '1024');
+      raisedForm.append('format_max_upload_bytes_unit', 'B');
+      raisedForm.append('formatter_file_biome', uploadBytes, 'biome');
+      const raised = await fetch(globalUrl, {
+        method: 'POST',
+        headers: { cookie: globalOpened.cookie },
+        body: raisedForm,
+        redirect: 'manual',
+      });
+      check.eq(
+        'raising the upload limit in the same save allows the upload',
+        raised.status,
+        303,
+      );
+      check.includes(
+        'same-save upload limit is persisted',
+        await readFile(join(overrideServer.configDir, 'plugins.toml'), 'utf8'),
+        'format_max_upload_bytes = "1024"',
+      );
+      check.eq(
+        'accepted formatter upload writes a tool file',
+        existsSync(join(overrideServer.configDir, 'tools')),
+        true,
       );
     } finally {
       await overrideServer.stop();
