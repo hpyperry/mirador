@@ -47,15 +47,20 @@ struct RootTrust {
 }
 
 impl TrustConfig {
+    fn same_root(existing: &str, root: &Path) -> bool {
+        Path::new(existing) == root
+            || std::fs::canonicalize(existing).is_ok_and(|path| path == root)
+    }
+
     /// Find the persisted entry for `root`, accepting an existing entry whose
     /// spelling canonicalizes to the same directory.
     fn root_entry(&self, root: &Path) -> Option<&RootTrust> {
         self.roots
             .get(&root.to_string_lossy().to_string())
             .or_else(|| {
-                self.roots.iter().find_map(|(key, entry)| {
-                    (std::fs::canonicalize(key).is_ok_and(|path| path == root)).then_some(entry)
-                })
+                self.roots
+                    .iter()
+                    .find_map(|(key, entry)| Self::same_root(key, root).then_some(entry))
             })
     }
 
@@ -66,8 +71,7 @@ impl TrustConfig {
         let mut duplicates = Vec::new();
         let mut merged = RootTrust::default();
         for (existing, entry) in &self.roots {
-            let same =
-                existing == &key || std::fs::canonicalize(existing).is_ok_and(|path| path == root);
+            let same = Self::same_root(existing, root);
             if same {
                 if merged.trusted.is_none() {
                     merged.trusted = entry.trusted;
