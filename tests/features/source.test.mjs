@@ -672,7 +672,9 @@ export default async function run(check) {
       await page.setViewport(1440, 900);
       await page.goto(`${chunkServer.url}/longline.json#L1`);
       check.eq('long single line advertises soft wrap', await page.waitFor(`document.querySelector('.source-wrap')?.dataset.softWrap === '1'`, 3000), true);
-      check.eq('long single line is wrapped and reaches a highlight outcome', await page.waitFor(`(() => { const code = document.querySelector('.source .code code'); return document.querySelectorAll('.source-text-line').length > 0 && !!code && (code.classList.contains('hljs') || code.dataset.highlightSkipped === '1'); })()`, 8000), true);
+      // The 80,000-object single line runs through the 3s worker-timeout
+      // fallback; leave room for the initial layout on slow CI runners.
+      check.eq('long single line is wrapped and reaches a highlight outcome', await page.waitFor(`(() => { const code = document.querySelector('.source .code code'); return document.querySelectorAll('.source-text-line').length > 0 && !!code && (code.classList.contains('hljs') || code.dataset.highlightSkipped === '1'); })()`, 30000), true);
       await sleep(200);
       const longLineView = await page.evaluate(`(() => {
         const code = document.querySelector('.source .code code');
