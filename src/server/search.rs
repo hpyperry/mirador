@@ -368,7 +368,7 @@ async fn search_group_html(state: &AppState, group: &SearchGroup) -> String {
         group.kind.badge(),
         escape_html(&href),
         return_attrs,
-        &scene_attr,
+        scene_attr.as_str(),
         escape_html(&display),
         group.kind.icon(),
         escape_html(&dir),
