@@ -26,11 +26,11 @@ bash tests/run-all.sh
 
 - `cargo test`：**406 passed**（243 单元 + 4 `archive_folder_zip` + 13 `archive_special_entries` +
   5 `directory_empty` + 1 golden + 2 `plugin_formats` + 138 `render_compat`）。
-- 模块 feature 测试：16 个模块，**PASS=2146 FAIL=0**；settings 101（含 run/--from CLI、
+- 模块 feature 测试：16 个模块，**PASS=2149 FAIL=0**；settings 103（含 run/--from CLI、
   `settings-link <名字>`、全局设置页场景）、plugins 146、limits 51、archives 611、search 77、
   export 156、source 415、layout 299。
 - 文档链接、CSS 基线、JS 基线、typecheck、fmt、clippy、代码规模门禁（生产文件 145 个 /
-  测试文件 44 个 / 生产函数 1902 个；超限 0 项）、TTY Trust 11 项、源码页性能 4 项预算、
+  测试文件 45 个 / 生产函数 1902 个；超限 0 项）、TTY Trust 11 项、源码页性能 4 项预算、
   artifact 冒烟 7 项全部通过；`ALL LOCAL CHECKS PASSED`（exit 0）。
 - 全量摘要：[`evidence/2026-12-26/run-unit-model/full-run-summary.txt`](evidence/2026-12-26/run-unit-model/full-run-summary.txt)。
 - 全量后视觉验收：Chrome 159 headless 1440×900 打开运行单元设置页与全局设置页截图；

@@ -873,6 +873,16 @@ export default async function run(check) {
         { label: '返回上一页', href: '/', back: true, fallback: '/', primary: true },
         { label: '返回首页', href: '/', back: false, fallback: null, primary: false },
       ]), true, JSON.stringify(errorActions));
+      const errorIconCenter = await errorPage.evaluate(`(() => {
+        const icon = document.querySelector('.empty-state[data-error-page="1"] .trust-icon');
+        const glyph = icon?.querySelector('.icon');
+        if (!icon || !glyph) return null;
+        const a = icon.getBoundingClientRect();
+        const b = glyph.getBoundingClientRect();
+        const s = getComputedStyle(icon);
+        return { dx: Math.abs((a.left + a.right) / 2 - (b.left + b.right) / 2), dy: Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2), lineHeight: s.lineHeight, marginBottom: s.marginBottom };
+      })()`);
+      check.eq('error page trust icon is centered without the empty-state prose line-height', Boolean(errorIconCenter) && errorIconCenter.dx <= 0.5 && errorIconCenter.dy <= 0.5 && errorIconCenter.lineHeight === '14px' && errorIconCenter.marginBottom === '18px', true, JSON.stringify(errorIconCenter));
       // 空态的大图标规则只能命中首个图标，不能把按钮里的图标放大成 48px 灰色。
       const errorIconStyles = await errorPage.evaluate(`Array.from(document.querySelectorAll('.empty-state[data-error-page="1"] .action .icon')).map((icon) => {
         const s = getComputedStyle(icon);

@@ -469,10 +469,10 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
 }
 .row-more .more-panel .dl-label { display: inline; }
 .empty-state, .trust-panel { max-width: 540px; margin: 0 auto; padding: 56px 24px 64px; text-align: center; color: var(--md-sys-color-on-surface); }
-.trust-icon { display: inline-flex; align-items: center; justify-content: center; width: 72px; height: 72px; margin: 0 auto 18px; border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
-.trust-icon .icon.material-symbols-rounded { width: 36px; height: 36px; font-size: 36px; }
+.trust-icon { display: inline-flex; align-items: center; justify-content: center; width: 72px; height: 72px; margin: 0 auto 18px; padding: 0; border-radius: var(--md-sys-shape-corner-full); background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); line-height: 1; }
+.trust-icon > .icon.material-symbols-rounded { display: flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 36px; height: 36px; margin: 0; padding: 0; font-size: 36px; line-height: 1; }
 .trust-panel h1, .empty-state:not([data-empty-kind]) h1 { margin: 0 0 10px; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-headline-small); font-weight: 500; }
-.trust-panel p, .empty-state:not([data-empty-kind]) p, .empty-state:not([data-empty-kind]) > div { margin: 0 0 14px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-medium); line-height: 22px; }
+.trust-panel p, .empty-state:not([data-empty-kind]) p, .empty-state:not([data-empty-kind]) > div:not(.trust-icon) { margin: 0 0 14px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-medium); line-height: 22px; }
 .trust-path { display: inline-block; padding: 8px 14px; margin: 2px 0 6px; border-radius: var(--md-sys-shape-corner-small); background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface-variant); font-family: var(--md-ref-typeface-code); font-size: 13px; }
 .trust-actions, .empty-state:not([data-empty-kind]) .page-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 .empty-state[data-error-page="1"] .trust-icon { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }

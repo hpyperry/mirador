@@ -1,6 +1,6 @@
 
 == web typecheck ==
-(node:6381) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:18598) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
 
 > mirador-web@4.2.0 typecheck
@@ -9,49 +9,53 @@
   (1s)
 
 == rust fmt ==
-  (1s)
-
-== rust clippy ==
-    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.27s
   (0s)
 
+== rust clippy ==
+   Compiling mirador v4.2.0 (/Users/hpy/dev/PROJECTS/vibes/md-preview)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.46s
+  (4s)
+
 == rust tests ==
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+   Compiling mirador v4.2.0 (/Users/hpy/dev/PROJECTS/vibes/md-preview)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.69s
      Running unittests src/lib.rs (target/debug/deps/mirador-eab0b2ced9e9dfd3)
 
 running 243 tests
-test archive::tests::budget_rejects_duplicate_paths ... ok
 test archive::tests::budget_rejects_entry_and_total_limits ... ok
+test archive::tests::budget_rejects_duplicate_paths ... ok
 test archive::tests::detects_tar_family_and_zip_containers ... ok
 test archive::tests::cleanup_stale_skips_active_owner_locks ... ok
 test archive::tests::cache_hit_drops_missing_root ... ok
-test archive::tests::evict_skips_entry_with_live_reader ... ok
 test archive::tests::evict_removes_least_recently_used_entry ... ok
+test archive::tests::gbk_fallback_decodes ... ok
+test archive::tests::evict_skips_entry_with_live_reader ... ok
 test archive::tests::labels_normalize_tar_aliases_and_keep_zip_containers ... ok
 test archive::tests::password_cache_key_is_fingerprinted ... ok
-test archive::tests::gbk_fallback_decodes ... ok
 test archive::tests::root_directory_entries_are_skipped_but_root_files_rejected ... ok
 test archive::tests::safe_paths_reject_escapes ... ok
 test archive::tests::poisoned_cache_lock_is_recoverable ... ok
-test archive::tests::corrupt_encrypted_zip_is_not_reported_as_wrong_password ... ok
-test archive::tests::skipped_counters_merge_across_nested_layers ... ok
 test archive::tests::sevenz_high_dictionary_is_rejected_before_decode ... ok
+test archive::tests::skipped_counters_merge_across_nested_layers ... ok
+test archive::tests::corrupt_encrypted_zip_is_not_reported_as_wrong_password ... ok
 test archive::tests::unlock_sessions_hold_grants_and_one_shot_entry_pass ... ok
 test archive::tests::cache_reuses_extraction ... ok
 test archive::tests::tar_archive_with_dot_root_entry_extracts ... ok
-test archive::tests::zipcrypto_password_required_wrong_then_right ... ok
-test assets::tests::embedded_fonts_present ... ok
 test archive::tests::extraction_cache_invalidates_when_inner_archive_changes ... ok
-test cli::tests::archive_max_depth_is_range_checked ... ok
+test assets::tests::embedded_fonts_present ... ok
+test archive::tests::zipcrypto_password_required_wrong_then_right ... ok
 test cli::tests::defaults_are_stable ... ok
-test cli::tests::parses_sizes ... ok
+test cli::tests::archive_max_depth_is_range_checked ... ok
 test cli::tests::rejects_bad_sizes ... ok
 test cli::tests::resource_limit_flags_parse_and_validate ... ok
+test cli::tests::parses_sizes ... ok
 test cli::tests::run_subcommand_accepts_global_options_and_from ... ok
 test cli::tests::security_level_is_range_checked ... ok
+test archive::tests::encrypted_archives_keep_budget_limits ... ok
 test cli::tests::tls_requires_cert_and_key_together ... ok
 test cli::tests::trust_flags_conflict ... ok
 test encoding::tests::gbk_and_shift_jis_are_detected ... ok
+test cli::tests::resource_limits_reject_zero_and_out_of_range_values ... ok
 test encoding::tests::large_gbk_sample_finds_non_ascii_tail ... ok
 test encoding::tests::no_bom_utf16_ascii_uses_heuristic ... ok
 test encoding::tests::prefix_cut_inside_utf8_char_stays_utf8 ... ok
@@ -60,19 +64,17 @@ test encoding::tests::utf16_boms_are_detected_and_stripped ... ok
 test encoding::tests::utf32_bom_is_not_previewed ... ok
 test encoding::tests::utf8_and_ascii_are_utf8 ... ok
 test encoding::tests::utf8_bom_is_detected_and_stripped ... ok
-test archive::tests::encrypted_archives_keep_budget_limits ... ok
-test file_icons::tests::all_icons_inherit_current_color ... ok
 test file_icons::tests::maps_extensions_case_insensitively ... ok
+test file_icons::tests::all_icons_inherit_current_color ... ok
 test file_icons::tests::maps_named_files_and_unknown_fallback ... ok
-test file_icons::tests::every_material_icon_is_embedded_and_self_contained ... ok
-test archive::tests::configured_archive_limits_are_enforced ... ok
-test cli::tests::resource_limits_reject_zero_and_out_of_range_values ... ok
-test fsutil::tests::publish_temp_file_errors_when_fallback_cannot_read_temp ... ok
 test fsutil::tests::immediate_lock_reports_busy_without_waiting ... ok
+test file_icons::tests::every_material_icon_is_embedded_and_self_contained ... ok
+test fsutil::tests::publish_temp_file_errors_when_fallback_cannot_read_temp ... ok
 test fsutil::tests::read_back_fallback_preserves_unwrap_or_default_behavior ... ok
-test fsutil::tests::publish_temp_file_renames_and_falls_back_with_readback ... ok
 test fsutil::tests::rename_failure_falls_back_to_in_memory_content ... ok
 test fsutil::tests::rename_failure_reads_the_temp_file_back ... ok
+test fsutil::tests::publish_temp_file_renames_and_falls_back_with_readback ... ok
+test archive::tests::configured_archive_limits_are_enforced ... ok
 test fsutil::tests::write_atomic_replaces_target_and_cleans_up_temp ... ok
 test fsutil::tests::write_private_creates_owner_only_file_on_unix ... ok
 test fsutil::tests::write_private_leaves_existing_file_permissions_alone ... ok
@@ -81,19 +83,19 @@ test instance::tests::ephemeral_context_has_no_config_location ... ok
 test instance::tests::new_profile_rejects_paths_and_duplicates ... ok
 test instance::tests::profile_name_and_path_resolve_differently ... ok
 test instance::tests::reserved_and_trailing_dot_profile_names_are_rejected ... ok
-test fsutil::tests::retry_lock_times_out_while_the_lock_stays_held ... ok
 test instance::tests::runtime_profile_update_rewrites_identity ... ok
-test instance::tests::stale_staging_directories_are_reclaimed ... ok
+test fsutil::tests::retry_lock_times_out_while_the_lock_stays_held ... ok
 test instances_cli::tests::display_width_counts_wide_cjk_and_truncation_is_utf8_safe ... ok
 test instances_cli::tests::empty_output_matches_existing_message_and_json_is_empty_array ... ok
+test instance::tests::stale_staging_directories_are_reclaimed ... ok
+test instances_cli::tests::json_output_keeps_full_values_and_settings_state ... ok
 test instances_cli::tests::narrow_tty_summary_stays_within_width_and_points_to_next_step ... ok
 test instances_cli::tests::narrow_tty_summary_without_truncation_omits_hint ... ok
 test instances_cli::tests::plain_output_keeps_seven_column_tsv_with_full_values ... ok
-test instances_cli::tests::json_output_keeps_full_values_and_settings_state ... ok
 test instances_cli::tests::tty_at_table_threshold_uses_table_and_just_below_uses_summary ... ok
 test instances_cli::tests::wide_tty_table_aligns_columns_and_shows_not_started_next_step ... ok
-test limits::tests::defaults_match_the_previous_hard_coded_limits ... ok
 test instances_cli::tests::wide_tty_table_truncates_long_paths_but_json_and_tsv_keep_them ... ok
+test limits::tests::defaults_match_the_previous_hard_coded_limits ... ok
 test limits::tests::zero_never_means_unlimited_and_bounds_are_enforced ... ok
 test fsutil::tests::blocking_lock_waits_for_the_holder_to_release ... ok
 test fsutil::tests::retry_lock_acquires_after_the_holder_releases ... ok
@@ -111,7 +113,7 @@ test plugin::tests::failed_activation_rolls_back_and_effect_reverts ... ok
 test plugin::tests::manifest_relative_command_resolves_against_manifest_dir ... ok
 test plugin::tests::path_probe_providers_outrank_builtin_prettier_with_safe_fallback ... ok
 test plugin::tests::prettier_java_provider_is_an_independent_plugin ... ok
-test offline::tests::build_zip_encodes_hash_and_ampersand_names ... ok
+test offline::tests::build_zip_directory_listing_encodes_special_names ... ok
 test plugin::tests::system_tool_probe_order_prefers_fast_implementations ... ok
 test plugin::tests::unmet_dependency_is_inactive_not_fatal ... ok
 test render::tests::code_blocks_get_line_anchors_for_sourcepos ... ok
@@ -119,7 +121,7 @@ test render::tests::double_decode_and_colon_are_safe ... ok
 test render::tests::front_matter_is_consumed_and_raw_html_passes ... ok
 test render::tests::golden_outputs_are_frozen ... ok
 test render::tests::image_zoom_wrapper_respects_links ... ok
-test offline::tests::build_zip_directory_listing_encodes_special_names ... ok
+test offline::tests::build_zip_encodes_hash_and_ampersand_names ... ok
 test render::tests::protocol_policy ... ok
 test render::tests::renders_core_markdown ... ok
 test render::tests::rewrites_relative_urls ... ok
@@ -141,66 +143,66 @@ test server::source::tests::format_attrs_only_appear_when_a_provider_matches ...
 test server::source::tests::xsd_dtd_bat_extensions_map_to_labels_and_highlighting ... ok
 test offline::tests::build_zip_exports_linked_directories_as_html ... ok
 test server::tests::archives::archive_container_bypasses_max_preview ... ok
-test offline::tests::build_zip_handles_chinese_markdown_links ... ok
-test server::tests::archives::archive_html_entry_uses_second_origin ... ok
 test server::tests::archives::archive_is_hidden_in_safe_mode ... ok
+test server::tests::archives::archive_html_entry_uses_second_origin ... ok
+test offline::tests::build_zip_handles_chinese_markdown_links ... ok
 test server::tests::archives::archive_markdown_uses_trust_interstitial ... ok
 test server::tests::archives::archive_rejects_bad_paths ... ok
-test server::tests::archives_nested::archive_nested_layers_keep_security_and_budget ... ok
 test server::tests::archives_nested::archive_nested_layers_keep_trust_and_safe_modes ... ok
+test server::tests::archives_nested::archive_nested_layers_keep_security_and_budget ... ok
 test server::tests::browse::assets_and_source_highlight_class ... ok
 test server::tests::browse::dir_rows_expose_file_names_for_return_navigation ... ok
+test server::tests::archives::archive_virtual_paths_and_formats ... ok
 test server::tests::browse::directory_href_escapes_ampersand_filenames ... ok
 test server::tests::browse::directory_index_is_listed_not_served ... ok
 test server::tests::browse::directory_listing_and_redirect ... ok
 test server::tests::browse::directory_listing_has_sortable_header_and_folder_time ... ok
-test offline::tests::build_zip_decodes_gbk_html_and_escapes_titles ... ok
 test server::tests::browse::directory_zip_download_and_token ... ok
 test server::tests::browse::directory_zip_normalizes_traversal_prefix ... ok
 test server::tests::browse::file_size_display_starts_at_kb ... ok
+test offline::tests::build_zip_decodes_gbk_html_and_escapes_titles ... ok
 test server::tests::browse::directory_zip_requires_trust_and_skips_archives ... ok
-test server::tests::archives::archive_virtual_paths_and_formats ... ok
 test server::tests::browse::file_trailing_slash_is_not_found ... ok
 test server::tests::browse::font_assets_and_versioned_app_css ... ok
-test server::tests::browse::large_few_line_file_is_not_chunked ... ok
 test server::tests::archives_nested::archive_nested_layers_respect_depth_limit ... ok
+test server::tests::browse::large_few_line_file_is_not_chunked ... ok
 test server::tests::browse::raw_mime_prefers_the_real_extension ... ok
-test server::tests::browse::page_head_is_shared_across_page_types ... ok
+test server::tests::browse::source_and_download ... ok
 test server::tests::browse::source_language_labels_are_friendly ... ok
-test server::tests::browse::large_source_page_renders_full_content_in_chunks ... ok
+test server::tests::browse::page_head_is_shared_across_page_types ... ok
 test server::tests::browse::wasm_uses_the_webassembly_mime ... ok
+test server::tests::browse::large_source_page_renders_full_content_in_chunks ... ok
 test server::tests::browse::source_page_copy_charset_and_lite_download_policy ... ok
 test server::tests::content::export_markdown_render_requires_trusted_root ... ok
-test server::tests::browse::source_and_download ... ok
-test server::tests::content::markdown_renders_when_trusted ... ok
 test server::tests::content::markdown_extension_scope_matches_adr_0018 ... ok
+test server::tests::content::markdown_renders_when_trusted ... ok
 test server::tests::content::legacy_encodings_preview_label_search_and_charset ... ok
-test server::tests::content::untrusted_markdown_needs_one_time_token ... ok
 test server::tests::content::render_cache_keeps_rel_for_symlink_aliases ... ok
 test server::tests::html_origin::fetch_kind_handles_legacy_wildcard_accept ... ok
 test server::tests::html_origin::fetch_kind_prefers_fetch_metadata ... ok
 test server::tests::html_origin::html_origin_helpers_strip_ports_and_keep_ipv6 ... ok
+test server::tests::content::untrusted_markdown_needs_one_time_token ... ok
+test server::tests::html_origin::html_safe_mode_is_source_only ... ok
+test server::tests::content::render_cache_invalidates_on_mtime_and_size ... ok
 test server::tests::html_origin::html_search_hits_open_source_lines ... ok
 test server::tests::html_origin::html_second_origin_unavailable_falls_back_to_source ... ok
-test offline::tests::build_zip_writes_selected_palette ... ok
-test server::tests::html_origin::html_safe_mode_is_source_only ... ok
 test server::tests::html_origin::https_redirect_keeps_host_port_path_query_and_method ... ok
-test server::tests::content::render_cache_invalidates_on_mtime_and_size ... ok
-test server::tests::html_origin::subresources_bypass_max_preview ... ok
+test offline::tests::build_zip_writes_selected_palette ... ok
 test server::tests::html_origin::html_subresource_keeps_origin_handoff_and_safe_source ... ok
 test server::tests::html_origin::svg_is_sandboxed ... ok
+test server::tests::html_origin::subresources_bypass_max_preview ... ok
 test server::tests::html_origin::html_untrusted_redirects_to_second_origin ... ok
-test server::tests::nav_search::configured_search_limits_bound_groups_hits_and_per_file ... ok
 test server::tests::html_origin::trusted_html_is_served_raw ... ok
-test server::tests::nav_search::nav_endpoint_lists_preloaded_tree_without_hidden_dirs ... ok
+test server::tests::nav_search::configured_search_limits_bound_groups_hits_and_per_file ... ok
 test server::tests::nav_search::nav_active_spine_reveals_deep_current_file ... ok
+test server::tests::nav_search::nav_endpoint_lists_preloaded_tree_without_hidden_dirs ... ok
 test server::tests::nav_search::nav_lazy_dir_decodes_percent_encoded_names ... ok
 test server::tests::nav_search::nav_lazy_dir_keeps_safe_and_hidden_rules ... ok
-test server::tests::nav_search::nav_preloads_three_levels_and_lazy_loads_deeper ... ok
 test server::tests::nav_search::nav_lazy_dir_rejects_unsafe_paths ... ok
 test server::tests::html_origin::xhtml_preview_follows_html_trust_and_second_origin ... ok
-test server::tests::nav_search::no_search_disables_route_and_box ... ok
+test server::tests::nav_search::nav_preloads_three_levels_and_lazy_loads_deeper ... ok
 test server::tests::nav_search::nav_skips_unreadable_directories ... ok
+test server::tests::nav_search::no_search_disables_route_and_box ... ok
 test server::tests::nav_search::safe_search_skips_blocked_files ... ok
 test server::tests::nav_search::search_groups_docs_text_and_files ... ok
 test server::tests::security_paths::content_disposition_is_ascii_fallback_plus_rfc5987 ... ok
@@ -215,56 +217,56 @@ test server::tests::security_paths::csp_levels ... ok
 test server::tests::html_origin::tls_listener_idle_connection_does_not_block_plain_redirect ... ok
 test server::tests::security_paths::resolve_path_normalizes_and_stays_inside_root ... ok
 test server::tests::security_paths::internal_routes_require_marker_and_real_files_win ... ok
-test server::tests::security_paths::safe_mode_filters_files ... ok
-test server::tests::security_paths::symlink_inside_root_is_allowed ... ok
 test server::tests::security_paths::symlink_escape_is_forbidden ... ok
-test server::tests::security_paths::open_and_zip_token_quotas_are_bounded ... ok
+test server::tests::security_paths::safe_mode_filters_files ... ok
 test server::tests::security_paths::traversal_is_forbidden ... ok
-test server::tests::security_paths::max_preview_uses_lightweight_source ... ok
-test server::tests::security_paths::unicode_filenames_are_addressable ... ok
+test server::tests::security_paths::symlink_inside_root_is_allowed ... ok
+test server::tests::security_paths::open_and_zip_token_quotas_are_bounded ... ok
 test server::tests::security_paths::windows_style_paths_and_encoded_nul_are_rejected ... ok
-test server::tests::settings::managed_tls_cleanup_removes_only_profile_files ... ok
+test server::tests::security_paths::unicode_filenames_are_addressable ... ok
+test server::tests::settings::archive_max_depth_form_and_override_display ... ok
 test server::tests::settings::override_display_compares_with_defaults_for_an_unsaved_profile ... ok
-test server::tests::settings::configured_folder_zip_limit_is_enforced_by_tokens ... ok
 test server::tests::settings::override_display_keeps_saved_profile_value_as_baseline ... ok
 test server::tests::settings::override_display_marks_cli_resource_limits_against_defaults ... ok
-test server::tests::settings::archive_max_depth_form_and_override_display ... ok
-test settings::tests::explicit_flags_tracks_equals_form ... ok
+test server::tests::settings::configured_folder_zip_limit_is_enforced_by_tokens ... ok
+test server::tests::settings::managed_tls_cleanup_removes_only_profile_files ... ok
 test server::tests::settings::resource_limit_form_fields_parse_default_and_validate ... ok
-test settings::tests::plugin_overrides_round_trip_with_run_unit_settings ... ok
-test settings::tests::save_stored_to_if_revision_rejects_stale_writes ... ok
-test settings::tests::stored_limits_default_for_old_profiles_and_reject_zero ... ok
-test settings::tests::save_stored_to_round_trips_and_releases_its_lock ... ok
-test settings::tests::stored_limits_round_trip_and_cli_flags_override_them ... ok
+test settings::tests::explicit_flags_tracks_equals_form ... ok
 test server::tests::settings::size_display_and_form_fields_parse_units ... ok
+test settings::tests::plugin_overrides_round_trip_with_run_unit_settings ... ok
+test settings::tests::save_stored_to_round_trips_and_releases_its_lock ... ok
+test settings::tests::stored_limits_default_for_old_profiles_and_reject_zero ... ok
+test settings::tests::save_stored_to_if_revision_rejects_stale_writes ... ok
 test settings::tests::stored_round_trips_and_respects_explicit_flags ... ok
+test settings::tests::stored_limits_round_trip_and_cli_flags_override_them ... ok
 test settings_link::tests::expired_link_is_rejected_and_removed ... ok
-test settings_link::tests::moving_link_keeps_token_valid ... ok
 test settings_link::tests::links_are_reusable_within_ttl_and_replaced_or_revoked ... ok
+test settings_link::tests::reachability_checks_tcp_listener ... ok
+test settings_link::tests::moving_link_keeps_token_valid ... ok
 test theme::tests::boot_script_whitelists_every_manifest_palette_including_tide ... ok
 test theme::tests::manifest_defaults_and_palette_set_are_stable ... ok
-test settings_link::tests::reachability_checks_tcp_listener ... ok
+test server::tests::security_paths::max_preview_uses_lightweight_source ... ok
 test theme::tests::palette_options_follow_manifest_order_labels_and_default ... ok
 test trust::tests::missing_config_is_empty_and_malformed_falls_back_to_default ... ok
 test trust::tests::missing_trust_prompts_and_persists ... ok
 test trust::tests::non_tty_prompt_is_not_persisted ... ok
-test trust::tests::security_level_flag_persists_and_stored_level_is_reused ... ok
 test trust::tests::config_round_trips_and_creates_parent_dirs ... ok
-test trust::tests::trust_flags_win_without_persisting ... ok
+test trust::tests::security_level_flag_persists_and_stored_level_is_reused ... ok
 test trust::tests::stored_trust_is_used_without_prompting ... ok
+test trust::tests::trust_flags_win_without_persisting ... ok
 test trust::tests::trust_prompt_explains_same_origin_html_consequence ... ok
 test trust::tests::unset_fields_are_omitted_from_toml ... ok
 test util::tests::hex_encoding_is_lowercase_and_padded ... ok
-test util::tests::sha256_hex_matches_known_digest_and_prefix ... ok
 test util::tests::random_hex_has_requested_length_and_varies ... ok
+test util::tests::sha256_hex_matches_known_digest_and_prefix ... ok
 test theme::tests::app_css_covers_every_manifest_palette_once ... ok
 test server::tests::browse::offline_package_builds_zip_and_requires_trust ... ok
+test plugin::tests::rustfmt_edition_fallback_and_offline_env_are_used ... ok
 test archive::tests::seven_z_header_and_data_encryption_by_password ... ok
 test render::tests::large_input_stays_usable ... ok
-test plugin::tests::rustfmt_edition_fallback_and_offline_env_are_used ... ok
 test server::tests::settings::settings_link_reopens_until_replaced_and_lock_clears_session ... ok
 
-test result: ok. 243 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.39s
+test result: ok. 243 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.44s
 
      Running unittests src/main.rs (target/debug/deps/mirador-99235d2a166754d9)
 
@@ -285,21 +287,21 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running tests/archive_special_entries.rs (target/debug/deps/archive_special_entries-1ef626ab3070ab86)
 
 running 13 tests
-test trusted_hardlinks_refuse_targets_outside_the_extraction_root ... ok
-test seven_z_links_and_fifo_are_skipped_and_counted ... ok
-test tar_links_and_devices_are_skipped_and_counted ... ok
 test clean_archive_has_no_skip_notice ... ok
+test trusted_hardlinks_refuse_targets_outside_the_extraction_root ... ok
+test tar_links_and_devices_are_skipped_and_counted ... ok
+test seven_z_links_and_fifo_are_skipped_and_counted ... ok
 test trusted_extraction_never_writes_through_materialized_symlinks ... ok
 test traversing_link_entries_still_reject_the_whole_archive ... ok
 test trusted_zip_symlinks_follow_and_overlong_targets_are_skipped ... ok
-test trusted_policy_materializes_links_and_does_not_share_skip_cache ... ok
 test trusted_sevenz_relative_and_directory_symlinks_follow ... ok
 test trusted_tar_follows_symlinks_and_in_archive_hardlinks ... ok
+test trusted_policy_materializes_links_and_does_not_share_skip_cache ... ok
 test zip_symlinks_and_special_entries_are_skipped_and_counted ... ok
 test fixture_links_archives_report_expected_skips ... ok
 test trusted_fixture_links_materialize_and_still_skip_specials ... ok
 
-test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 
      Running tests/directory_empty.rs (target/debug/deps/directory_empty-d1f3b9fdbd550972)
 
@@ -310,7 +312,7 @@ test filled_directory_keeps_existing_table_and_row_actions ... ok
 test empty_subdirectory_shows_empty_state_and_parent_actions ... ok
 test filtered_empty_directory_is_distinguished_from_true_empty ... ok
 
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
 
      Running tests/golden.rs (target/debug/deps/golden-6c67f20e344df4f3)
 
@@ -322,8 +324,8 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running tests/plugin_formats.rs (target/debug/deps/plugin_formats-c61c08820555b905)
 
 running 2 tests
-test prettier_plugin_description_lists_supported_formats ... ok
 test xsd_uses_builtin_xml_prettier_provider ... ok
+test prettier_plugin_description_lists_supported_formats ... ok
 
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -331,137 +333,137 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 138 tests
 test angle_autolink_still_works ... ok
-test angle_autolink_keeps_full_width_punctuation ... ok
-test anchor_only_is_encoded ... ok
 test angle_autolink ... ok
+test anchor_only_is_encoded ... ok
+test angle_autolink_keeps_full_width_punctuation ... ok
 test absolute_and_external_links ... ok
-test angle_and_percent_forms_are_identical ... ok
-test angle_destination_encodes_inner_space ... ok
-test angle_destination_with_scheme ... ok
-test alt_cannot_escape_its_attribute ... ok
-test angle_destination_keeps_inner_paren ... ok
 test adjacent_and_unmatched_delimiters ... ok
+test angle_and_percent_forms_are_identical ... ok
+test angle_destination_keeps_inner_paren ... ok
+test angle_destination_encodes_inner_space ... ok
+test alt_cannot_escape_its_attribute ... ok
 test angle_destination_not_touched_inside_code_span ... ok
+test angle_destination_with_scheme ... ok
 test asterisk_intraword_follows_commonmark ... ok
 test backslash_escape ... ok
-test autolink_attribute_injection_is_blocked ... ok
 test badge_image_inside_link_is_not_wrapped ... ok
+test autolink_attribute_injection_is_blocked ... ok
+test badge_image_is_not_wrapped_in_zoom_for_data_uri ... ok
 test bare_dashes_are_setext_not_a_table ... ok
 test bare_email_is_linkified_by_comrak ... ok
 test bare_http_with_port_and_trailing_slash ... ok
 test bare_https_becomes_link ... ok
-test badge_image_is_not_wrapped_in_zoom_for_data_uri ... ok
 test bare_space_destination_is_not_a_link ... ok
 test bare_url_not_linkified_inside_code ... ok
 test blockquote_nested ... ok
 test cjk_inside_url_is_kept ... ok
 test cjk_path_is_encoded ... ok
-test code_span_has_no_placeholder_leak ... ok
 test code_span_protects_markdown ... ok
+test code_span_has_no_placeholder_leak ... ok
 test code_fence_html_is_escaped ... ok
-test crlf_input_is_handled ... ok
 test collapsed_reference_image ... ok
+test crlf_input_is_handled ... ok
 test dangerous_protocol_in_reference_and_image_rejected ... ok
+test data_uri_angle_destination ... ok
 test data_uri_base64_flag_is_case_insensitive_for_registered_types ... ok
 test dangerous_protocols_are_rejected ... ok
-test data_uri_any_image_type_with_semicolon_is_allowed ... ok
-test data_uri_angle_destination ... ok
-test data_uri_image_is_allowed_in_link_position ... ok
-test data_uri_parameters_before_base64_are_allowed ... ok
-test data_uri_non_image_is_rejected ... ok
 test data_uri_inline_image ... ok
+test data_uri_any_image_type_with_semicolon_is_allowed ... ok
+test data_uri_parameters_before_base64_are_allowed ... ok
+test data_uri_payload_quotes_cannot_break_the_attribute ... ok
+test data_uri_image_is_allowed_in_link_position ... ok
 test data_uri_reference_image ... ok
+test data_uri_non_image_is_rejected ... ok
 test data_uri_without_semicolon_is_rejected ... ok
 test data_uri_registered_types ... ok
-test data_uri_payload_quotes_cannot_break_the_attribute ... ok
+test dotdot_is_clamped ... ok
 test each_image_wrapped_exactly_once ... ok
 test empty_front_matter_is_consumed ... ok
-test entity_stops_the_url_in_comrak ... ok
-test escaped_gt_has_no_marker_leak ... ok
 test emphasis_inside_inline_link_label ... ok
-test dotdot_is_clamped ... ok
 test entities_decode ... ok
-test explicit_link_text_keeps_full_width_punctuation ... ok
-test fenced_code_language_class ... ok
-test fence_content_not_parsed ... ok
-test front_matter_is_consumed ... ok
+test entity_stops_the_url_in_comrak ... ok
 test emphasis_and_strikethrough ... ok
+test escaped_gt_has_no_marker_leak ... ok
+test explicit_link_text_keeps_full_width_punctuation ... ok
+test fence_content_not_parsed ... ok
+test fenced_code_language_class ... ok
+test front_matter_is_consumed ... ok
 test full_reference_image ... ok
-test headings_get_ids_and_anchor_links ... ok
-test horizontal_rules ... ok
-test image_alt_is_not_linkified ... ok
-test http_autolink_escapes_text ... ok
-test generated_tags_stay_within_the_attribute_whitelist ... ok
-test heading_ids_are_unique_per_document ... ok
-test image_and_relative_path_rewrite ... ok
-test image_alt_is_plain_text ... ok
 test escapes_and_code_spans_do_not_corrupt_tokens ... ok
-test image_not_wrapped_inside_code ... ok
+test horizontal_rules ... ok
+test headings_get_ids_and_anchor_links ... ok
 test full_width_punctuation_ends_autolink ... ok
+test heading_ids_are_unique_per_document ... ok
+test http_autolink_escapes_text ... ok
+test image_alt_is_not_linkified ... ok
+test image_not_wrapped_inside_code ... ok
+test image_and_relative_path_rewrite ... ok
 test image_title_is_plain_text ... ok
-test image_wrapped_in_every_block_context ... ok
+test generated_tags_stay_within_the_attribute_whitelist ... ok
 test inline_image_is_wrapped ... ok
-test link_title_is_plain_text ... ok
-test linkified_in_heading_and_table ... ok
+test image_alt_is_plain_text ... ok
 test label_url_is_not_nested ... ok
-test literal_percent_round_trips ... ok
+test image_wrapped_in_every_block_context ... ok
+test linkified_in_heading_and_table ... ok
 test markdown_link_destination_is_not_linkified ... ok
-test nested_angle_image_in_link ... ok
-test deep_nesting_does_not_crash ... ok
+test link_title_is_plain_text ... ok
+test literal_percent_round_trips ... ok
 test md_link_rewritten ... ok
-test no_link_without_a_scheme ... ok
-test nested_lists ... ok
-test nul_is_replaced_not_leaked ... ok
-test nul_in_url_never_produces_an_executable_scheme ... ok
+test nested_angle_image_in_link ... ok
 test nested_image_in_link_label_survives ... ok
+test link_and_image_share_one_rule ... ok
+test nested_lists ... ok
+test no_link_without_a_scheme ... ok
+test nul_in_url_never_produces_an_executable_scheme ... ok
 test obfuscated_scheme_never_executes ... ok
+test nul_is_replaced_not_leaked ... ok
+test obfuscated_data_scheme_stays_a_relative_path ... ok
+test ordered_list_start ... ok
 test percent20_in_directory_component ... ok
 test parentheses_balance_like_gfm ... ok
-test ordered_list_start ... ok
-test obfuscated_data_scheme_stays_a_relative_path ... ok
+test deep_nesting_does_not_crash ... ok
 test percent20_is_decoded_and_encoded_once ... ok
+test query_only_link_keeps_document_path ... ok
+test query_and_fragment_kept_verbatim ... ok
+test query_and_fragment_are_split_before_decoding ... ok
 test query_string_escaped_once ... ok
 test raw_html_img_passes_through ... ok
-test query_and_fragment_are_split_before_decoding ... ok
-test query_only_link_keeps_document_path ... ok
 test raw_html_in_link_label_is_passed_through ... ok
-test link_and_image_share_one_rule ... ok
 test reference_definitions_inside_fences_are_ignored ... ok
-test reference_attributes_are_not_reparsed_as_markdown ... ok
 test raw_html_passes_through_outside_code ... ok
-test query_and_fragment_kept_verbatim ... ok
-test reference_image_source_is_not_corrupted ... ok
 test reference_image_angle_definition_at_eof_is_a_comrak_quirk ... ok
-test reference_image_title ... ok
-test reference_image_needs_definition ... ok
 test reference_image_angle_definition_with_trailing_newline ... ok
-test rejected_reference_protocol_is_removed ... ok
-test rejected_protocol_produces_no_wrapper ... ok
+test reference_attributes_are_not_reparsed_as_markdown ... ok
+test reference_image_needs_definition ... ok
+test reference_image_source_is_not_corrupted ... ok
+test reference_image_title ... ok
 test reference_image_is_wrapped ... ok
-test repeated_reference_definition_first_wins ... ok
-test reference_link ... ok
 test reference_target_encoding_matches_inline ... ok
-test table_after_rule ... ok
+test reference_link ... ok
+test rejected_protocol_produces_no_wrapper ... ok
+test repeated_reference_definition_first_wins ... ok
+test rejected_reference_protocol_is_removed ... ok
 test scheme_case_is_preserved ... ok
-test shortcut_reference_image ... ok
 test setext_headings ... ok
 test safe_schemes_are_preserved ... ok
+test shortcut_reference_image ... ok
+test table_after_rule ... ok
 test table_alignment_uses_style ... ok
-test task_list_renders_disabled_checkboxes ... ok
-test tight_and_loose_lists ... ok
 test tilde_fence ... ok
-test title_stays_on_the_image ... ok
-test trailing_space_and_title_still_are_links ... ok
-test trailing_quotes_returned_to_sentence ... ok
+test tight_and_loose_lists ... ok
+test task_list_renders_disabled_checkboxes ... ok
 test title_quotes_cannot_escape_attributes ... ok
+test title_stays_on_the_image ... ok
+test trailing_quotes_returned_to_sentence ... ok
 test trailing_ascii_punctuation_belongs_to_sentence ... ok
-test underscore_rules ... ok
-test unicode_space_ends_autolink ... ok
-test url_after_markdown_link_is_linkified ... ok
 test triple_emphasis ... ok
+test url_after_markdown_link_is_linkified ... ok
+test underscore_rules ... ok
+test trailing_space_and_title_still_are_links ... ok
+test unicode_space_ends_autolink ... ok
+test url_entities_are_not_double_escaped ... ok
 test url_with_balanced_parens ... ok
 test vscode_schemes_are_rejected_on_this_server ... ok
-test url_entities_are_not_double_escaped ... ok
 test www_is_linkified_by_comrak ... ok
 test zoom_href_is_byte_identical_to_src_for_data_uri ... ok
 test zoom_href_is_byte_identical_to_src ... ok
@@ -469,7 +471,7 @@ test delimiter_runs_stay_linear ... ok
 test link_bracket_runs_stay_linear ... ok
 test mixed_links_and_bare_urls_stay_linear ... ok
 
-test result: ok. 138 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+test result: ok. 138 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
 
    Doc-tests mirador
 
@@ -477,37 +479,37 @@ running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-  (3s)
+  (14s)
 
 == doc links ==
-(node:6446) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:18988) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
 doc links: ok (1002 checked)
   (0s)
 
 == css baseline ==
-(node:6449) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:18990) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
 css baseline: ok (12 stylesheets, Chromium 111+)
   (0s)
 
 == js baseline ==
-(node:6451) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:18992) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
 js baseline: ok (target chrome111, API baseline 111+)
   (0s)
 
 == code standards ==
-(node:6453) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:18994) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-code standards: ok（生产文件145个、测试文件44个、生产函数1902个；超限文件0项、超限函数0项，与基线一致）
+code standards: ok（生产文件145个、测试文件45个、生产函数1902个；超限文件0项、超限函数0项，与基线一致）
   (1s)
 
 == build release binary ==
   (0s)
 
 == feature suites ==
-(node:6471) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:19010) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
 Running 16 feature module(s) with 4 job(s)
 
@@ -1125,9 +1127,9 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   verbose access log records the unlock route without a body
 
 [archives] PASS=611 FAIL=0
-(node:6472) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:19011) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [archives] 139.5s
+  [archives] 344.1s
 
 == feature: baseline ==
   [32mok[0m   baseline fixture exists
@@ -1135,9 +1137,9 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   baseline probe passes 111 profile
 
 [baseline] PASS=3 FAIL=0
-(node:6473) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:19012) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [baseline] 1.0s
+  [baseline] 2.5s
 
 == feature: directory ==
   [32mok[0m   directory header present
@@ -1225,9 +1227,9 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   no-JS breadcrumb returns to the parent directory
 
 [directory] PASS=83 FAIL=0
-(node:6474) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:19013) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [directory] 15.7s
+  [directory] 15.9s
 
 == feature: encoding ==
   [32mok[0m   gbk markdown status
@@ -1241,9 +1243,9 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   encoding chip rendered
 
 [encoding] PASS=9 FAIL=0
-(node:6475) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:19014) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [encoding] 4.2s
+  [encoding] 4.0s
 
 == feature: export ==
   [32mok[0m   export buttons present
@@ -1404,9 +1406,9 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   export render contains article
 
 [export] PASS=156 FAIL=0
-(node:6521) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:19110) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [export] 401.1s
+  [export] 141.2s
 
 == feature: html ==
   [32mok[0m   trusted html raw status
@@ -1518,9 +1520,9 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   safe dir has no xhtml source entry
 
 [html] PASS=107 FAIL=0
-(node:6571) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:19132) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [html] 5.0s
+  [html] 5.2s
 
 == feature: layout ==
   [32mok[0m   topbar shows filename
@@ -1802,6 +1804,7 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   404 keeps the status and shared error template
   [32mok[0m   error page keeps the red trust icon separate from the directory empty icon
   [32mok[0m   error page keeps the home entry and adds 返回上一页 with a no-JS home fallback
+  [32mok[0m   error page trust icon is centered without the empty-state prose line-height
   [32mok[0m   error page action icons stay 18px and inherit their button color
   [32mok[0m   a directly opened error page reports no history to go back to
   [32mok[0m   返回上一页 falls back to the home page without history
@@ -1823,10 +1826,10 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   shallow empty state renders only the parent action
   [32mok[0m   filtered empty state keeps its badge inside the viewport in dark mode
 
-[layout] PASS=299 FAIL=0
-(node:6643) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+[layout] PASS=300 FAIL=0
+(node:19234) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [layout] 90.5s
+  [layout] 95.8s
 
 == feature: limits ==
   [32mok[0m   CLI rejects --archive-max-bytes 0
@@ -1882,9 +1885,9 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   CLI search hit cap stops scanning and shows partial counts
 
 [limits] PASS=51 FAIL=0
-(node:6707) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:19338) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [limits] 6.5s
+  [limits] 6.4s
 
 == feature: markdown ==
   [32mok[0m   heading id/anchor
@@ -1909,9 +1912,9 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   raw markdown anchor
 
 [markdown] PASS=20 FAIL=0
-(node:6878) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:19531) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [markdown] 8.6s
+  [markdown] 8.8s
 
 == feature: media ==
   [32mok[0m   media rows marked
@@ -1941,9 +1944,9 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   trusted xhtml page loads its relative media
 
 [media] PASS=25 FAIL=0
-(node:6937) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:19657) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [media] 3.8s
+  [media] 4.1s
 
 == feature: navigation ==
   [32mok[0m   nav endpoint status
@@ -1963,9 +1966,9 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   mobile nav drawer opens
 
 [navigation] PASS=15 FAIL=0
-(node:6960) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:19700) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [navigation] 2.6s
+  [navigation] 2.7s
 
 == feature: plugins ==
   [32mok[0m   browser opens settings via one-time link
@@ -2116,9 +2119,9 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   other unit keeps the formatter plugin enabled
 
 [plugins] PASS=146 FAIL=0
-(node:6988) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:19737) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [plugins] 52.5s
+  [plugins] 57.2s
 
 == feature: search ==
   [32mok[0m   results grouped by file
@@ -2200,9 +2203,9 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   no-search error page 返回上一页 returns to the previous directory
 
 [search] PASS=77 FAIL=0
-(node:7131) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:20159) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [search] 9.1s
+  [search] 9.2s
 
 == feature: security ==
   [32mok[0m   strict csp default-src none
@@ -2235,7 +2238,7 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   symlink escape leaks no bytes
 
 [security] PASS=28 FAIL=0
-(node:7181) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:20258) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
   [security] 5.9s
 
@@ -2329,6 +2332,8 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   global cookie is SameSite Strict
   [32mok[0m   global settings page loads
   [32mok[0m   global page has its own heading
+  [32mok[0m   global paths use the shared settings config banner
+  [32mok[0m   global paths use the compact path typography
   [32mok[0m   global page edits formatter paths
   [32mok[0m   global page lists trust entries
   [32mok[0m   global page omits run-unit settings fields
@@ -2342,10 +2347,10 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   global stale save explains the conflict
   [32mok[0m   stale global save leaves the formatter path unchanged
 
-[settings] PASS=101 FAIL=0
-(node:7204) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+[settings] PASS=103 FAIL=0
+(node:20272) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [settings] 6.0s
+  [settings] 6.2s
 
 == feature: source ==
   [32mok[0m   source title in topbar
@@ -2765,12 +2770,12 @@ Running 16 feature module(s) with 4 job(s)
   [32mok[0m   mixed long line L2 overlay follows the wrapped line
 
 [source] PASS=415 FAIL=0
-(node:7261) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:20368) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [source] 37.4s
+  [source] 41.1s
 
-FEATURE SUITES: 16 modules, PASS=2146, FAIL=0 (402.1s)
-  (402s)
+FEATURE SUITES: 16 modules, PASS=2149, FAIL=0 (344.1s)
+  (344s)
 
 == TTY trust ==
   [32mok[0m   TTY 显示信任询问
@@ -2789,15 +2794,15 @@ PASS=11 FAIL=0
   (2s)
 
 == source performance ==
-(node:7452) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:21722) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  [32mok[0m   100 KB text: 117 ms (budget 1500 ms)
-  [32mok[0m   1 MB text: 77 ms (budget 1500 ms)
-  [32mok[0m   10 MB text: 152 ms (budget 3000 ms)
-  [32mok[0m   1 MB Rust: 89 ms (budget 1500 ms)
+  [32mok[0m   100 KB text: 187 ms (budget 1500 ms)
+  [32mok[0m   1 MB text: 135 ms (budget 1500 ms)
+  [32mok[0m   10 MB text: 172 ms (budget 3000 ms)
+  [32mok[0m   1 MB Rust: 148 ms (budget 1500 ms)
 
 performance budgets passed
-  (1s)
+  (2s)
 
 == artifact smoke ==
   [32mok[0m   目录页
