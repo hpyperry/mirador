@@ -286,16 +286,36 @@ fn global_paths_section() -> String {
         .as_ref()
         .map(|dir| dir.join("tools").display().to_string())
         .unwrap_or_default();
+    let row = |label: &str, id: &str, value: &str| {
+        format!(
+            "<div class=\"settings-config-row\"><dt>{label}</dt>\
+             <dd class=\"settings-config-path-row\">\
+             <code class=\"settings-config-path\" id=\"{id}\" title=\"{value}\">{value}</code>\
+             </dd></div>",
+            label = escape_html(label),
+            id = id,
+            value = escape_html(value),
+        )
+    };
     format!(
-        "<section class=\"settings-config-section\"><h2 class=\"settings-config-label\">全局配置</h2>\
-         <dl class=\"settings-config-rows\">\
-         <div class=\"settings-config-row\"><dt>插件与格式化器配置</dt><dd><code>{plugins}</code></dd></div>\
-         <div class=\"settings-config-row\"><dt>Trust 配置</dt><dd><code>{trust}</code></dd></div>\
-         <div class=\"settings-config-row\"><dt>工具目录</dt><dd><code>{tools}</code></dd></div>\
-         </dl></section>",
-        plugins = escape_html(&crate::settings::plugins_path_display()),
-        trust = escape_html(&crate::trust::config_path_display()),
-        tools = escape_html(&tools),
+        "<section class=\"settings-config-banner\" id=\"settings-config-banner\">\
+         <div class=\"settings-config-head\"><span class=\"settings-config-icon\">{head_icon}</span>\
+         <div class=\"settings-config-heading\"><span class=\"settings-config-title\">配置文件位置</span></div></div>\
+         <div class=\"settings-config-grid is-single\"><section class=\"settings-config-section\">\
+         <dl class=\"settings-config-rows\">{plugins}{trust}{tools}</dl>\
+         </section></div></section>",
+        head_icon = icon("folder"),
+        plugins = row(
+            "插件与格式化器",
+            "settings-plugins-path",
+            &crate::settings::plugins_path_display()
+        ),
+        trust = row(
+            "Trust 与安全级别",
+            "settings-trust-path",
+            &crate::trust::config_path_display()
+        ),
+        tools = row("工具目录", "settings-tools-path", &tools),
     )
 }
 

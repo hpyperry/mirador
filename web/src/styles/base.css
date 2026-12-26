@@ -525,8 +525,6 @@ body[data-page="source"] .source { min-height: 100%; }
 
 /* trust, empty, errors */
 .trust-panel { max-width: 560px; margin: 0 auto; padding: 56px 30px 64px; text-align: center; }
-.trust-icon { width: 54px; height: 54px; margin: 0 auto 14px; display: grid; place-items: center; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
-.trust-icon .icon { width: 26px; height: 26px; }
 .trust-panel h1 { margin: 0 0 8px; font-size: 24px; }
 .trust-panel p { color: var(--muted); }
 .trust-path { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }

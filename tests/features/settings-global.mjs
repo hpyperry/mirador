@@ -28,6 +28,8 @@ export async function runGlobalSettingsScenario(check, binary) {
     const page = await fetchText(clean, { headers: { cookie: opened.cookie } });
     check.eq('global settings page loads', page.status, 200);
     check.includes('global page has its own heading', page.text, '<h1>全局设置</h1>');
+    check.includes('global paths use the shared settings config banner', page.text, 'class="settings-config-banner" id="settings-config-banner"');
+    check.includes('global paths use the compact path typography', page.text, 'class="settings-config-path" id="settings-plugins-path"');
     check.includes('global page edits formatter paths', page.text, 'name="formatter_path_biome"');
     check.includes('global page lists trust entries', page.text, 'name="trust_trusted_0"');
     check.eq('global page omits run-unit settings fields', page.text.includes('name="settings_revision"') || page.text.includes('name="max_preview"'), false);

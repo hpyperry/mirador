@@ -28,9 +28,10 @@
 | F-141 | 设置页 `?` 说明 | settings feature | 服务 4 / 内容与预览 6 / 导出 3 / 资源限制 14 / TLS 与诊断 3 的 `?` 触发器和帮助面板 | 通过 | 同上 |
 | 全量 | 本地全量验收 | `bash tests/run-all.sh` | fmt、clippy、cargo test、16 个 feature 套件、TTY Trust、性能、artifact 冒烟全部通过，`ALL LOCAL CHECKS PASSED` | 通过 | `docs/testing/evidence/2026-12-26/run-unit-model/full-run-summary.txt` |
 | 全量 | 视觉 walkthrough | `node tests/visual-walkthrough.mjs` | 34 个状态全部通过 | 通过 | 本地运行输出；本报告证据截图见上 |
+| F-126 / 404 | 设置页视觉修正（后续） | 对照蓝底信任页与红底错误页的 `.trust-icon` computed style；修 `m3-components.css` 通用 `> div` 文案规则误伤；全局设置页路径改用 `.settings-config-banner` / `.settings-config-path` | 404 图标中心 = 圆底中心；红/蓝 trust-icon line-height 与 margin 一致；全局路径小号等宽胶囊、不再裸 `<code>`；layout 300、settings 103 | 通过 | `docs/testing/evidence/2026-12-26/run-unit-model/error-page-icon-1440.png`、`global-settings-1440.png` |
 
 本地最终结果：cargo test **406 passed**（243 单元 + 4 + 13 + 5 + 1 + 2 + 138）；feature 16 模块
-**PASS=2146 FAIL=0**；TTY 11；视觉 walkthrough 34；性能 4 项预算；artifact 7；
+**PASS=2149 FAIL=0**（settings 103、layout 300）；TTY 11；视觉 walkthrough 34；性能 4 项预算；artifact 7；
 `cargo audit` 与 `cargo deny` 通过；doc links 通过。
 
 ## 覆盖缺口与结论
